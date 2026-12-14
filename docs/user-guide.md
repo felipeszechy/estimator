@@ -63,6 +63,16 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 - A fixed number of **units on site** is set by overriding that cell with a reason; it then appears on the audit trail.
 - **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again.
 
+## Mine Plan
+
+The Mine Plan joins the two halves of the estimate in one table: the blocks, with their physical attributes and results (pit, stage, bench, material, weathering, destination, fleet, blast pattern; volume, cycle time, haul distance, cost per bcm), and the mining schedule by period.
+
+- **Show** chooses what the period columns hold: scheduled volume (an input), or any result by block and period such as wet mass, loader and truck hours, drill metres, explosives or load and haul cost.
+- **Filters** narrow the blocks by any attribute (tick one or more values) or by key; **Group by** adds a subtotal row for each pit, bench, material class, fleet or other attribute, which can be collapsed. **Periods** limits the columns to a range. **Block columns** chooses which block inputs and results are shown.
+- With scheduled volume shown, click a period cell and type: the block is scheduled in that period (a schedule row is added when there was none) and everything recalculates, as in a spreadsheet. Every change is kept on the audit trail. Double-click a cell, or click any result, to see it in the Model Grid with its calculation.
+- **Time-based results** under the blocks show by period what follows time rather than blocks: equipment on site and its fixed cost, manning, support equipment, miscellaneous work, indirects and establishment. Block filters do not apply to them; the period range does.
+- **Copy** puts the blocks shown on the clipboard to paste into Excel.
+
 ## Schedules
 
 Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Model Grid. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.

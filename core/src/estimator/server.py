@@ -28,6 +28,7 @@ from .engine.runtime import CellError, OverrideError
 from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
+from .mineplan import build_mine_plan
 from .pricing import build_rates, mapping_options, preview_item
 from .results import summary
 from .sample import sample_project
@@ -331,6 +332,11 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             return build_schedule(p.model, name, measure, include_empty=all_rows)
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/mine-plan")
+    def mine_plan(measure: str = "volume", fields: str = "", s: State = Depends(auth)):
+        p = s.require()
+        return build_mine_plan(p.model, measure, tuple(f for f in fields.split(",") if f))
 
     @app.get("/api/dayworks")
     def dayworks(s: State = Depends(auth)):

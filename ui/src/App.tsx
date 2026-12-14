@@ -1,4 +1,4 @@
-import { BarChart3, CalendarRange, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
+import { BarChart3, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { api } from './api'
 import { money } from './format'
@@ -15,11 +15,13 @@ import { Sensitivity } from './pages/Sensitivity'
 import { Audit } from './pages/Audit'
 import { Settings } from './pages/Settings'
 import { Schedules } from './pages/Schedules'
+import { MinePlan } from './pages/MinePlan'
 
 const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
   { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} />, group: 'Estimate' },
   { id: 'settings', label: 'Project and Calendar', icon: <Settings2 size={18} />, group: 'Estimate' },
   { id: 'grid', label: 'Model Grid', icon: <Table2 size={18} />, group: 'Estimate' },
+  { id: 'mineplan', label: 'Mine Plan', icon: <Layers size={18} />, group: 'Estimate' },
   { id: 'fleets', label: 'Fleets', icon: <Truck size={18} />, group: 'Estimate' },
   { id: 'schedules', label: 'Schedules', icon: <CalendarRange size={18} />, group: 'Estimate' },
   { id: 'rates', label: 'Rate Builder', icon: <DollarSign size={18} />, group: 'Estimate' },
@@ -86,6 +88,7 @@ function PageView({ page }: { page: Page }) {
     case 'overview': return <Overview />
     case 'grid': return <ModelGrid />
     case 'fleets': return <Fleets />
+    case 'mineplan': return <MinePlan />
     case 'schedules': return <Schedules />
     case 'rates': return <Rates />
     case 'checks': return <Checks />

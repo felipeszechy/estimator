@@ -250,3 +250,20 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .map-preview { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .map-preview div { background: #f6f8fb; border-radius: 8px; padding: 8px 10px; }
 .map-preview b { display: block; font-size: 15px; }
+
+/* Mine Plan */
+.fmenu { position: relative; }
+.fmenu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); user-select: none; }
+.fmenu > summary::-webkit-details-marker { display: none; }
+.fmenu.on > summary { background: var(--primary-soft); border-color: var(--accent); font-weight: 500; }
+.fmenu-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 200px; max-height: 280px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 27, 42, 0.15); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.fmenu-list label { gap: 6px; white-space: nowrap; }
+.t.mineplan th.bf, .t.mineplan td.bf { background: #fbfcfe; }
+.t.mineplan th .faint { font-weight: 400; font-size: 11px; }
+.t.mineplan tr.group td { background: #f3f6fa; }
+.t.mineplan tr.group td.stick { background: #f3f6fa; }
+.t.mineplan td.editable:hover { outline: 1px solid var(--accent); outline-offset: -1px; }
+.t.mineplan td.editing { padding: 0; }
+.t.mineplan .cell-input { width: 100%; min-width: 70px; box-sizing: border-box; border: 2px solid var(--accent); padding: 4px 8px; font: inherit; text-align: right; outline: none; }
+.t.mineplan tbody.timebased tr.section td { background: #eef2f7; border-top: 2px solid var(--line); }
+.t.mineplan tbody.timebased td.stick { background: #fff; }

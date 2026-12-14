@@ -142,3 +142,20 @@ def test_sor_mapping_options_and_preview(client):
     # A new item that repeats an existing cost is shown as recovered twice.
     dup = client.post("/api/sor/preview", json={"item": items[0], "index": len(items)}).json()
     assert any(c["recovered_twice"] > 1 for c in dup["coverage"].values())
+
+
+def test_mine_plan_joins_blocks_and_schedule(client):
+    plan = client.get("/api/mine-plan?measure=volume").json()
+    assert plan["measure"]["field"] == "volume" and plan["measure"]["input"]
+    names = {a["name"] for a in plan["attributes"]}
+    assert {"pit", "bench", "material_class", "fleet"} <= names
+    # The block schedule adds up to the period volumes and every block's volume.
+    periods = client.get("/api/periods").json()
+    total = sum(v or 0 for r in plan["rows"] for v in r["values"])
+    assert abs(total - sum(v or 0 for v in periods["series"]["volume"])) < 1e-3 * max(1, total)
+    for r in plan["rows"][:5]:
+        assert abs(sum(v or 0 for v in r["values"]) - (r["fields"]["volume"] or 0)) < 1e-6 * max(1, r["fields"]["volume"] or 0)
+    tb = {t["field"] for t in plan["time_based"]}
+    assert {"manning_cost", "equipment_fixed_cost", "indirect_cost"} <= tb
+    hours = client.get("/api/mine-plan?measure=truck_hours&fields=truck_cycle_time").json()
+    assert not hours["measure"]["input"] and [f["field"] for f in hours["block_fields"]] == ["truck_cycle_time"]
