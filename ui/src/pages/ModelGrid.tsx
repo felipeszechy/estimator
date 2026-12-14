@@ -28,6 +28,8 @@ export function ModelGrid() {
   const table = useData<TableData>(`/api/table/${entity}?limit=20000`)
   const prompt = usePrompt()
   const wrap = useRef<HTMLDivElement>(null)
+  // Set once Enter or Escape has settled the edit, so the blur that follows neither saves again nor saves a cancelled value.
+  const settled = useRef(false)
   const [scroll, setScroll] = useState({ top: 0, height: 600 })
   const readOnly = session?.project?.read_only ?? false
 
@@ -292,11 +294,12 @@ export function ModelGrid() {
                           return (
                             <td key={f.name} className="sel" style={{ padding: 0 }}>
                               <input className="edit" autoFocus value={editing} onChange={(e) => setEditing(e.target.value)}
+                                onFocus={() => { settled.current = false }}
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter') { void commit(editing); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
-                                  if (e.key === 'Escape') { setEditing(null); wrap.current?.focus({ preventScroll: true }) }
+                                  if (e.key === 'Enter') { settled.current = true; void commit(editing); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
+                                  if (e.key === 'Escape') { e.preventDefault(); settled.current = true; setEditing(null); wrap.current?.focus({ preventScroll: true }) }
                                 }}
-                                onBlur={() => editing !== null && void commit(editing)} />
+                                onBlur={() => { if (!settled.current && editing !== null) void commit(editing) }} />
                             </td>
                           )
                         }

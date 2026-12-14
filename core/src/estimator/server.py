@@ -25,6 +25,9 @@ from .checks import can_issue, run_checks
 from .compare import compare
 from .domain.project import CROSS, rule_count
 from .engine.runtime import CellError, OverrideError
+from .filedialog import application_folder
+from .filedialog import available as dialog_available
+from .filedialog import choose as choose_file
 from .pricing import build_rates
 from .results import summary
 from .sample import sample_project
@@ -71,6 +74,12 @@ class RowIn(BaseModel):
     entity: str
     row: dict
     reason: str = ""
+
+
+class BrowseIn(BaseModel):
+    kind: str
+    start: str = ""
+    suggested: str = ""
 
 
 class OpenIn(BaseModel):
@@ -205,6 +214,19 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p = s.project
         return {"app_version": __version__, "author": s.author, "rules": rule_count(),
                 "project": None if p is None else _project_info(p)}
+
+    @app.post("/api/browse")
+    def browse(body: BrowseIn, s: State = Depends(auth)):
+        if body.kind not in ("open", "save"):
+            raise HTTPException(400, "Unknown dialog.")
+        if not dialog_available():
+            raise HTTPException(400, "The file dialog is only available on Windows. Type the path instead.")
+        start = str(Path(body.start).parent) if body.start and Path(body.start).is_absolute() else None
+        return {"path": choose_file(body.kind, start, body.suggested)}
+
+    @app.get("/api/folder")
+    def folder(s: State = Depends(auth)):
+        return {"folder": str(application_folder()), "dialog": dialog_available()}
 
     @app.post("/api/project/open")
     def open_project(body: OpenIn, s: State = Depends(auth)):
@@ -551,13 +573,12 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
 
 
 def projects_folder() -> Path:
-    home = Path.home()
-    docs = home / "Documents"
-    return (docs if docs.exists() else home) / "Estimator"
+    """Where a bare file name goes: the folder of Estimator.exe (Documents/Estimator from source)."""
+    return application_folder()
 
 
 def resolve_path(path: str) -> Path:
-    """A bare file name goes to Documents/Estimator; a full path is used as given."""
+    """A bare file name goes to the application folder; a full path is used as given."""
     p = Path(path.strip().strip('"')).expanduser()
     if not p.is_absolute():
         folder = projects_folder()

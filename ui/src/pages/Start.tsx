@@ -1,5 +1,5 @@
-import { FilePlus2, FolderOpen, Mountain, Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { FilePlus2, FolderOpen, FolderSearch, Mountain, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { ProjectInfo } from '../api'
 import { useApp } from '../state'
@@ -19,6 +19,32 @@ export function Start() {
   const [samplePath, setSamplePath] = useState('Granite Ridge Sample.estimator')
   const [name, setName] = useState('')
   const [readOnly, setReadOnly] = useState(false)
+  const [folder, setFolder] = useState('')
+  const [dialog, setDialog] = useState(false)
+
+  useEffect(() => {
+    api.get<{ folder: string; dialog: boolean }>('/api/folder').then((r) => {
+      setFolder(r.folder)
+      setDialog(r.dialog)
+    }).catch(() => undefined)
+  }, [])
+
+  const browse = async (kind: 'open' | 'save', current: string, suggested = '') => {
+    const r = await mutate(() => api.post<{ path: string | null }>('/api/browse', { kind, start: current, suggested }))
+    return r?.path ?? null
+  }
+  const browseOpen = async () => {
+    const p = await browse('open', openPath)
+    if (p) {
+      setOpenPath(p)
+      await open(p)
+    }
+  }
+  const browseNew = async (sample: boolean) => {
+    const current = sample ? samplePath : newPath
+    const p = await browse('save', current, (current.split(/[\\/]/).pop() || (sample ? 'Granite Ridge Sample' : name || 'New Project')).replace(/\.estimator$/i, ''))
+    if (p) (sample ? setSamplePath : setNewPath)(p)
+  }
 
   const open = async (path: string, ro = readOnly) => {
     const r = await mutate(() => api.post<ProjectInfo>('/api/project/open', { path, read_only: ro }))
@@ -43,7 +69,8 @@ export function Start() {
         <div className="opts">
           <div className="opt">
             <h2><FolderOpen size={18} />Open a project</h2>
-            <p>Full path of an .estimator file, for example on the company’s shared folder. A file name alone opens from Documents\Estimator.</p>
+            <p>Browse for an .estimator file, starting in the Estimator folder, or type its full path. A file name alone opens from {folder || 'the Estimator folder'}.</p>
+            {dialog && <button className="btn" onClick={browseOpen}><FolderSearch size={16} />Browse…</button>}
             <input className="input" value={openPath} onChange={(e) => setOpenPath(e.target.value)} placeholder="C:\Tenders\Project.estimator" />
             <label className="row small muted"><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />Open read-only</label>
             <button className="btn primary" disabled={!openPath.trim()} onClick={() => open(openPath.trim())}>Open</button>
@@ -52,13 +79,13 @@ export function Start() {
             <h2><FilePlus2 size={18} />New project</h2>
             <p>An empty project with a twelve-month calendar, ready for your fleets and blocks.</p>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" />
-            <input className="input" value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="C:\Tenders\New Project.estimator" />
+            <div className="row"><input className="input" style={{ flex: 1 }} value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="C:\Tenders\New Project.estimator" />{dialog && <button className="btn" title="Choose where to save" onClick={() => browseNew(false)}><FolderSearch size={16} /></button>}</div>
             <button className="btn primary" disabled={!newPath.trim()} onClick={() => create(newPath.trim(), false)}>Create</button>
           </div>
           <div className="opt">
             <h2><Sparkles size={18} />Sample project</h2>
             <p>Granite Ridge Tender: synthetic data with two fleets, 100 blocks and a pre-project phase, to explore every feature.</p>
-            <input className="input" value={samplePath} onChange={(e) => setSamplePath(e.target.value)} />
+            <div className="row"><input className="input" style={{ flex: 1 }} value={samplePath} onChange={(e) => setSamplePath(e.target.value)} />{dialog && <button className="btn" title="Choose where to save" onClick={() => browseNew(true)}><FolderSearch size={16} /></button>}</div>
             <button className="btn accent" disabled={!samplePath.trim()} onClick={() => create(samplePath.trim(), true)}>Create sample</button>
           </div>
         </div>
