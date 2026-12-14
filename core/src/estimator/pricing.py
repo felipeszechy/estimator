@@ -74,7 +74,8 @@ def _mask(f: Facts, spec: dict) -> np.ndarray:
             vals = f.attrs.get(k)
             if vals is None:
                 return np.zeros(len(f.cost), dtype=bool)
-            mask &= np.array([v == spec[k] for v in vals], dtype=bool)
+            wanted = {w.strip() for w in str(spec[k]).split(",")}  # "F1, F2" means either
+            mask &= np.array([v in wanted for v in vals], dtype=bool)
     return mask
 
 

@@ -149,3 +149,13 @@ def test_stale_lock_from_a_closed_process_is_taken_over(project, tmp_path):
                                 "at": "2099-01-01T00:00:00+00:00"}))
     with Project.open(project.path, author="tester2") as again:
         assert again.model.is_current
+
+
+def test_demonstration_project(tmp_path):
+    from estimator.checks import can_issue, run_checks
+    from estimator.demo import create_demo
+    path = create_demo(tmp_path / "demo.estimator")
+    with Project.open(path, read_only=True) as p:
+        assert [v["status"] for v in p.versions()] == ["Issued", "In Review"]
+        assert p.model.tables["Fleet"].n == 3 and len(p.overrides()) == 2
+        assert can_issue(run_checks(p.model, p.sor()))
