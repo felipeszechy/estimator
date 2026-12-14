@@ -4,23 +4,21 @@ import random
 
 import pytest
 
-from estimator.domain.load_and_haul import build_model
+from estimator.domain.project import build_model
 from tests.fixtures import load_sample
 
 
 def test_reading_after_a_change_never_needs_an_explicit_calculate():
-    m = build_model()
-    load_sample(m)
+    m = load_sample()
     before = m.value("Fleet", "cost", "F1")
-    m.set_input("Block", "B1", "volume", 200_000, author="test")
+    m.set_input("BlockQuantity", "q1", "volume", 200_000, author="test")
     assert not m.is_current
     after = m.value("Fleet", "cost", "F1")  # no calculate() call
     assert after > before and m.is_current
 
 
 def test_changes_reach_every_level():
-    m = build_model()
-    load_sample(m)
+    m = load_sample()
     cost = m.value("Fleet", "cost", "F1")
     # a parameter two references away from the fleet total
     m.set_input("OperatingParameters", "OperatingParameters", "diesel_price", 2.0, author="test")
@@ -29,18 +27,18 @@ def test_changes_reach_every_level():
     m.set_input("Block", "B2", "material", "OXW", author="test")
     assert m.value("Block", "truck_limit", "B2") != pytest.approx(m.value("Block", "truck_limit", "B1"))
     assert m.value("Block", "wet_mass", "B2") == pytest.approx(50_000 * 1.9 * 1.12)
+    assert m.value("Totals", "total_cost") == pytest.approx(sum(m.value("Period", "total_cost", p) for p in ("P-1", "P1", "P2", "P3")))
     assert m.verify_against_full_recalculation() == []
 
 
 def test_affected_by_lists_the_whole_chain():
     m = build_model()
     chain = m.affected_by("EquipmentModel", "bucket_capacity")
-    assert "Block.passes" in chain and "Fleet.cost" in chain and "Fleet.cost_per_bcm" in chain
+    assert {"Block.passes", "Fleet.cost", "Period.total_cost", "Totals.sell_value"} <= set(chain)
 
 
 def test_columns_cannot_be_edited_behind_the_engine():
-    m = build_model()
-    load_sample(m)
+    m = load_sample()
     v, _ = m.column("Block", "truck_hours")
     with pytest.raises(ValueError):
         v[0] = 1.0
@@ -49,10 +47,11 @@ def test_columns_cannot_be_edited_behind_the_engine():
 @pytest.mark.parametrize("seed", range(5))
 def test_incremental_equals_full_recalculation_after_random_edits(seed):
     rng = random.Random(seed)
-    m = build_model()
-    load_sample(m)
+    m = load_sample()
     edits = [
-        ("Block", "B1", "volume", lambda: rng.uniform(1e4, 3e5)),
+        ("BlockQuantity", "q1", "volume", lambda: rng.uniform(1e4, 3e5)),
+        ("MarkupSet", "MarkupSet", "margin", lambda: rng.uniform(3, 12)),
+        ("BlastPattern", "BP", "burden", lambda: rng.uniform(4, 7)),
         ("Block", "B2", "loaded_travel_time", lambda: rng.uniform(2, 15)),
         ("MaterialType", "FRW", "swell_factor", lambda: rng.uniform(20, 45)),
         ("EquipmentModel", "RT136", "payload", lambda: rng.uniform(90, 200)),

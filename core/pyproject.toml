@@ -19,7 +19,15 @@ where = ["src"]
 "estimator.engine" = ["grammar.lark"]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RUF"]
+ignore = ["E501", "E701", "RUF001", "RUF002", "RUF003", "RUF005"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/estimator/sample.py" = ["C408"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

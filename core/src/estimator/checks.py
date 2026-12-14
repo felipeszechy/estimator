@@ -1,0 +1,106 @@
+"""Checks before issue. Each check has a severity; a blocking failure stops an issue."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+
+from .engine import Model
+from .engine.runtime import CellError
+from .pricing import build_rates
+
+BLOCKING, WARNING, INFORMATION = "Blocking", "Warning", "Information"
+
+
+@dataclass
+class CheckResult:
+    code: str
+    title: str
+    severity: str
+    passed: bool
+    detail: str = ""
+    links: list | None = None
+
+
+def _num(m: Model, entity: str, field: str) -> tuple[float, str]:
+    """A singleton value as a number, or NaN with the error message when the cell is in error."""
+    v = m.value(entity, field)
+    if isinstance(v, CellError):
+        return float("nan"), v.info.message
+    return float(v), ""
+
+
+def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> list[CheckResult]:
+    now = now or datetime.now(UTC)
+    out: list[CheckResult] = []
+
+    stale = m.verify_against_full_recalculation()
+    out.append(CheckResult("K01", "Every value is current (incremental equals full recalculation)", BLOCKING,
+                           not stale, f"{len(stale)} values differ" if stale else "", stale[:20]))
+
+    errors = []
+    for (e, f) in m.compiler.order:
+        bad = np.nonzero(m.tables[e].errors[f])[0]
+        for i in bad[:3]:
+            errors.append(f"{e}.{f}[{m.tables[e].keys[i]}]: {m.error(int(m.tables[e].errors[f][i])).message}")
+        if len(errors) > 50:
+            break
+    out.append(CheckResult("K02", "No calculation errors", BLOCKING, not errors,
+                           f"{len(errors)} cells with errors (first shown)" if errors else "", errors[:20]))
+
+    (vol, ev), (blk, eb) = _num(m, "Totals", "volume"), _num(m, "Totals", "block_volume")
+    if ev or eb:
+        out.append(CheckResult("K03", "Scheduled volume equals block volume", BLOCKING, False,
+                               f"cannot reconcile: {ev or eb}"))
+    else:
+        out.append(CheckResult("K03", "Scheduled volume equals block volume", BLOCKING,
+                               abs(vol - blk) <= 1e-6 * max(1, vol), f"schedule {vol:,.0f} bcm, blocks {blk:,.0f} bcm"))
+
+    unassigned = [k for k, r in zip(m.tables["BlockQuantity"].keys, m.tables["BlockQuantity"].refs["period"], strict=False) if r < 0]
+    out.append(CheckResult("K04", "Every scheduled quantity falls in a project period", BLOCKING, not unassigned,
+                           f"{len(unassigned)} quantities outside the calendar" if unassigned else "", unassigned[:20]))
+
+    lines, cov = build_rates(m, sor_items)
+    unrec = {k: v["unrecovered"] for k, v in cov.items() if abs(v["unrecovered"]) > 0.5}
+    out.append(CheckResult("K05", "Every cost is recovered by a Schedule of Rates item", BLOCKING, not unrec,
+                           "; ".join(f"{k.replace('_', ' ')}: AUD {v:,.0f} not recovered" for k, v in unrec.items())))
+    twice = {k: v["recovered_twice"] for k, v in cov.items() if abs(v["recovered_twice"]) > 0.5}
+    out.append(CheckResult("K06", "No cost is recovered twice", BLOCKING, not twice,
+                           "; ".join(f"{k.replace('_', ' ')}: AUD {v:,.0f} counted twice" for k, v in twice.items())))
+    revenue = sum(line.amount for line in lines if not line.error)
+    sell, es = _num(m, "Totals", "sell_value")
+    out.append(CheckResult("K07", "Schedule of Rates revenue equals cost plus markup", BLOCKING,
+                           not es and abs(revenue - sell) <= max(1.0, 1e-6 * sell),
+                           f"cannot compare: {es}" if es else
+                           f"revenue AUD {revenue:,.0f}, cost plus markup AUD {sell:,.0f}, difference AUD {revenue - sell:,.0f}"))
+    bad_lines = [f"{line.code}: {line.error}" for line in lines if line.error]
+    out.append(CheckResult("K08", "Every Schedule of Rates item has a rate", BLOCKING, not bad_lines,
+                           "; ".join(bad_lines)))
+
+    pre = [k for k, p in zip(m.tables["BlockQuantity"].keys, m.tables["BlockQuantity"].refs["period"], strict=False)
+           if p >= 0 and m.tables["Period"].texts["phase"][p] == "Pre-project"]
+    out.append(CheckResult("K09", "No production scheduled in pre-project periods", WARNING, not pre,
+                           f"{len(pre)} quantities in pre-project periods" if pre else "", pre[:20]))
+
+    _, e = m.column("Block", "trucks_assigned")
+    mx = m.column("Fleet", "max_trucks")[0][m.tables["Block"].refs["fleet"]]
+    req = m.column("Block", "trucks_required")[0]
+    limited = [m.tables["Block"].keys[i] for i in np.nonzero((req > mx) & (e == 0))[0]]
+    out.append(CheckResult("K10", "No block is limited by its fleet's maximum trucks", WARNING, not limited,
+                           f"{len(limited)} blocks need more trucks than the fleet allows" if limited else "",
+                           limited[:20]))
+
+    n_over = sum(len(v) for v in m.overrides.values())
+    old = [f"{e}.{f}[{k}]" for (e, f), d in m.overrides.items() for k, o in d.items()
+           if datetime.fromisoformat(o.set_at) < now - timedelta(days=30)]
+    out.append(CheckResult("K11", "Overrides reviewed in the last 30 days", WARNING, not old,
+                           f"{len(old)} overrides older than 30 days" if old else "", old[:20]))
+    out.append(CheckResult("K12", "Overrides in this version", INFORMATION, True,
+                           f"{n_over} overrides, each with a reason"))
+    return out
+
+
+def can_issue(results: list[CheckResult]) -> bool:
+    return all(r.passed for r in results if r.severity == BLOCKING)

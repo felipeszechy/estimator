@@ -111,7 +111,7 @@ class Compiler:
             c = self._expr(n.operand, entity, reads)
             return C("neg", c.unit, None, [c])
         if isinstance(n, Not):
-            c = self._expr(n.operand, entity, reads)
+            c = self._plain(self._expr(n.operand, entity, reads), "condition")
             return C("not", _dimless(), None, [c])
         if isinstance(n, BinOp):
             return self._binop(n, entity, reads)
@@ -164,6 +164,17 @@ class Compiler:
             b = C("scale", a.unit, f, [b])
         return a, b
 
+    def _plain(self, c: C, what: str) -> C:
+        """A plain number: dimensionless, with scaled units such as % converted (80 % -> 0.8)."""
+        if not compatible(c.unit, _dimless()):
+            self._err(f"The {what} must be a plain number, not '{format_unit(c.unit)}'")
+        f = factor(c.unit, _dimless())
+        if abs(f - 1.0) > 1e-12:
+            c = C("scale", _dimless(), f, [c])
+        elif c.unit != _dimless():
+            c = C("scale", _dimless(), 1.0, [c])
+        return c
+
     def _binop(self, n: BinOp, entity, reads) -> C:
         a = self._expr(n.left, entity, reads)
         b = self._expr(n.right, entity, reads)
@@ -175,18 +186,18 @@ class Compiler:
             a, b = self._align(a, b, "compare")
             return C("op", _dimless(), op, [a, b])
         if op in ("and", "or"):
-            return C("op", _dimless(), op, [a, b])
+            return C("op", _dimless(), op, [self._plain(a, "condition"), self._plain(b, "condition")])
         if op == "*":
             return C("op", (a.unit * b.unit), op, [a, b])
         if op == "/":
             return C("op", (a.unit / b.unit), op, [a, b])
         if op == "^":
-            if not compatible(b.unit, _dimless()):
-                self._err("The exponent must be a plain number")
-            if b.kind == "const":
+            b = self._plain(b, "exponent")
+            if b.kind == "const" or (b.kind == "scale" and b.children[0].kind == "const"):
+                if b.kind == "scale":
+                    b = C("const", _dimless(), b.children[0].payload * b.payload)
                 return C("op", a.unit ** b.payload, op, [a, b])
-            if not compatible(a.unit, _dimless()):
-                self._err("A value with a unit can only be raised to a fixed number")
+            a = self._plain(a, "base of a variable exponent")
             return C("op", _dimless(), op, [a, b])
         self._err(f"Unknown operator {op}")
 
@@ -207,7 +218,7 @@ class Compiler:
             if len(args) != 3:
                 self._err("if needs a condition, a value if true and a value if false")
             a, b = self._align(args[1], args[2], "choose between")
-            return C("fn", a.unit, name, [args[0], a, b])
+            return C("fn", a.unit, name, [self._plain(args[0], "condition"), a, b])
         if name == "if_error":
             if len(args) != 2:
                 self._err("if_error needs a value and a fallback")
@@ -216,15 +227,16 @@ class Compiler:
         if name == "annuity_payment":
             if len(args) != 4:
                 self._err("annuity_payment needs rate per period, number of periods, present value and future value")
-            for a, what in ((args[0], "rate"), (args[1], "number of periods")):
-                if not compatible(a.unit, _dimless()):
-                    self._err(f"The {what} of annuity_payment must be a plain number")
+            rate = self._plain(args[0], "rate of annuity_payment")
+            periods = self._plain(args[1], "number of periods of annuity_payment")
             pv, fv = self._align(args[2], args[3], "combine")
-            return C("fn", pv.unit, name, [args[0], args[1], pv, fv])
+            return C("fn", pv.unit, name, [rate, periods, pv, fv])
         if name == "is_error":
             return C("fn", _dimless(), name, args[:1])
         if name in ("round_up", "round_down", "round"):
             if len(args) not in (1, 2):
                 self._err(f"{name} needs a value and optional decimals")
+            if len(args) == 2:
+                args[1] = self._plain(args[1], "number of decimals")
             return C("fn", args[0].unit, name, args)
         return C("fn", args[0].unit, name, args[:1])

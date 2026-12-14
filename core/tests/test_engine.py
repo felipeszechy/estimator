@@ -139,3 +139,19 @@ def test_annuity_payment_recovers_residual():
     assert m.value("E", "pay", "x") == pytest.approx((5_000_000 * g - 1_000_000) * r / (g - 1))
     assert m.value("E", "pay", "x") == pytest.approx(87_773, rel=1e-4)
     assert not math.isnan(m.value("E", "pay", "x"))
+
+
+def test_percentages_are_plain_numbers_inside_functions():
+    from estimator.engine import Model
+    s = Schema()
+    s.entity("E").input("rate", "%").input("pv", "AUD").input("flag", "%")
+    c = Compiler(s)
+    c.add_text("E.pay [AUD] = annuity_payment(rate / 12, 60, pv, 0 [AUD])\n"
+               "E.pick [AUD] = if(flag, pv, 0 [AUD])\nE.grow [] = (1 + rate) ^ 2")
+    c.compile()
+    m = Model(s, c)
+    m.load("E", [{"key": "x", "rate": 6, "pv": 1_000_000, "flag": 0}])
+    r = 0.06 / 12
+    assert m.value("E", "pay", "x") == pytest.approx(1_000_000 * r / (1 - (1 + r) ** -60))
+    assert m.value("E", "pick", "x") == 0
+    assert m.value("E", "grow", "x") == pytest.approx(1.06 ** 2)

@@ -2,13 +2,12 @@ import math
 
 import pytest
 
-from estimator.domain.load_and_haul import build_model
 from tests.fixtures import load_sample
 
 
 @pytest.fixture()
 def model():
-    return load_sample(build_model())
+    return load_sample()
 
 
 LIMIT = min(78 / 1.3, 136 / 2.52, 70)          # heaped, payload and bank limits, all in bcm
@@ -36,6 +35,12 @@ def test_trucks_and_fleet_production(model):
     assert model.value("Block", "trucks_assigned", "B1") == 6
     assert model.value("Block", "fleet_productivity", "B1") == pytest.approx(min(loader, truck * 6))
     assert model.value("Block", "truck_hours", "B1") == pytest.approx(100_000 / min(loader, truck * 6) * 6)
+
+
+def test_operating_rate_includes_labour(model):
+    hourly = 120_000 * 1.25 / 2_000
+    assert model.value("Role", "hourly_cost", "OP") == pytest.approx(hourly)
+    assert model.value("EquipmentModel", "labour_rate", "RT136") == pytest.approx(hourly * 1.25)
 
 
 def test_trucks_stay_within_fleet_limits(model):

@@ -14,14 +14,23 @@ EquipmentModel.ownership_rate [AUD/h] "Ownership Rate" =
     annuity_payment(OperatingParameters.interest_rate / 12, depreciation_months / 1 [month],
                     capital_cost, residual_value) / 1 [month] / hours_per_month
 
+# H1: who supplies diesel is a visible parameter, not a hidden multiplier.
 EquipmentModel.fuel_rate [AUD/h] "Fuel Rate" =
     if(OperatingParameters.diesel_supplied_by_contractor,
        fuel_burn * OperatingParameters.diesel_price, 0 [AUD/h])
 
+EquipmentModel.labour_rate [AUD/h] "Labour Rate" =
+    operator_factor * operator_role.hourly_cost + maintenance_labour_factor * maintainer_role.hourly_cost
+
 EquipmentModel.operating_rate [AUD/h] "Operating Rate" =
-    ownership_rate + maintenance_rate + tyre_rate + fuel_rate
+    ownership_rate + maintenance_rate + tyre_rate + fuel_rate + labour_rate
+
+EquipmentModel.dayworks_rate [AUD/h] "Dayworks Rate" =
+    operating_rate * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
 
 # Loading ----------------------------------------------------------------
+Block.volume [bcm] "Volume" = sum(BlockQuantity.volume by block)
+
 Block.bucket_load [lcm] "Bucket Load" =
     fleet.loader.bucket_capacity * material.fill_factor
 
@@ -34,7 +43,7 @@ Block.truck_limit [bcm] "Truck Limit" =
         fleet.truck.payload / material.in_situ_density_wet,
         fleet.truck.max_bank_volume)
 
-# C9: whole passes, the last one partial; load time and load both follow from them.
+# C9: whole passes, the last one partial; load and load time both follow from them.
 Block.passes [passes] "Passes per Truck" =
     round_up(truck_limit / bucket_load_bank) * 1 [passes]
 
@@ -77,7 +86,7 @@ Block.wet_mass [wmt] "Wet Mass" = volume * material.in_situ_density_wet
 Block.loader_cost [AUD] "Loader Cost" = loader_hours * fleet.loader.operating_rate
 Block.truck_cost [AUD] "Truck Cost" = truck_hours * fleet.truck.operating_rate
 Block.load_and_haul_cost [AUD] "Load and Haul Cost" = loader_cost + truck_cost
-Block.cost_per_bcm [AUD/bcm] "Cost per bcm" = load_and_haul_cost / volume
+Block.load_and_haul_rate [AUD/bcm] "Load and Haul Cost per bcm" = load_and_haul_cost / volume
 
 # Fleet totals -------------------------------------------------------------
 Fleet.volume [bcm] "Volume" = sum(Block.volume by fleet)
@@ -85,3 +94,4 @@ Fleet.loader_hours [h] "Loader Hours" = sum(Block.loader_hours by fleet)
 Fleet.truck_hours [h] "Truck Hours" = sum(Block.truck_hours by fleet)
 Fleet.cost [AUD] "Load and Haul Cost" = sum(Block.load_and_haul_cost by fleet)
 Fleet.cost_per_bcm [AUD/bcm] "Cost per bcm" = cost / volume
+Fleet.blocks [] "Blocks" = count(Block by fleet)

@@ -136,7 +136,7 @@ def parse_rules(text: str, source: str = "") -> list[RuleDef]:
         (entity, fld), unit = parts[0], parts[1]
         label = parts[2] if len(parts) == 4 else ""
         expr = parts[-1]
-        snippet = " ".join(l.strip() for l in lines[meta.line - 1: meta.end_line])
+        snippet = " ".join(ln.strip() for ln in lines[meta.line - 1: meta.end_line])
         out.append(RuleDef(entity, fld, unit, label, expr, snippet, source, meta.line))
     return out
 

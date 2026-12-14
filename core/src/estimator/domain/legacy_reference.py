@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..engine import Compiler, Model, Schema
-from .load_and_haul import RULES_DIR
+from .project import RULES_DIR
 
 
 def schema() -> Schema:

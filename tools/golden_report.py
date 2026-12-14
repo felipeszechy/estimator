@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core" / "src"))
 
-from estimator.domain import legacy_reference, load_and_haul
+from estimator.domain import legacy_reference, project
 
 FIXES = {"fix_c9": "C9 whole passes, load and load time consistent",
          "fix_c10": "C10 trucks from both efficiencies, loader efficiency only on the loader",
@@ -26,28 +26,41 @@ def legacy_totals(data, fixes=()):
 
 
 def estimator_totals(data):
+    """Run the full Estimator project model on the reference blocks (load and haul only)."""
     p = data["params"]
     blocks = [b for b in data["blocks"] if (b.get("LoaderBcm") or 0) > 0]
-    m = load_and_haul.build_model()
-    m.load("OperatingParameters", [{"interest_rate": 8, "diesel_price": 0, "diesel_supplied_by_contractor": 0}])
-    m.load("MaterialType", [{"key": f"row{b['row']}", "in_situ_density_dry": b["sg_wet"], "moisture_content": 0,
-                             "swell_factor": (b["swell"] - 1) * 100, "fill_factor": b["fill"] * 100} for b in blocks])
-    common = {"capital_cost": 1, "residual_value": 0, "depreciation_months": 60, "hours_per_month": 400,
-              "maintenance_rate": 0, "tyre_rate": 0, "fuel_burn": 0}
-    m.load("EquipmentModel", [
-        {"key": "loader", **common, "bucket_capacity": p["bucket"], "cycle_time": p["swing"],
-         "efficiency": blocks[0]["loader_eff"] / 60 * 100},
-        {"key": "truck", **common, "payload": p["payload"], "heaped_capacity": p["max_lcm"],
-         "max_bank_volume": p["max_bcm"], "spot_time": p["spot"], "dump_time": p["dump"],
-         "efficiency": blocks[0]["truck_eff"] / 60 * 100},
-    ])
-    m.load("Fleet", [{"key": "F2", "loader": "loader", "truck": "truck", "min_trucks": p["min_trucks"],
-                      "max_trucks": p["max_trucks"], "round_trucks": 1 if p["inflection"] else 0}])
-    m.load("Block", [{"key": f"row{b['row']}", "material": f"row{b['row']}", "fleet": "F2",
-                      "volume": b["LoaderBcm"], "loaded_travel_time": b["ltt"], "unloaded_travel_time": b["utt"],
-                      "loader_efficiency_override": b["loader_eff"] / 60 * 100,
-                      "truck_efficiency_override": b["truck_eff"] / 60 * 100}
-                     for b in blocks])
+    nil = {"operator_role": "NIL", "maintainer_role": "NIL", "operator_factor": 0, "maintenance_labour_factor": 0,
+           "capital_cost": 1, "residual_value": 0, "depreciation_months": 60, "hours_per_month": 400,
+           "maintenance_rate": 0, "tyre_rate": 0, "fuel_burn": 0}
+    d = {
+        "OperatingParameters": [{"interest_rate": 8, "diesel_price": 0, "diesel_supplied_by_contractor": 0,
+                                 "dayworks_factor": 1, "shifts_per_day": 2, "hours_per_shift": 10}],
+        "MarkupSet": [{"overhead": 0, "insurance": 0, "contingency": 0, "margin": 0}],
+        "Period": [{"key": "P1", "number": 1, "days": 30, "months": 1, "label": "All"}],
+        "Role": [{"key": "NIL", "annual_salary": 0, "on_costs": 0, "paid_hours": 1, "roster_factor": 0,
+                  "travel_and_accommodation": 0}],
+        "MaterialType": [{"key": f"row{b['row']}", "in_situ_density_dry": b["sg_wet"], "moisture_content": 0,
+                          "swell_factor": (b["swell"] - 1) * 100, "fill_factor": b["fill"] * 100} for b in blocks],
+        "EquipmentModel": [
+            {"key": "loader", **nil, "bucket_capacity": p["bucket"], "cycle_time": p["swing"], "efficiency": 100},
+            {"key": "truck", **nil, "payload": p["payload"], "heaped_capacity": p["max_lcm"],
+             "max_bank_volume": p["max_bcm"], "spot_time": p["spot"], "dump_time": p["dump"], "efficiency": 100},
+            {"key": "drill", **nil, "efficiency": 100},
+        ],
+        "Fleet": [{"key": "F2", "loader": "loader", "truck": "truck", "min_trucks": p["min_trucks"],
+                   "max_trucks": p["max_trucks"], "round_trucks": 1 if p["inflection"] else 0}],
+        "BlastPattern": [{"key": "none", "drill": "drill", "hole_diameter": 165, "burden": 5, "spacing": 5,
+                          "bench_height": 10, "subdrill": 1, "stemming": 3, "explosive_density": 1.2,
+                          "explosive_price": 0, "accessories_per_hole": 0, "penetration_rate": 30,
+                          "drill_string_cost": 0}],
+        "Block": [{"key": f"row{b['row']}", "material": f"row{b['row']}", "fleet": "F2", "blast_pattern": "none",
+                   "blast_share": 0, "loaded_travel_time": b["ltt"], "unloaded_travel_time": b["utt"],
+                   "loader_efficiency_override": b["loader_eff"] / 60 * 100,
+                   "truck_efficiency_override": b["truck_eff"] / 60 * 100} for b in blocks],
+        "BlockQuantity": [{"key": f"q{b['row']}", "block": f"row{b['row']}", "period": "P1",
+                           "volume": b["LoaderBcm"]} for b in blocks],
+    }
+    m = project.load_project(project.build_model(), d)
     return {"production_hours": m.value("Fleet", "loader_hours", "F2"),
             "loader_hours": m.value("Fleet", "loader_hours", "F2"),
             "truck_hours": m.value("Fleet", "truck_hours", "F2")}

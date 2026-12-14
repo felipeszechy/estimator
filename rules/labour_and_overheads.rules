@@ -1,0 +1,18 @@
+# Labour, indirect costs and establishment.
+
+Role.annual_cost [AUD/year] "Annual Cost per Person" = annual_salary * (1 + on_costs)
+Role.hourly_cost [AUD/h] "Hourly Cost" = annual_cost / paid_hours
+Role.position_cost [AUD/month] "Monthly Cost per Position" =
+    (annual_cost + travel_and_accommodation) * roster_factor
+Role.dayworks_rate [AUD/h] "Dayworks Rate" =
+    hourly_cost * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
+
+StaffPeriod.active [] "Active" = period.number >= position.start_period and period.number <= position.end_period
+StaffPeriod.headcount [] "Headcount" = active * position.count * position.role.roster_factor
+StaffPeriod.cost [AUD] "Staff Cost" = active * position.count * position.role.position_cost * period.months
+
+IndirectPeriod.active [] "Active" = period.number >= item.start_period and period.number <= item.end_period
+IndirectPeriod.cost [AUD] "Indirect Cost" = active * item.monthly_cost * period.months
+
+EstablishmentPeriod.cost [AUD] "Establishment Cost" =
+    if(period.number == item.period_number, item.cost, 0 [AUD])

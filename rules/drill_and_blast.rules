@@ -1,0 +1,27 @@
+# Drill and Blast rules.
+
+BlastPattern.hole_length [m] "Hole Length" = bench_height + subdrill
+BlastPattern.volume_per_hole [bcm] "Volume per Hole" = burden * spacing * bench_height * 1 [bcm/m**3]
+BlastPattern.drill_yield [bcm/m] "Drill Yield" = volume_per_hole / hole_length
+BlastPattern.charge_length [m] "Charge Length" = hole_length - stemming
+BlastPattern.charge_per_hole [kg] "Charge per Hole" =
+    charge_length * hole_diameter ^ 2 * 3.14159265358979 / 4 * explosive_density
+BlastPattern.powder_factor [kg/bcm] "Powder Factor" = charge_per_hole / volume_per_hole
+BlastPattern.explosive_cost_rate [AUD/bcm] "Explosive Cost per bcm" = powder_factor * explosive_price
+BlastPattern.accessories_cost_rate [AUD/bcm] "Accessories Cost per bcm" = accessories_per_hole / volume_per_hole
+BlastPattern.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
+    drill.operating_rate / penetration_rate + drill_string_cost
+
+Block.blasted_volume [bcm] "Blasted Volume" = volume * blast_share
+Block.drill_metres [m] "Drill Metres" = blasted_volume / blast_pattern.drill_yield
+Block.drill_holes [] "Drill Holes" = blasted_volume / blast_pattern.volume_per_hole
+Block.drill_hours [h] "Drill Hours" = drill_metres / blast_pattern.penetration_rate
+Block.explosive_mass [kg] "Explosive Mass" = blasted_volume * blast_pattern.powder_factor
+Block.drill_cost [AUD] "Drill Cost" = drill_metres * blast_pattern.drill_cost_per_metre
+Block.blasting_cost [AUD] "Blasting Cost" =
+    blasted_volume * (blast_pattern.explosive_cost_rate + blast_pattern.accessories_cost_rate)
+Block.drill_and_blast_cost [AUD] "Drill and Blast Cost" = drill_cost + blasting_cost
+Block.drill_and_blast_rate [AUD/bcm] "Drill and Blast Cost per bcm" = drill_and_blast_cost / volume
+
+Block.direct_cost [AUD] "Direct Cost" = load_and_haul_cost + drill_and_blast_cost
+Block.direct_rate [AUD/bcm] "Direct Cost per bcm" = direct_cost / volume
