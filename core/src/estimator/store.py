@@ -23,7 +23,7 @@ import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .checks import can_issue, run_checks
+from .checks import run_checks
 from .domain.project import CROSS, build_model, load_project
 from .engine import Model
 from .engine.runtime import Override
