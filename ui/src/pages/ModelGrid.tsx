@@ -34,6 +34,9 @@ export function ModelGrid() {
   const schema = useData<EntityInfo[]>('/api/schema')
   const [entity, setEntity] = useState(target?.entity ?? 'Block')
   const [sel, setSel] = useState<{ row: number; col: number }>({ row: 0, col: 0 })
+  // The other corner of a selected range, as in Excel: null when only the active cell is selected.
+  const [anchor, setAnchor] = useState<{ row: number; col: number } | null>(null)
+  const dragging = useRef(false)
   const [show, setShow] = useState<Show>('all')
   const [filter, setFilter] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -125,6 +128,88 @@ export function ModelGrid() {
     return { v: col.values[i], err, ov: col.overrides?.[table.data.keys[rows[ri]]] }
   }
 
+  // The selected range: the rectangle between the anchor and the active cell.
+  const rng = anchor
+    ? { r0: Math.min(anchor.row, sel.row), r1: Math.max(anchor.row, sel.row), c0: Math.min(anchor.col, sel.col), c1: Math.max(anchor.col, sel.col) }
+    : { r0: sel.row, r1: sel.row, c0: sel.col, c1: sel.col }
+  const inRange = (r: number, c: number) => r >= rng.r0 && r <= rng.r1 && c >= rng.c0 && c <= rng.c1
+  const multi = rng.r0 !== rng.r1 || rng.c0 !== rng.c1
+  const keyAt = (r: number) => (table.data && rows[r] !== undefined ? table.data.keys[rows[r]] : null)
+
+  // Copy the range as tab-separated text, so it pastes into Excel or back into any table here.
+  const rangeText = () => {
+    const lines: string[] = []
+    for (let r = rng.r0; r <= rng.r1; r++) {
+      const vals: string[] = []
+      for (let c = rng.c0; c <= rng.c1; c++) {
+        const f = fields[c]
+        const x = f ? cell(r, f) : null
+        vals.push(x?.err ? '#ERROR' : x?.v === null || x?.v === undefined ? '' : String(x.v))
+      }
+      lines.push(vals.join('\t'))
+    }
+    return lines.join('\r\n')
+  }
+  // Change many cells at once: every value is checked by the server and nothing changes unless all are accepted.
+  const writeCells = async (changes: { entity: string; key: string; field: string; value: string | null }[], reason: string, done: string) => {
+    if (!changes.length) return false
+    const ok = await mutate(() => api.post('/api/cells', { changes, reason }), done)
+    wrap.current?.focus({ preventScroll: true })
+    return ok
+  }
+  const clearRange = async () => {
+    const changes = []
+    let calc = 0
+    for (let r = rng.r0; r <= rng.r1; r++) {
+      const k = keyAt(r)
+      for (let c = rng.c0; c <= rng.c1; c++) {
+        const f = fields[c]
+        if (!k || !f) continue
+        if (!typed(f)) { calc++; continue }
+        if (cell(r, f).v !== null && cell(r, f).v !== '') changes.push({ entity, key: k, field: f.name, value: null })
+      }
+    }
+    if (!changes.length) {
+      if (calc && !multi && selField?.kind === 'calc' && cell(sel.row, selField).ov) void removeOverride()
+      else if (calc) toast('Calculated cells cannot be cleared; an override is removed with Delete on its cell', true)
+      return
+    }
+    await writeCells(changes, 'Cleared', `${changes.length} ${changes.length === 1 ? 'cell' : 'cells'} cleared${calc ? `; ${calc} calculated cells left as they are` : ''}`)
+  }
+  const pasteText = async (text: string) => {
+    const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((l) => l.split('\t'))
+    if (!lines.length) return
+    const h = lines.length
+    const w = Math.max(...lines.map((l) => l.length))
+    // One value pasted on a range fills the range; a block that fits the range a whole number of times is repeated.
+    const fillR = (rng.r1 - rng.r0 + 1) % h === 0 ? rng.r1 - rng.r0 + 1 : h
+    const fillC = (rng.c1 - rng.c0 + 1) % w === 0 ? rng.c1 - rng.c0 + 1 : w
+    const changes = []
+    let skipped = 0
+    let outside = 0
+    for (let i = 0; i < fillR; i++) {
+      const r = rng.r0 + i
+      const k = keyAt(r)
+      for (let j = 0; j < fillC; j++) {
+        const c = rng.c0 + j
+        const f = fields[c]
+        const v = (lines[i % h][j % w] ?? '').trim()
+        if (!k || !f) { outside++; continue }
+        if (!typed(f)) { if (v !== '') skipped++; continue }
+        changes.push({ entity, key: k, field: f.name, value: v === '' ? null : v })
+      }
+    }
+    if (!changes.length) {
+      toast(skipped ? 'Only calculated cells are under the paste: nothing to change' : 'Nothing to paste here', true)
+      return
+    }
+    const ok = await writeCells(changes, 'Pasted', `${changes.length} ${changes.length === 1 ? 'cell' : 'cells'} pasted${skipped ? `; ${skipped} calculated cells skipped` : ''}${outside ? `; ${outside} values beyond the table left out` : ''}`)
+    if (ok) {
+      setAnchor({ row: rng.r0, col: rng.c0 })
+      setSel({ row: Math.min(rows.length - 1, rng.r0 + fillR - 1), col: Math.min(fields.length - 1, rng.c0 + fillC - 1) })
+    }
+  }
+
   const commit = useCallback(async (value: string) => {
     setEditing(null)
     if (!selKey || !selField) return
@@ -203,9 +288,21 @@ export function ModelGrid() {
     }
   }
   const deleteRow = async () => {
-    if (!selKey) return
-    const r = await prompt.ask(`Delete ${info?.label} ${selKey}`, [{ name: 'reason', label: 'Reason', required: true, multiline: true }])
-    if (r) await mutate(() => api.post('/api/row/delete', { entity, key: selKey, field: '', reason: r.reason }), `Row ${selKey} deleted`)
+    const keys: string[] = []
+    for (let i = rng.r0; i <= rng.r1; i++) { const k = keyAt(i); if (k) keys.push(k) }
+    if (!keys.length) return
+    const what = keys.length === 1 ? `${info?.label} ${keys[0]}` : `${keys.length} rows of ${info?.label} (${keys[0]} to ${keys[keys.length - 1]})`
+    const r = await prompt.ask(`Delete ${what}`, [{ name: 'reason', label: 'Reason', required: true, multiline: true }])
+    if (!r) return
+    let n = 0
+    for (const k of keys) {
+      const ok = await mutate(() => api.post('/api/row/delete', { entity, key: k, field: '', reason: r.reason }), keys.length === 1 ? `Row ${k} deleted` : undefined)
+      if (!ok) break
+      n++
+    }
+    if (keys.length > 1) toast(n === keys.length ? `${n} rows deleted` : `${n} of ${keys.length} rows deleted; the next could not be`, n !== keys.length)
+    setAnchor(null)
+    setSel((s) => ({ ...s, row: Math.max(0, Math.min(rng.r0, rows.length - 1 - n)) }))
   }
 
   const fileInput = useRef<HTMLInputElement>(null)
@@ -232,41 +329,100 @@ export function ModelGrid() {
     if (ok) setImp(null)
   }
 
+  // Every table in the order of the list on the left, for Ctrl+Page Up and Ctrl+Page Down.
+  const order = useMemo(() => [
+    ...GROUPS.flatMap(([, names]) => names).filter((n) => schema.data?.some((x) => x.name === n)),
+    ...(schema.data ?? []).filter((x) => x.generated).map((x) => x.name),
+  ], [schema.data])
+  const openTable = (n: string) => { setEntity(n); setSel({ row: 0, col: 0 }); setAnchor(null); setFilter('') }
+  const switchTable = (d: number) => {
+    const i = order.indexOf(entity)
+    const n = order[(i + d + order.length) % order.length]
+    if (n) openTable(n)
+  }
+  // Ctrl+arrow, as in Excel: to the edge of the block of filled cells, or to the next filled cell.
+  const filled = (r: number, c: number) => { const f = fields[c]; const v = f ? cell(r, f).v : null; return v !== null && v !== undefined && v !== '' }
+  const jump = (dr: number, dc: number) => {
+    let r = sel.row
+    let c = sel.col
+    const inside = (rr: number, cc: number) => rr >= 0 && rr < rows.length && cc >= 0 && cc < fields.length
+    if (!inside(r + dr, c + dc)) return { row: r, col: c }
+    if (filled(r, c) && filled(r + dr, c + dc)) {
+      while (inside(r + dr, c + dc) && filled(r + dr, c + dc)) { r += dr; c += dc }
+    } else {
+      r += dr; c += dc
+      while (inside(r + dr, c + dc) && !filled(r, c)) { r += dr; c += dc }
+    }
+    return { row: r, col: c }
+  }
+
   const onKey = (e: KeyboardEvent) => {
     if (editing !== null) return
     const max = { r: rows.length - 1, c: fields.length - 1 }
-    const move = (dr: number, dc: number) => {
+    const ctrl = e.ctrlKey || e.metaKey
+    const go = (to: { row: number; col: number }, extend: boolean) => {
       e.preventDefault()
-      setSel((s) => {
-        const n = { row: Math.min(max.r, Math.max(0, s.row + dr)), col: Math.min(max.c, Math.max(0, s.col + dc)) }
+      if (extend) setAnchor((a) => a ?? sel)
+      else setAnchor(null)
+      setSel(() => {
+        const n = { row: Math.min(max.r, Math.max(0, to.row)), col: Math.min(max.c, Math.max(0, to.col)) }
         const el = wrap.current
         if (el) {
           const y = n.row * ROW_H
           if (y < el.scrollTop) el.scrollTop = y
           if (y + ROW_H * 2 > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H * 2 - el.clientHeight
         }
+        requestAnimationFrame(() => wrap.current?.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
         return n
       })
     }
+    const move = (dr: number, dc: number, extend = e.shiftKey) => go({ row: sel.row + dr, col: sel.col + dc }, extend)
+    const arrows: Record<string, [number, number]> = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }
+    if (ctrl && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); switchTable(e.key === 'PageDown' ? 1 : -1); return }
+    if (ctrl && e.key === 'Tab') { e.preventDefault(); switchTable(e.shiftKey ? -1 : 1); return }
+    if (ctrl && arrows[e.key] && !e.altKey) { go(jump(...arrows[e.key]), e.shiftKey); return }
+    if (ctrl && e.key === 'Home') { go({ row: 0, col: 0 }, e.shiftKey); return }
+    if (ctrl && e.key === 'End') { go({ row: max.r, col: max.c }, e.shiftKey); return }
+    if (e.key === 'Home') { go({ row: sel.row, col: 0 }, e.shiftKey); return }
+    if (e.key === 'End') { go({ row: sel.row, col: max.c }, e.shiftKey); return }
+    if (ctrl && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); setAnchor({ row: 0, col: 0 }); setSel({ row: max.r, col: max.c }); return }
+    if (ctrl && e.key === ' ') { e.preventDefault(); setAnchor({ row: 0, col: sel.col }); setSel({ row: max.r, col: sel.col }); return }
+    if (e.shiftKey && e.key === ' ' && !ctrl) { e.preventDefault(); setAnchor({ row: sel.row, col: 0 }); setSel({ row: sel.row, col: max.c }); return }
+    if (e.key === 'Escape' && anchor) { e.preventDefault(); setAnchor(null); return }
     if (e.key === 'ArrowDown' && e.altKey && !readOnly && selField && hasList(selField)) {
       e.preventDefault()
       setEditing(String(cell(sel.row, selField).v ?? ''))
     } else if (e.key === 'ArrowDown') move(1, 0)
     else if (e.key === 'ArrowUp') move(-1, 0)
-    else if (e.key === 'ArrowRight' || e.key === 'Tab') move(0, e.shiftKey ? -1 : 1)
+    else if (e.key === 'ArrowRight') move(0, 1)
+    else if (e.key === 'Tab') move(0, e.shiftKey ? -1 : 1, false)
     else if (e.key === 'ArrowLeft') move(0, -1)
-    else if (e.key === 'PageDown') move(20, 0)
-    else if (e.key === 'PageUp') move(-20, 0)
+    else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      const page = Math.max(1, Math.floor((wrap.current?.clientHeight ?? 600) / ROW_H) - 2)
+      if (e.altKey) move(0, e.key === 'PageDown' ? 5 : -5, false)
+      else move(e.key === 'PageDown' ? page : -page, 0)
+    }
     else if (readOnly || !selField) return
     else if (e.key === 'Enter' || e.key === 'F2') {
       e.preventDefault()
       if (selField.kind === 'calc') void override()
       else if (typed(selField)) setEditing(String(cell(sel.row, selField).v ?? ''))
-    } else if (e.key === 'Delete' && selField.kind === 'calc' && cell(sel.row, selField).ov) {
-      void removeOverride()
-    } else if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
-      void navigator.clipboard.writeText(String(cell(sel.row, selField).v ?? ''))
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && typed(selField)) {
+    } else if (e.key === 'Delete') {
+      e.preventDefault()
+      void clearRange()
+    } else if (e.key === 'Backspace' && !multi && typed(selField)) {
+      e.preventDefault()
+      setEditing('')
+    } else if (e.key === 'Backspace') {
+      e.preventDefault()
+      void clearRange()
+    } else if (ctrl && e.key === '-' && info && !info.singleton && !info.generated) {
+      e.preventDefault()
+      void deleteRow()
+    } else if (ctrl && (e.key === '+' || e.key === '=') && e.shiftKey && info && !info.singleton && !info.generated) {
+      e.preventDefault()
+      void addRow()
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && typed(selField)) {
       setEditing(e.key)
       e.preventDefault()
     }
@@ -311,7 +467,7 @@ export function ModelGrid() {
               {names.map((n) => {
                 const e = schema.data?.find((x) => x.name === n)
                 return e ? (
-                  <button key={n} className={entity === n ? 'active' : ''} onClick={() => { setEntity(n); setSel({ row: 0, col: 0 }); setFilter('') }}>
+                  <button key={n} className={entity === n ? 'active' : ''} onClick={() => openTable(n)}>
                     {e.label}<span className="n">{e.singleton ? '' : e.rows}</span>
                   </button>
                 ) : null
@@ -320,7 +476,7 @@ export function ModelGrid() {
           ))}
           <div className="grp">Generated</div>
           {(schema.data ?? []).filter((e) => e.generated).map((e) => (
-            <button key={e.name} className={entity === e.name ? 'active' : ''} onClick={() => { setEntity(e.name); setSel({ row: 0, col: 0 }) }}>
+            <button key={e.name} className={entity === e.name ? 'active' : ''} onClick={() => openTable(e.name)}>
               {e.label}<span className="n">{e.rows}</span>
             </button>
           ))}
@@ -360,14 +516,18 @@ export function ModelGrid() {
               {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} terms={trace.data?.rule === selField.rule ? trace.data?.terms : undefined} onGo={traceGo} /> : selField?.derived ? <span className="muted">Filled in from other rows: points to the {selField.target} row this row adds up into</span> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField?.choices ? <span className="muted">Choose one of: {selField.choices.join(', ')}</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
             </div>
           </div>
-          <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
+          <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey}
+            onCopy={(e) => { if (editing !== null) return; e.preventDefault(); e.clipboardData.setData('text/plain', rangeText()) }}
+            onCut={(e) => { if (editing !== null) return; e.preventDefault(); e.clipboardData.setData('text/plain', rangeText()); if (!readOnly) void clearRange() }}
+            onPaste={(e) => { if (editing !== null) return; e.preventDefault(); if (readOnly) { toast('This project is open read-only', true); return } void pasteText(e.clipboardData.getData('text/plain')) }}
+            onMouseUp={() => { dragging.current = false }} onMouseLeave={() => { dragging.current = false }} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
             {table.error && <div className="error-box" style={{ margin: 12 }}>{table.error}</div>}
             <table className="gtable">
               <thead>
                 <tr>
                   <th className="keycol"><div className="kind" /><div className="h"><div className="l">Key</div><div className="u">&nbsp;</div></div></th>
                   {fields.map((f, ci) => (
-                    <th key={f.name} className={'k' + f.kind} style={{ minWidth: f.kind === 'text' ? 140 : 104 }} {...fieldTip(f.name === BLAST ? { ...f, help: 'Blast pattern and pre-split rows (by period) this row adds into. Filled in automatically; a blank pre-split means the block has none.' } : f, session?.project?.currency)} onClick={() => setSel((s) => ({ ...s, col: ci }))}>
+                    <th key={f.name} className={'k' + f.kind} style={{ minWidth: f.kind === 'text' ? 140 : 104 }} {...fieldTip(f.name === BLAST ? { ...f, help: 'Blast pattern and pre-split rows (by period) this row adds into. Filled in automatically; a blank pre-split means the block has none.' } : f, session?.project?.currency)} onClick={(e) => { setAnchor(e.shiftKey ? { row: 0, col: anchor?.col ?? sel.col } : { row: 0, col: ci }); setSel({ row: Math.max(0, rows.length - 1), col: ci }); wrap.current?.focus({ preventScroll: true }) }}>
                       <div className="kind" />
                       <div className="h"><div className="l">{f.label}</div><div className="u">{unitLabel(f.unit) || (f.kind === 'ref' ? `→ ${f.target}` : ' ')}</div></div>
                     </th>
@@ -381,11 +541,11 @@ export function ModelGrid() {
                   const key = table.data!.keys[ri]
                   return (
                     <tr key={key}>
-                      <td className="keycol" title={key}>{key}</td>
+                      <td className="keycol" title={key} onMouseDown={(e) => { e.preventDefault(); setAnchor({ row: e.shiftKey ? (anchor?.row ?? sel.row) : r, col: 0 }); setSel({ row: r, col: Math.max(0, fields.length - 1) }); wrap.current?.focus({ preventScroll: true }) }}>{key}</td>
                       {fields.map((f, ci) => {
                         const c = cell(r, f)
                         const isSel = r === sel.row && ci === sel.col
-                        const cls = [hasList(f) && !readOnly ? 'haslist' : '', f.kind === 'calc' || f.derived ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
+                        const cls = [hasList(f) && !readOnly ? 'haslist' : '', multi && inRange(r, ci) ? 'inrange' : '', f.kind === 'calc' || f.derived ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
                         if (isSel && editing !== null) {
                           const picks = pickList(f, editing, String(c.v ?? ''))
                           const done = (value: string) => { settled.current = true; void commit(value); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
@@ -396,6 +556,18 @@ export function ModelGrid() {
                                 onKeyDown={(e) => {
                                   if (picks && e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(picks.length - 1, h + 1)) }
                                   if (picks && e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(0, h - 1)) }
+                                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && multi) {
+                                    // Ctrl+Enter fills the whole selected range with what was typed, as in Excel.
+                                    e.preventDefault(); settled.current = true; setEditing(null)
+                                    const v = (picks && picks[hi] ? picks[hi].key : editing).trim()
+                                    const changes = []
+                                    for (let rr = rng.r0; rr <= rng.r1; rr++) for (let cc = rng.c0; cc <= rng.c1; cc++) {
+                                      const k2 = keyAt(rr); const f2 = fields[cc]
+                                      if (k2 && f2 && typed(f2)) changes.push({ entity, key: k2, field: f2.name, value: v === '' ? null : v })
+                                    }
+                                    void writeCells(changes, 'Filled', `${changes.length} cells filled`)
+                                    return
+                                  }
                                   if (e.key === 'Enter') done(picks && picks[hi] ? picks[hi].key : editing)
                                   if (e.key === 'Escape') { e.preventDefault(); settled.current = true; setEditing(null); wrap.current?.focus({ preventScroll: true }) }
                                 }}
@@ -408,7 +580,12 @@ export function ModelGrid() {
                         }
                         return (
                           <td key={f.name} className={cls} title={c.err ?? (c.ov ? `Override: ${(c.ov as { reason: string }).reason}` : undefined)}
-                            onClick={() => { setSel({ row: r, col: ci }); wrap.current?.focus({ preventScroll: true }) }}
+                            onMouseDown={(e) => {
+                              if (e.button !== 0) return
+                              if (e.shiftKey) { e.preventDefault(); setAnchor((a) => a ?? sel) } else { setAnchor({ row: r, col: ci }); dragging.current = true }
+                              setSel({ row: r, col: ci }); wrap.current?.focus({ preventScroll: true })
+                            }}
+                            onMouseEnter={() => { if (dragging.current) setSel({ row: r, col: ci }) }}
                             onDoubleClick={() => { setSel({ row: r, col: ci }); if (readOnly) return; if (f.kind === 'calc') void override(f, r); else if (typed(f)) setEditing(String(c.v ?? '')) }}>
                             {c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
                             {!readOnly && hasList(f) && (
@@ -433,7 +610,8 @@ export function ModelGrid() {
             <span><i style={{ background: 'var(--bad-soft)' }} />Error</span>
             <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 2px #12b76a' }} />Feeds the selected cell</span>
             <span className="grow" />
-            <span>Enter edits · Enter on a calculated cell overrides it · Delete removes an override</span>
+            {multi ? <RangeStats values={(() => { const out: number[] = []; for (let r = rng.r0; r <= rng.r1; r++) for (let c = rng.c0; c <= rng.c1; c++) { const f = fields[c]; const v = f ? cell(r, f).v : null; if (typeof v === 'number') out.push(v) } return out })()} cells={(rng.r1 - rng.r0 + 1) * (rng.c1 - rng.c0 + 1)} />
+              : <span title="Shift+arrows or drag to select a range · Ctrl+C, Ctrl+X, Ctrl+V · Delete clears · Ctrl+arrows jump · Ctrl+Page Up/Down change table · Alt+↓ opens a list">Enter edits · Enter on a calculated cell overrides it · Delete clears (or removes an override) · Ctrl+C / Ctrl+V copy and paste</span>}
           </div>
         </div>
         <aside className="inspector" aria-label="Inspector">
@@ -613,5 +791,15 @@ function Picker({ anchor, items, hi, current, target, fixed, onPick }: { anchor:
       ))}
     </div>,
     document.body,
+  )
+}
+
+// Count, sum and average of the numbers in the selected range, as on Excel's status bar.
+function RangeStats({ values, cells }: { values: number[]; cells: number }) {
+  const sum = values.reduce((a, b) => a + b, 0)
+  return (
+    <span className="mono small">
+      {cells} cells · Count {values.length}{values.length ? ` · Sum ${smart(sum)} · Average ${smart(sum / values.length)}` : ''}
+    </span>
   )
 }

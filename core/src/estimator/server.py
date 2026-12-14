@@ -73,6 +73,18 @@ class CellIn(BaseModel):
     reason: str = ""
 
 
+class CellChange(BaseModel):
+    entity: str
+    key: str
+    field: str
+    value: Any = None
+
+
+class CellsIn(BaseModel):
+    changes: list[CellChange]
+    reason: str = ""
+
+
 class RowIn(BaseModel):
     entity: str
     row: dict
@@ -452,6 +464,13 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         t0 = time.perf_counter()
         p.set_value(body.entity, body.key, body.field, body.value, body.reason)
         return _after_change(p, t0)
+
+    @app.post("/api/cells")
+    def set_cells(body: CellsIn, s: State = Depends(auth)):
+        p = s.require()
+        t0 = time.perf_counter()
+        n = p.set_values([(c.entity, c.key, c.field, c.value) for c in body.changes], body.reason)
+        return {**_after_change(p, t0), "changed": n}
 
     @app.post("/api/override")
     def set_override(body: CellIn, s: State = Depends(auth)):

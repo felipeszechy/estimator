@@ -240,9 +240,8 @@ class Project:
         return [dict(zip(cols, r, strict=True)) for r in self.db.execute(q, args)]
 
     # Changing ---------------------------------------------------------------------------
-    def set_value(self, entity: str, key: str, field: str, value, reason: str = "") -> None:
-        """Change one input of one row. The model is updated in the same step."""
-        self._writable()
+    def _checked(self, entity: str, key: str, field: str, value):
+        """The value an input would take, after the same checks as typing it; raises if it is refused."""
         spec = self.model.schema[entity]
         f = spec.fields.get(field)
         if f is None:
@@ -251,12 +250,12 @@ class Project:
             raise ProjectError(f"{entity}.{field} is calculated: set an override with a reason instead")
         if f.derived:
             raise ProjectError(f"{entity}.{field} is filled in from other rows and cannot be typed")
+        if isinstance(value, str) and not value.strip():
+            value = None
         if f.kind == "ref" and value not in (None, ""):
             value = str(value).strip()
             if not self.db.execute("SELECT 1 FROM row WHERE entity=? AND key=?", (f.target, value)).fetchone():
                 raise ProjectError(f"{f.label or field}: {f.target} has no row '{value}'")
-        row = self._row(entity, key)
-        old = row.get(field)
         if f.kind == "text" and f.choices and value not in (None, ""):
             match = [c for c in f.choices if c.casefold() == str(value).strip().casefold()]
             if not match:
@@ -266,7 +265,15 @@ class Project:
             try:
                 value = parse_number(value)
             except (TypeError, ValueError) as exc:
-                raise ProjectError(f"{entity}.{field} needs a number, not '{value}'") from exc
+                raise ProjectError(f"{f.label or field} needs a number, not '{value}'") from exc
+        return f, value
+
+    def set_value(self, entity: str, key: str, field: str, value, reason: str = "") -> None:
+        """Change one input of one row. The model is updated in the same step."""
+        self._writable()
+        f, value = self._checked(entity, key, field, value)
+        row = self._row(entity, key)
+        old = row.get(field)
         row[field] = value
         with _tx(self.db):
             self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
@@ -276,6 +283,39 @@ class Project:
             self._reload()
         else:
             self.model.set_input(entity, key, field, value, self.author, reason)
+
+    def set_values(self, changes: list[tuple[str, str, str, object]], reason: str = "") -> int:
+        """Change many inputs in one step (a paste or a cleared range): every value is checked first and
+        nothing changes unless all are accepted. Returns how many values changed."""
+        self._writable()
+        problems: list[str] = []
+        checked: list[tuple[str, str, str, object]] = []
+        for entity, key, field, value in changes:
+            try:
+                self._row(entity, key)
+                _, v = self._checked(entity, key, field, value)
+                checked.append((entity, key, field, v))
+            except ProjectError as exc:
+                problems.append(f"{entity}[{key}].{field}: {exc}")
+        if problems:
+            more = f" and {len(problems) - 5} more" if len(problems) > 5 else ""
+            raise ProjectError("Nothing was changed. " + "; ".join(problems[:5]) + more)
+        rows: dict[tuple[str, str], dict] = {}
+        n = 0
+        with _tx(self.db):
+            for entity, key, field, v in checked:
+                row = rows.setdefault((entity, key), self._row(entity, key))
+                old = row.get(field)
+                if old == v:
+                    continue
+                row[field] = v
+                n += 1
+                _audit(self.db, self.author, "input", entity, field, key, old, v, reason)
+            for (entity, key), row in rows.items():
+                self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
+        if n:
+            self._reload()
+        return n
 
     def add_row(self, entity: str, row: dict, reason: str = "") -> None:
         self._writable()

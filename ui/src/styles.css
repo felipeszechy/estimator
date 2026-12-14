@@ -164,6 +164,9 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .gtable td.ov { background: var(--override); color: #7a2e0e; font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
 .gtable td.err { background: var(--bad-soft); color: #b42318; font-weight: 600; }
 .gtable td.sel { outline: 2px solid var(--primary); outline-offset: -2px; }
+.gtable td.inrange { background-image: linear-gradient(rgba(37, 99, 235, 0.13), rgba(37, 99, 235, 0.13)); }
+.gtable td { user-select: none; }
+.gtable td.keycol { cursor: pointer; }
 .gtable td.haslist { position: relative; padding-right: 20px; }
 .gtable td .dd { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; display: none;
   align-items: center; justify-content: center; font-size: 11px; line-height: 1; color: var(--muted, #667); border-radius: 3px;

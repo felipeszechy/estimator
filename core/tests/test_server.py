@@ -51,6 +51,19 @@ def test_errors_are_explained(client):
     assert r.status_code == 400 and "reason" in r.json()["detail"]
 
 
+def test_paste_and_clear_many_cells(client):
+    keys = client.get("/api/table/Block?limit=3").json()["keys"]
+    paste = [{"entity": "Block", "key": k, "field": "loaded_travel_time", "value": "7.5"} for k in keys]
+    r = client.post("/api/cells", json={"changes": paste, "reason": "Paste"}).json()
+    assert r["changed"] == 3 and r["current"]
+    # One refused value refuses the whole paste.
+    bad = paste[:2] + [{"entity": "Labour", "key": "PM", "field": "pay_type", "value": "Daily"}]
+    r = client.post("/api/cells", json={"changes": bad})
+    assert r.status_code == 400 and "Nothing was changed" in r.json()["detail"] and "Salary" in r.json()["detail"]
+    r = client.post("/api/cells", json={"changes": [{**c, "value": ""} for c in paste], "reason": "Clear"}).json()
+    assert r["changed"] == 3
+
+
 def test_trace_checks_rates_periods_fleets(client):
     key = client.get("/api/table/Block?limit=1").json()["keys"][0]
     tr = client.get(f"/api/trace?entity=Block&field=load_and_haul_cost&key={key}").json()

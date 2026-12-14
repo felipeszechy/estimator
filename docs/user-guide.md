@@ -35,7 +35,25 @@ The top bar always shows whether every value is current, the time the last recal
 ## Working in the Model Grid
 
 - Choose a table on the left. Use **Inputs** or **Calculated** to show only those columns, and **Find a key** to filter rows.
-- Select a cell and type to change an input; press Enter to confirm or Escape to cancel. Arrow keys, Tab and Page Up/Down move around. Ctrl+C copies a value.
+- Select a cell and type to change an input; press Enter to confirm or Escape to cancel. F2 or Enter edits the cell; Backspace clears it and starts editing.
+- The grid works like Excel:
+
+  | Keys | Does |
+  |---|---|
+  | Arrows, Tab, Shift+Tab | Move one cell |
+  | Ctrl+arrows | Jump to the edge of the filled cells, or to the next filled cell |
+  | Home, End, Ctrl+Home, Ctrl+End | First or last column; first or last cell of the table |
+  | Page Up, Page Down (Alt for across) | Move a screen |
+  | Shift with any of these, or drag with the mouse, or Shift+click | Select a range |
+  | Click a column heading or a row key | Select the column or the row |
+  | Ctrl+A, Ctrl+Space, Shift+Space | Select the table, the column, the row |
+  | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste one cell or a range, to and from Excel; one value pasted on a range fills it |
+  | Ctrl+Enter while editing | Fill the selected range with what was typed |
+  | Delete | Clear the inputs in the range (on a calculated cell, remove its override) |
+  | Ctrl+Page Up, Ctrl+Page Down, Ctrl+Tab | Previous or next table |
+  | Ctrl+Shift++, Ctrl+- | Add a row; delete the selected rows |
+
+  A paste, fill or clear is checked as a whole: if any value is refused (a value outside a list, a reference that does not exist, text in a number column), nothing changes and the message says which cells. Calculated cells under a paste are left as they are. The bar under the grid shows the count, sum and average of a selected range.
 - The bar above the grid shows the cell's reference and, for a calculated cell, its rule.
 - The panel on the right shows how the selected value is calculated, with every value it reads. Select any of them to go to it. Cells in the same row that feed the selected cell have a green outline. **Used by** lists the rules that read this field, and how many fields a change here recalculates.
 - **History of this row** lists every change to the row.
