@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
+import { BarChart3, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { api } from './api'
 import { money } from './format'
@@ -13,9 +13,11 @@ import { Checks } from './pages/Checks'
 import { Versions } from './pages/Versions'
 import { Sensitivity } from './pages/Sensitivity'
 import { Audit } from './pages/Audit'
+import { Settings } from './pages/Settings'
 
 const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
   { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} />, group: 'Estimate' },
+  { id: 'settings', label: 'Project and Calendar', icon: <Settings2 size={18} />, group: 'Estimate' },
   { id: 'grid', label: 'Model Grid', icon: <Table2 size={18} />, group: 'Estimate' },
   { id: 'fleets', label: 'Fleets', icon: <Truck size={18} />, group: 'Estimate' },
   { id: 'rates', label: 'Rate Builder', icon: <DollarSign size={18} />, group: 'Estimate' },
@@ -87,5 +89,6 @@ function PageView({ page }: { page: Page }) {
     case 'versions': return <Versions />
     case 'sensitivity': return <Sensitivity />
     case 'audit': return <Audit />
+    case 'settings': return <Settings />
   }
 }

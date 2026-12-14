@@ -82,3 +82,45 @@ def test_sensitivity_endpoints(client):
     mc = client.post("/api/sensitivity/monte-carlo", json={"runs": 100}).json()
     assert mc["outputs"]["Totals.sell_value"]["p90"] > mc["outputs"]["Totals.sell_value"]["p10"]
     assert client.get("/api/sensitivity/drivers").json()["outputs"]
+
+
+def test_calendar_change_rebuilds_periods_and_flags_orphans(client):
+    preview = client.post("/api/calendar", json={"start": "2025-10-01", "first_number": -3, "preview": True,
+                                                 "segments": [{"granularity": "month", "periods": 3, "phase": "Pre-project"},
+                                                              {"granularity": "quarter", "periods": 4}]}).json()
+    assert [p["number"] for p in preview["periods"]][:4] == [-3, -2, -1, 1]
+    r = client.post("/api/calendar", json={"start": "2025-10-01", "first_number": -3, "reason": "Quarterly",
+                                           "reallocate": False,
+                                           "segments": [{"granularity": "month", "periods": 3, "phase": "Pre-project"},
+                                                        {"granularity": "quarter", "periods": 4}]}).json()
+    assert r["current"] and len(r["periods"]) == 7
+    k04 = next(c for c in client.get("/api/checks").json()["checks"] if c["code"] == "K04")
+    assert not k04["passed"]  # quantities scheduled in periods 5 to 28 no longer exist
+
+
+def test_calendar_change_reallocates_quantities(client):
+    before = client.get("/api/summary").json()["totals"]["volume"]
+    r = client.post("/api/calendar", json={"start": "2025-10-01", "first_number": -3, "reason": "Quarterly",
+                                           "segments": [{"granularity": "month", "periods": 3, "phase": "Pre-project"},
+                                                        {"granularity": "quarter", "periods": 12}]}).json()
+    assert abs(r["totals"]["volume"] - before) < 1
+    checks = {c["code"]: c for c in client.get("/api/checks").json()["checks"]}
+    assert checks["K03"]["passed"] and checks["K04"]["passed"]
+
+
+def test_import_and_export_rows(client):
+    import base64
+    csv_text = "Key,Description,Department,Scope,Monthly Cost,Start Period,End Period,Bogus\n" \
+               "I-SEC,Security,Management,Fixed Monthly,12000,1,24,x\n"
+    body = {"filename": "indirects.csv", "content_base64": base64.b64encode(csv_text.encode()).decode(),
+            "mode": "merge", "preview": True}
+    pv = client.post("/api/import/IndirectItem", json=body).json()
+    assert pv["added"] == 1 and pv["removed"] == 0 and pv["warnings"]
+    before = client.get("/api/summary").json()["totals"]["indirect_cost"]
+    r = client.post("/api/import/IndirectItem", json={**body, "preview": False}).json()
+    assert r["totals"]["indirect_cost"] > before
+    x = client.get("/api/export/table/Block.xlsx")
+    assert x.status_code == 200 and x.content[:2] == b"PK"
+    bad = client.post("/api/import/IndirectItem", json={**body, "content_base64": base64.b64encode(
+        b"Key,Monthly Cost\nA,abc\n").decode()})
+    assert bad.status_code == 400 and "not a number" in bad.json()["detail"]

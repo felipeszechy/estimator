@@ -122,6 +122,29 @@ class SorIn(BaseModel):
     reason: str = ""
 
 
+class SegmentIn(BaseModel):
+    granularity: str
+    periods: int
+    phase: str = "Operations"
+
+
+class CalendarIn(BaseModel):
+    start: str
+    first_number: int = 1
+    segments: list[SegmentIn]
+    reason: str = ""
+    preview: bool = False
+    reallocate: bool = True
+
+
+class ImportIn(BaseModel):
+    filename: str
+    content_base64: str
+    mode: str = "replace"   # replace every row, or merge (update and add)
+    reason: str = ""
+    preview: bool = False
+
+
 class MetaIn(BaseModel):
     name: str
     value: Any
@@ -203,6 +226,28 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p = s.require()
         p.set_meta(body.name, body.value, body.reason)
         return _project_info(p)
+
+    @app.post("/api/calendar")
+    def set_calendar(body: CalendarIn, s: State = Depends(auth)):
+        """Preview or apply a calendar. Quantities keep their period numbers."""
+        from .sample import period_rows
+        cal = {"start": body.start, "first_number": body.first_number,
+               "segments": [seg.model_dump() for seg in body.segments]}
+        if body.first_number > 1:
+            raise ProjectError("The first period number must be 1, or below 1 for pre-project periods")
+        rows = period_rows(cal)
+        if body.preview:
+            return {"periods": rows}
+        p = s.require()
+        if body.reallocate:
+            from .calendar import reallocate
+            data = p.data()
+            moved = reallocate(data.get("BlockQuantity", []), data.get("Period", []), rows)
+            p.replace_entity("BlockQuantity", moved, "Quantities shared onto the new calendar by days")
+        p.replace_entity("Period", rows, body.reason or "Calendar changed")
+        p.set_meta("calendar", cal, body.reason or "Calendar changed")
+        t0 = time.perf_counter()
+        return {**_after_change(p, t0), "periods": rows}
 
     # Model structure -----------------------------------------------------------------------
     @app.get("/api/schema")
@@ -438,6 +483,43 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         outputs = [("Totals", "total_cost"), (body.output_entity, body.output_field)]
         outputs = list(dict.fromkeys(outputs))
         return _clean(monte_carlo(p.model, _drivers(p, body), outputs, runs=body.runs, seed=body.seed))
+
+    @app.post("/api/import/{entity}")
+    def import_rows(entity: str, body: ImportIn, s: State = Depends(auth)):
+        import base64
+
+        from .imports import map_rows, read_rows
+        p = s.require()
+        if entity not in p.model.schema.entities or entity in CROSS or p.model.schema[entity].singleton:
+            raise HTTPException(400, f"Rows of {entity} cannot be imported")
+        table = read_rows(base64.b64decode(body.content_base64), body.filename)
+        rows, warnings = map_rows(p.model, entity, table)
+        existing = {r["key"]: r for r in p.data().get(entity, [])}
+        added = [r["key"] for r in rows if r["key"] not in existing]
+        updated = [r["key"] for r in rows if r["key"] in existing]
+        removed = [k for k in existing if k not in {r["key"] for r in rows}] if body.mode == "replace" else []
+        summary_ = {"rows": len(rows), "added": len(added), "updated": len(updated), "removed": len(removed),
+                    "warnings": warnings}
+        if body.preview:
+            return summary_
+        if body.mode == "merge":
+            merged = dict(existing)
+            for r in rows:
+                merged[r["key"]] = {**existing.get(r["key"], {}), **r}
+            rows = list(merged.values())
+        p.replace_entity(entity, rows, body.reason or f"Imported from {body.filename}")
+        t0 = time.perf_counter()
+        return {**_after_change(p, t0), "import": summary_}
+
+    @app.get("/api/export/table/{entity}.xlsx")
+    def export_entity(entity: str, s: State = Depends(auth)):
+        from .imports import export_table
+        p = s.require()
+        if entity not in p.model.schema.entities:
+            raise HTTPException(404, f"There is no table {entity}")
+        return Response(export_table(p.model, entity),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{entity}.xlsx"'})
 
     # Export ------------------------------------------------------------------------------------
     @app.get("/api/export/rates.xlsx")

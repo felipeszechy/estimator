@@ -1,9 +1,9 @@
-import { Calculator, Plus, Search, Trash2, Undo2 } from 'lucide-react'
+import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { api } from '../api'
 import type { AuditEntry, EntityInfo, FieldInfo, TableData, TraceNode } from '../api'
-import { usePrompt } from '../components/ui'
+import { Modal, usePrompt } from '../components/ui'
 import { smart, unitLabel, when } from '../format'
 import { useApp, useData } from '../state'
 
@@ -118,6 +118,30 @@ export function ModelGrid() {
     if (r) await mutate(() => api.post('/api/row/delete', { entity, key: selKey, field: '', reason: r.reason }), `Row ${selKey} deleted`)
   }
 
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [imp, setImp] = useState<null | { filename: string; content_base64: string; mode: string; reason: string; preview?: { rows: number; added: number; updated: number; removed: number; warnings: string[] }; error?: string }>(null)
+  const previewImport = async (next: { filename: string; content_base64: string; mode: string; reason: string }) => {
+    try {
+      const pv = await api.post<{ rows: number; added: number; updated: number; removed: number; warnings: string[] }>(`/api/import/${entity}`, { ...next, preview: true })
+      setImp({ ...next, preview: pv })
+    } catch (e) {
+      setImp({ ...next, error: String(e instanceof Error ? e.message : e) })
+    }
+  }
+  const pickFile = async (f: File | undefined) => {
+    if (!f) return
+    const buf = new Uint8Array(await f.arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+    await previewImport({ filename: f.name, content_base64: btoa(bin), mode: 'merge', reason: '' })
+    if (fileInput.current) fileInput.current.value = ''
+  }
+  const runImport = async () => {
+    if (!imp) return
+    const ok = await mutate(() => api.post(`/api/import/${entity}`, { filename: imp.filename, content_base64: imp.content_base64, mode: imp.mode, reason: imp.reason }), `Imported ${imp.preview?.rows ?? 0} rows into ${info?.label}; everything has been recalculated`)
+    if (ok) setImp(null)
+  }
+
   const onKey = (e: KeyboardEvent) => {
     if (editing !== null) return
     const max = { r: rows.length - 1, c: fields.length - 1 }
@@ -225,8 +249,11 @@ export function ModelGrid() {
               <>
                 <button className="btn small" onClick={addRow}><Plus size={14} />Add row</button>
                 <button className="btn small danger" onClick={deleteRow} disabled={!selKey}><Trash2 size={14} />Delete row</button>
+                <button className="btn small" onClick={() => fileInput.current?.click()} title="Import rows from Excel or CSV"><Upload size={14} />Import</button>
+                <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv,.txt" style={{ display: 'none' }} onChange={(e) => void pickFile(e.target.files?.[0])} />
               </>
             )}
+            <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} />Export</button>
           </div>
           <div className="fbar">
             <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
@@ -351,6 +378,25 @@ export function ModelGrid() {
         </aside>
       </div>
       {prompt.node}
+      {imp && (
+        <Modal title={`Import ${info?.label} from ${imp.filename}`} onClose={() => setImp(null)} onOk={runImport} okLabel="Import" okDisabled={!imp.preview}>
+          {imp.error && <div className="error-box">{imp.error}</div>}
+          <label className="field">How to apply the file
+            <select className="input" value={imp.mode} onChange={(e) => void previewImport({ ...imp, mode: e.target.value })}>
+              <option value="merge">Update matching keys and add new rows</option>
+              <option value="replace">Replace every row of this table with the file</option>
+            </select>
+          </label>
+          {imp.preview && (
+            <div className="small">
+              <div><b>{imp.preview.rows}</b> rows in the file: <b>{imp.preview.added}</b> new, <b>{imp.preview.updated}</b> updated{imp.mode === 'replace' && <>, <b className="up">{imp.preview.removed}</b> removed</>}.</div>
+              {imp.preview.warnings.map((w) => <div key={w} className="muted">{w}</div>)}
+            </div>
+          )}
+          <label className="field">Reason<input className="input" value={imp.reason} onChange={(e) => setImp({ ...imp, reason: e.target.value })} placeholder="For example: mine schedule revision 4 from the client" /></label>
+          <div className="small muted">The first row must name the columns, by field name or label, and include Key. Calculated columns are ignored.</div>
+        </Modal>
+      )}
     </div>
   )
 }

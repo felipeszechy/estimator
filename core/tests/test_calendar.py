@@ -23,6 +23,14 @@ def test_weekly_calendar():
     assert period_for(ps, date(2026, 3, 10)).number == 2
 
 
-def test_month_segment_must_start_on_first_day():
+def test_weeks_then_months_gives_a_part_month():
+    ps = build_periods(date(2026, 3, 2), [Segment("week", 2), Segment("month", 2)])
+    assert ps[2].label == "Mar 2026 (part)" and ps[2].start == date(2026, 3, 16) and ps[2].days == 16
+    assert ps[3].label == "Apr 2026" and ps[3].days == 30
+
+
+def test_bad_segments_are_refused():
     with pytest.raises(ValueError):
-        build_periods(date(2026, 3, 2), [Segment("week", 2), Segment("month", 2)])
+        build_periods(date(2026, 3, 1), [Segment("fortnight", 2)])
+    with pytest.raises(ValueError):
+        build_periods(date(2026, 3, 1), [])
