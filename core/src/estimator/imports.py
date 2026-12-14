@@ -72,6 +72,27 @@ def map_rows(m: Model, entity: str, table: list[list]) -> tuple[list[dict], list
             raise ValueError(f"Key '{row['key']}' appears twice")
         seen.add(row["key"])
         rows.append(row)
+    # References must name an existing row (or a row of this import) and choices must be in their list,
+    # as when typing: nothing imported may silently point nowhere.
+    problems = []
+    for n, row in enumerate(rows, start=2):
+        for name, v in row.items():
+            if name == "key" or v in ("", None):
+                continue
+            f = spec.fields[name]
+            if f.kind == "ref" and not f.derived:
+                keys = set(m.tables[f.target].keys) | (seen if f.target == entity else set())
+                if v not in keys:
+                    problems.append(f"Row {n} ({row['key']}), {f.label or name}: {f.target} has no row '{v}'")
+            elif f.kind == "text" and f.choices:
+                match = [c for c in f.choices if c.casefold() == str(v).casefold()]
+                if not match:
+                    problems.append(f"Row {n} ({row['key']}), {f.label or name}: '{v}' must be one of {', '.join(f.choices)}")
+                else:
+                    row[name] = match[0]
+    if problems:
+        more = f" and {len(problems) - 10} more" if len(problems) > 10 else ""
+        raise ValueError("Nothing imported. " + "; ".join(problems[:10]) + more)
     return rows, warnings
 
 

@@ -181,7 +181,7 @@ def _ref_options(m, f) -> list[str] | None:
     if f.kind != "ref" or f.derived or m.schema[f.target].singleton:
         return None
     keys = m.tables[f.target].keys
-    return list(keys) if len(keys) <= 1000 else None
+    return list(keys) if len(keys) <= 20_000 else None
 
 
 def _label_field(m, f) -> str | None:
@@ -189,6 +189,29 @@ def _label_field(m, f) -> str | None:
         return None
     t = m.tables[f.target]
     return next((n for n in ("title", "description", "label", "name") if n in t.texts), None)
+
+
+# Text fields that name a category used for filters, grouping and the Schedule of Rates: a typing error
+# would silently move a cost, so the values in use are offered and a new one must be confirmed.
+CATEGORY_FIELDS = ("pit", "stage", "bench", "destination", "department", "scope", "group", "material_class",
+                   "maker", "kind", "item", "unit", "section", "topic")
+
+
+def _suggestions(m, f) -> list[str] | None:
+    if f.kind != "text" or f.choices or f.name not in CATEGORY_FIELDS:
+        return None
+    vals = set()
+    for name, spec in m.schema.entities.items():
+        if f.name in spec.fields and f.name in m.tables[name].texts:
+            vals.update(v for v in m.tables[name].texts[f.name] if v)
+    return sorted(vals)
+
+
+def _describe_rows(t, n: int) -> list[str]:
+    """A short description of each row of a table with no name column, from its text and references."""
+    parts = [list(v) for k, v in t.texts.items()] + [list(v) for k, v in t.ref_keys.items()
+                                                      if k not in ("totals", "parameters")]
+    return [" · ".join(p[i] for p in parts if p[i])[:80] for i in range(n)]
 
 
 def _ref_option_labels(m, f) -> list[str] | None:
@@ -200,7 +223,7 @@ def _ref_option_labels(m, f) -> list[str] | None:
     for name in ("title", "description", "label", "name"):
         if name in t.texts:
             return list(t.texts[name])
-    return [""] * len(opts)
+    return _describe_rows(t, len(opts))
 
 
 def create_app(token: str | None = None, author: str = "Estimator User", ui_dir: Path | None = None,
@@ -335,6 +358,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                                "options": _ref_options(m, f),
                                "option_labels": _ref_option_labels(m, f),
                                "option_label_field": _label_field(m, f),
+                               "suggestions": _suggestions(m, f),
                                "rule": cr.rule.text if cr else None,
                                "source": cr.rule.source if cr else None})
             out.append({"name": name, "label": humanise_entity(name), "singleton": spec.singleton,

@@ -155,6 +155,20 @@ export function ModelGrid() {
       wrap.current?.focus({ preventScroll: true })
       return
     }
+    if (v && f.suggestions && !f.suggestions.includes(v)) {
+      const near = f.suggestions.filter((x) => x.toLowerCase() === v.toLowerCase() || x.toLowerCase().includes(v.toLowerCase()) || v.toLowerCase().includes(x.toLowerCase()))
+      const r = await prompt.ask(`'${v}' is a new ${f.label}${near.length ? ` (in use: ${near.join(', ')})` : ''}. Use it?`, [
+        { name: 'reason', label: 'Reason (the Schedule of Rates and filters will treat it as a separate value)' },
+      ])
+      if (!r) {
+        toast(`Not changed: ${f.label} kept as it was`, true)
+        wrap.current?.focus({ preventScroll: true })
+        return
+      }
+      await mutate(() => api.post('/api/cell', { entity, key: k, field: f.name, value: v, reason: r.reason }))
+      wrap.current?.focus({ preventScroll: true })
+      return
+    }
     await mutate(() => api.post('/api/cell', { entity, key: k, field: f.name, value: v === '' ? null : v, reason: '' }))
     wrap.current?.focus({ preventScroll: true })
   }, [selKey, selField, entity, mutate, prompt, schema.data, toast])
@@ -552,7 +566,7 @@ const humanLabel = (n: string) => n.replace(/_/g, ' ').replace(/^./, (c) => c.to
 // What a reference or choice cell offers while typing: everything when the cell has just been opened,
 // then the items whose key or description contain what has been typed, best matches first.
 function pickList(f: FieldInfo, text: string, original: string): PickItem[] | null {
-  const keys = f.choices ?? f.options
+  const keys = f.choices ?? f.options ?? f.suggestions
   if (!keys) return null
   const labels = f.choices ? [] : (f.option_labels ?? [])
   const all = keys.map((k, i) => ({ key: k, label: labels[i] ?? '' }))
@@ -566,6 +580,7 @@ function pickList(f: FieldInfo, text: string, original: string): PickItem[] | nu
   const found: PickItem[] = [...starts, ...rest]
   // A reference that names nothing yet can be created; a fixed list of choices cannot grow.
   if (f.options && !keys.includes(text.trim())) found.push({ key: text.trim(), label: `Create a new ${f.target ?? 'row'} '${text.trim()}'…`, create: true })
+  if (f.suggestions && !keys.includes(text.trim())) found.push({ key: text.trim(), label: `Use '${text.trim()}' as a new ${f.label}…`, create: true })
   return found
 }
 
@@ -576,7 +591,7 @@ function Picker({ anchor, items, hi, current, target, onPick }: { anchor: HTMLEl
   useEffect(() => { list.current?.querySelector('.hi')?.scrollIntoView({ block: 'nearest' }) }, [hi])
   return createPortal(
     <div className="picker" ref={list} style={{ left: r.left, minWidth: Math.max(r.width, 240), ...(below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 }) }}>
-      {target && <div className="picker-head">{items.filter((x) => !x.create).length ? `${items.filter((x) => !x.create).length} in ${target}` : `No ${target} matches`}</div>}
+      {<div className="picker-head">{items.filter((x) => !x.create).length ? `${items.filter((x) => !x.create).length} ${target ? `in ${target}` : 'in use'}` : 'No matches'}</div>}
       {items.map((x, i) => (
         <div key={(x.create ? '+' : '') + x.key} className={'picker-item' + (i === hi ? ' hi' : '') + (x.key === current ? ' cur' : '') + (x.create ? ' create' : '')}
           onMouseDown={(e) => { e.preventDefault(); onPick(x.key) }}>

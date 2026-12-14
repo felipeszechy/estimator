@@ -124,6 +124,10 @@ def test_import_and_export_rows(client):
     bad = client.post("/api/import/IndirectItem", json={**body, "content_base64": base64.b64encode(
         b"Key,Monthly Cost\nA,abc\n").decode()})
     assert bad.status_code == 400 and "not a number" in bad.json()["detail"]
+    # References and choices are checked as when typing: nothing is imported if one points nowhere.
+    bad_ref = client.post("/api/import/Block", json={**body, "preview": True, "content_base64": base64.b64encode(
+        b"Key,Material,Fleet\nZZ-1,NOPE,F1\n").decode()})
+    assert bad_ref.status_code == 400 and "has no row 'NOPE'" in bad_ref.json()["detail"]
 
 
 def test_sor_mapping_options_and_preview(client):
@@ -169,3 +173,11 @@ def test_reference_fields_offer_keys_with_their_names(client):
     # A reference to a row that does not exist is refused, so nothing is silently dropped.
     r = client.post("/api/cell", json={"entity": "EquipmentModel", "key": "EX250", "field": "operator_role", "value": "NOPE"})
     assert r.status_code >= 400
+
+
+def test_category_fields_offer_the_values_in_use(client):
+    schema = {e["name"]: e for e in client.get("/api/schema").json()}
+    dept = next(x for x in schema["Labour"]["fields"] if x["name"] == "department")
+    assert dept["suggestions"] and "Production" in dept["suggestions"]
+    mat = next(x for x in schema["Block"]["fields"] if x["name"] == "material")
+    assert all(mat["option_labels"])  # no name column: described from its other fields
