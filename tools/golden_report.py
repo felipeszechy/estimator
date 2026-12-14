@@ -32,7 +32,7 @@ def estimator_totals(data):
     blocks = [b for b in data["blocks"] if (b.get("LoaderBcm") or 0) > 0]
     nil = {"operator_role": "NIL", "maintainer_role": "NIL", "operator_factor": 0, "maintenance_labour_factor": 0,
            "capital_cost": 1, "residual_value": 0, "depreciation_months": 60, "hours_per_month": 400,
-           "maintenance_rate": 0, "tyre_rate": 0, "fuel_burn": 0}
+           "minors_rate": 0, "fuel_burn": 0}
     d = {
         "OperatingParameters": [{"interest_rate": 8, "diesel_price": 0, "diesel_supplied_by_contractor": 0,
                                  "dayworks_factor": 1, "shifts_per_day": 2, "hours_per_shift": 10}],

@@ -22,7 +22,8 @@ A project is one `.estimator` file. Keep it in the company's shared folder. When
 | **Overview** | Totals, cost by period with scheduled volume, cost breakdown, checks and the Schedule of Rates at a glance. |
 | **Project and Calendar** | Name, client, currency and the calendar. |
 | **Model Grid** | Every table of the model, like a spreadsheet: inputs are white, calculated values blue, overrides amber, errors red. |
-| **Fleets** | Each fleet's loader and truck, hours, cost, and trucks required against trucks assigned for every block. Equipment hourly rates. |
+| **Fleets** | Each fleet's loader and truck, hours, cost, and trucks required against trucks assigned for every block. Equipment hourly rates. Import of haulage simulation results. |
+| **Schedules** | Equipment, Manning, Diesel, Support Equipment and Miscellaneous Work schedules by period, and the Dayworks Rates. Export to Excel. |
 | **Rate Builder** | The client's Schedule of Rates priced from the estimate, cost recovery and Excel export. |
 | **Checks** | The checks that must pass before an estimate is issued. |
 | **Sensitivity** | Tornado, spider and Monte Carlo analysis on any input. |
@@ -42,17 +43,38 @@ The top bar always shows whether every value is current, the time the last recal
 - **Add row** and **Delete row** work on tables you fill in yourself. A row that is still used elsewhere (a fleet with blocks, for example) cannot be deleted.
 - **Import** reads rows from Excel or CSV. The first row names the columns, by field name or label, and must include **Key**. You can update matching rows and add new ones, or replace the table. A preview shows what will change before anything does. **Export** saves any table to Excel.
 
-Generated tables (Staff Period, Indirect Period, Establishment Period) combine items with periods; they are rebuilt automatically whenever items or periods change.
+The tables are grouped as in the estimating spreadsheets: Project Settings (with Shift Losses), Calendar, Resources (Labour, Equipment Model, Material Type), Load and Haul (Fleet, Fleet Ancillary Equipment), Drill and Blast (Blast Pattern, Drill String, Drill String Component, Pre-split Design), Mining Schedule, Support and Other Work (Support Equipment and Miscellaneous Activities), Overheads, and Tender Schedules (Dayworks Items, Responsibility Matrix, Notes).
+
+While you type a reference (a fleet, a labour position, an equipment model), the keys of that table are offered. A reference to a row that does not exist is refused.
+
+Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the others ending "by Period") combine items with periods; they are rebuilt automatically whenever items or periods change. Their grey reference columns, such as Operator Period, are filled in from other rows and cannot be typed.
+
+## How equipment, labour and utilisation work together
+
+- **Utilisation** is the scheduled hours less mechanical availability and the time lost every shift or every week (Shift Losses). An equipment model with no operating hours per month uses the project's standard hours at this utilisation.
+- **Equipment hours by period** add up every kind of work: production (loaders, trucks, drills, pre-split drilling), ancillary equipment that works with each loader (dozers, graders, water carts, charged per loader hour), support equipment on site (light vehicles, service trucks, lighting plants) and miscellaneous work (clearing, topsoil, roads).
+- **Units on site** are the whole machines needed for those hours. Machines stay until the end of the project unless the model is set to demobilise them when not required. Each machine mobilised or demobilised is charged its mobilisation and demobilisation cost in that period.
+- **Ownership** is charged per hour worked (Variable) or per machine on site per month (Fixed). Hours below a machine's minimum paid hours are charged at the ownership rate.
+- **Maintenance** is minor repairs, major repairs, attachments and oil; **wear parts and tyres** depend on the weathering of the material (oxide, transitional, fresh). Support work uses the weathering chosen on the equipment model.
+- **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again.
+
+## Schedules
+
+Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Model Grid. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.
+
+## Haulage simulation
+
+On the Fleets page, or in the Block table, **Import haulage simulation** reads the Excel or CSV export of a haul simulation. Columns such as Source.Mine, Source.Stage, Source.Bench, SourceParcel, Mining_volume, HaulageResult.Times.LoadedTravel, HaulageResult.Times.UnloadedTravel and HaulageResult.Distances.LoadedTravel are recognised, even when the header is split over two rows. Rows are matched to blocks by key, or by pit, stage, bench and material class; several rows on one block are averaged by volume. Before anything changes, the preview lists every change, the simulation rows that match no block and how many blocks keep their values. Distances in metres are converted to kilometres.
 
 ## Calendar
 
 The calendar is any sequence of segments: weeks, months, quarters or years, each with a number of periods and a phase (Pre-project, Operations, Closure). Set the first period number below one to have pre-project periods (−3, −2, −1, then 1, 2, …; there is no period zero). A month, quarter or year that starts part-way through a month begins with a part period, labelled "(part)".
 
-The preview shows every period before you apply the calendar. When you apply it, scheduled quantities are shared onto the new periods by the days they overlap, so total volume does not change. Staff, indirect and establishment items keep their period numbers: review them after a change.
+The preview shows every period before you apply the calendar. When you apply it, scheduled quantities are shared onto the new periods by the days they overlap, so total volume does not change. Labour, support equipment, indirect and establishment items keep their period numbers: review them after a change.
 
 ## Pricing
 
-Each Schedule of Rates item names the costs it recovers and the quantity it is paid on, for example load and haul cost of waste material per bank cubic metre of waste. Costs can be narrowed by attributes such as material class, scope or fleet. Every cost must be recovered by exactly one item: the cost recovery table and the checks show anything missed or counted twice. The sell rate is the cost rate with overheads, insurance, contingency and margin applied.
+Each Schedule of Rates item names the costs it recovers and the quantity it is paid on, for example load and haul cost of waste material per bank cubic metre of waste. The costs are: load and haul, drill and blast, labour, indirect, establishment, equipment fixed cost, equipment mobilisation, equipment demobilisation, support equipment and miscellaneous work. The quantities are: volume, wet mass, blasted volume, operating months, lump sum and the quantity of a miscellaneous activity. Costs can be narrowed by attributes such as material class, scope or fleet. Every cost must be recovered by exactly one item: the cost recovery table and the checks show anything missed or counted twice. The sell rate is the cost rate with overheads, insurance, contingency and margin applied.
 
 ## Checks
 
@@ -70,6 +92,10 @@ Each Schedule of Rates item names the costs it recovers and the quantity it is p
 | K10 | No block limited by its fleet's maximum trucks | Warning |
 | K11 | Overrides reviewed in the last 30 days | Warning |
 | K12 | Overrides in this version | Information |
+| K13 | Utilisation between 40% and 100% | Warning |
+| K14 | Every position that works equipment hours has an hourly cost | Warning |
+| K15 | Equipment works at least its minimum paid hours | Warning |
+| K16 | Every responsibility item names who supplies it | Warning |
 
 Select a listed item in a check to go to it in the Model Grid.
 
