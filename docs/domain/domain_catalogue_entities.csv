@@ -8,7 +8,7 @@ Material,block,Mining Block,1..n (no limit),"Smallest scheduled unit: pit, stage
 Material,destination,Destination,1..n,Where material is hauled to.,3
 Material,block_quantity,Block Quantity,block x period,"Scheduled volume of each block in each period, imported from the mine schedule.",5
 Material,haul_profile,Haul Profile,block x fleet,"Haul simulator output per block: distances, times and fuel. Imported by key.",10
-Equipment,equipment_model,Equipment Model,reference library,A make and model with its costs. Replaces tblPlantRates (75 rows).,28
+Equipment,equipment_model,Equipment Model,reference library,A make and model with its costs. Replaces tblPlantRates (75 rows).,32
 Equipment,fleet,Load and Haul Fleet,0..n (no limit),"A loader with its trucks, instantiated from a template. Replaces six copied 37-column blocks.",9
 Equipment,drill_fleet,Drill Fleet,0..n (no limit),Production or presplit drill rigs.,4
 Equipment,support_equipment,Support Equipment,0..n,"Ancillary and indirect equipment with a scaling rule (per fleet, per shift, fixed).",5
