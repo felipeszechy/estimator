@@ -1,0 +1,48 @@
+// Estimator rule language
+// A rule file holds one rule per statement:
+//   Block.truck_hours [h] "Truck Hours" = volume / fleet.truck_productivity
+// Comments start with '#'. A statement may continue over several lines inside brackets.
+
+start: statement*
+
+statement: target unit_spec label? "=" expr
+
+target: NAME "." NAME
+unit_spec: "[" UNIT_TEXT? "]"
+label: ESCAPED_STRING
+
+?expr: or_expr
+?or_expr: and_expr ("or" and_expr)*
+?and_expr: not_expr ("and" not_expr)*
+?not_expr: "not" not_expr -> not_
+         | comparison
+?comparison: sum_expr (COMP_OP sum_expr)?
+?sum_expr: product (ADD_OP product)*
+?product: power (MUL_OP power)*
+?power: unary ("^" unary)?
+?unary: "-" unary -> neg
+      | atom
+
+?atom: NUMBER unit_spec?          -> number
+     | aggregate
+     | call
+     | path
+     | "(" expr ")"
+
+aggregate: AGG_FN "(" path "by" NAME ")"
+call: NAME "(" [expr ("," expr)*] ")"
+path: NAME ("." NAME)*
+
+AGG_FN.2: "sum" | "average" | "minimum" | "maximum" | "count"
+COMP_OP: "<=" | ">=" | "==" | "!=" | "<" | ">"
+ADD_OP: "+" | "-"
+MUL_OP: "*" | "/"
+UNIT_TEXT: /[^\]\n]+/
+NAME: /[A-Za-z_][A-Za-z0-9_]*/
+
+COMMENT: /#[^\n]*/
+%import common.NUMBER
+%import common.ESCAPED_STRING
+%import common.WS
+%ignore WS
+%ignore COMMENT

@@ -1,0 +1,68 @@
+# Load and Haul rules. One rule per field; every rule applies to every row.
+# Corrections from the reference spreadsheet are marked with their register id.
+
+# Material ---------------------------------------------------------------
+MaterialType.in_situ_density_wet [wmt/bcm] "In-situ Wet Density" =
+    in_situ_density_dry * (1 + moisture_content) * 1 [wmt/dmt]
+
+MaterialType.loose_density [wmt/lcm] "Loose Density" =
+    in_situ_density_wet / (1 + swell_factor) * 1 [bcm/lcm]
+
+# Equipment --------------------------------------------------------------
+# C1: residual value reduces the amount recovered; it is not added as debt.
+EquipmentModel.ownership_rate [AUD/h] "Ownership Rate" =
+    annuity_payment(OperatingParameters.interest_rate / 12, depreciation_months / 1 [month],
+                    capital_cost, residual_value) / 1 [month] / hours_per_month
+
+EquipmentModel.fuel_rate [AUD/h] "Fuel Rate" =
+    if(OperatingParameters.diesel_supplied_by_contractor,
+       fuel_burn * OperatingParameters.diesel_price, 0 [AUD/h])
+
+EquipmentModel.operating_rate [AUD/h] "Operating Rate" =
+    ownership_rate + maintenance_rate + tyre_rate + fuel_rate
+
+# Loading ----------------------------------------------------------------
+Block.bucket_load [lcm] "Bucket Load" =
+    fleet.loader.bucket_capacity * material.fill_factor
+
+# C3: volume and mass limits are compared in like units (passes), never bcm against tonnes.
+Block.passes [passes] "Passes per Truck" =
+    round_up(min(fleet.truck.payload / (bucket_load * material.loose_density),
+                 fleet.truck.heaped_capacity / bucket_load)) * 1 [passes]
+
+Block.truck_load [bcm] "Truck Load" =
+    passes / 1 [passes] * bucket_load / (1 + material.swell_factor) * 1 [bcm/lcm]
+
+Block.load_time [min] "Load Time" =
+    passes * fleet.loader.cycle_time / 1 [passes]
+
+# Hauling ----------------------------------------------------------------
+Block.truck_cycle_time [min] "Truck Cycle Time" =
+    fleet.truck.spot_time + load_time + loaded_travel_time + fleet.truck.dump_time + unloaded_travel_time
+
+Block.loader_productivity [bcm/h] "Loader Productivity" =
+    truck_load / (load_time + fleet.truck.spot_time) * OperatingParameters.utilisation
+
+Block.truck_productivity [bcm/h] "Truck Productivity" =
+    truck_load / truck_cycle_time * OperatingParameters.utilisation
+
+# C2: one production rule for every fleet: the lower of loader and assigned trucks.
+Block.fleet_productivity [bcm/h] "Fleet Productivity" =
+    min(loader_productivity, truck_productivity * fleet.truck_count)
+
+Block.loader_hours [h] "Loader Hours" = volume / fleet_productivity
+Block.truck_hours [h] "Truck Hours" = loader_hours * fleet.truck_count
+Block.wet_mass [wmt] "Wet Mass" = volume * material.in_situ_density_wet
+
+# Cost -------------------------------------------------------------------
+Block.loader_cost [AUD] "Loader Cost" = loader_hours * fleet.loader.operating_rate
+Block.truck_cost [AUD] "Truck Cost" = truck_hours * fleet.truck.operating_rate
+Block.load_and_haul_cost [AUD] "Load and Haul Cost" = loader_cost + truck_cost
+Block.cost_per_bcm [AUD/bcm] "Cost per bcm" = load_and_haul_cost / volume
+
+# Fleet totals -------------------------------------------------------------
+Fleet.volume [bcm] "Volume" = sum(Block.volume by fleet)
+Fleet.loader_hours [h] "Loader Hours" = sum(Block.loader_hours by fleet)
+Fleet.truck_hours [h] "Truck Hours" = sum(Block.truck_hours by fleet)
+Fleet.cost [AUD] "Load and Haul Cost" = sum(Block.load_and_haul_cost by fleet)
+Fleet.cost_per_bcm [AUD/bcm] "Cost per bcm" = cost / volume

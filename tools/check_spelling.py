@@ -1,6 +1,6 @@
 """Fail if user-facing text uses American spellings listed in spelling_en_GB.csv.
 
-Checks display names and descriptions in the domain catalogue and all files under ui/src.
+Checks the domain catalogue, rule files and all files under ui/src.
 """
 
 from __future__ import annotations
@@ -36,6 +36,9 @@ def texts():
     with open(ROOT / "docs/domain/domain_catalogue_entities.csv", newline="", encoding="utf-8") as f:
         for i, row in enumerate(csv.DictReader(f), start=2):
             yield f"domain_catalogue_entities.csv:{i}", row["display_name"] + " " + row["description"]
+    for p in sorted((ROOT / "rules").glob("*.rules")):
+        for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
+            yield f"{p.relative_to(ROOT)}:{i}", line
     ui = ROOT / "ui" / "src"
     if ui.exists():
         for p in ui.rglob("*"):

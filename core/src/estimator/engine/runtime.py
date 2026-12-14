@@ -1,0 +1,409 @@
+"""Vectorised evaluation of compiled rules, with error propagation, overrides and trace."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+import numpy as np
+
+from .compiler import C, CompiledRule, Compiler
+from .schema import Schema
+from .units import format_unit
+
+
+@dataclass(frozen=True)
+class ErrorInfo:
+    message: str
+    entity: str
+    field: str
+
+
+@dataclass
+class Override:
+    value: float
+    reason: str
+    author: str
+    set_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+
+
+class OverrideError(ValueError):
+    pass
+
+
+@dataclass
+class Table:
+    keys: list[str]
+    index: dict[str, int]
+    numbers: dict[str, np.ndarray] = field(default_factory=dict)
+    errors: dict[str, np.ndarray] = field(default_factory=dict)
+    refs: dict[str, np.ndarray] = field(default_factory=dict)      # row index into target, -1 if missing
+    ref_keys: dict[str, list[str]] = field(default_factory=dict)
+    texts: dict[str, list[str]] = field(default_factory=dict)
+    calculated: dict[str, np.ndarray] = field(default_factory=dict)  # value before override
+
+    @property
+    def n(self) -> int:
+        return len(self.keys)
+
+
+class Model:
+    """A project's data plus compiled rules. Call calculate() after changing inputs."""
+
+    def __init__(self, schema: Schema, compiler: Compiler):
+        self.schema = schema
+        self.compiler = compiler
+        self.tables: dict[str, Table] = {}
+        self.error_table: list[ErrorInfo] = []
+        self._error_ids: dict[ErrorInfo, int] = {}
+        self.overrides: dict[tuple[str, str], dict[str, Override]] = {}
+        self.audit: list[dict] = []
+        self._dependents = self._build_dependents()
+        self._dirty: set[tuple[str, str]] | None = None  # None means everything
+
+    # Data loading ---------------------------------------------------------
+    def load(self, entity: str, rows: list[dict]) -> None:
+        spec = self.schema[entity]
+        if spec.singleton and len(rows) != 1:
+            raise ValueError(f"{entity} must have exactly one row")
+        keys = [str(r.get("key", entity if spec.singleton else "")) for r in rows]
+        if len(set(keys)) != len(keys) or any(k == "" for k in keys):
+            raise ValueError(f"{entity} rows need unique, non-empty keys")
+        t = Table(keys, {k: i for i, k in enumerate(keys)})
+        for name, f in spec.fields.items():
+            if f.kind == "input":
+                vals = np.array([_num(r.get(name)) for r in rows], dtype=float)
+                t.numbers[name] = vals
+                t.errors[name] = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0).astype(np.int32)
+            elif f.kind == "ref":
+                t.ref_keys[name] = [str(r.get(name, "") or "") for r in rows]
+            elif f.kind == "text":
+                t.texts[name] = [str(r.get(name, "") or "") for r in rows]
+        self.tables[entity] = t
+        self._dirty = None
+
+    def set_input(self, entity: str, key: str, name: str, value, author: str = "", reason: str = "") -> None:
+        spec = self.schema[entity].fields[name]
+        t = self.tables[entity]
+        i = t.index[key]
+        if spec.kind == "input":
+            old = t.numbers[name][i]
+            t.numbers[name][i] = _num(value)
+            t.errors[name][i] = 0 if not np.isnan(t.numbers[name][i]) else self._eid(f"Missing value for {entity}.{name}", entity, name)
+        elif spec.kind == "ref":
+            old = t.ref_keys[name][i]
+            t.ref_keys[name][i] = str(value)
+        else:
+            raise OverrideError(f"{entity}.{name} is calculated; use set_override")
+        self._log("input", entity, name, key, old, value, author, reason)
+        self._mark((entity, name))
+
+    def set_override(self, entity: str, key: str, name: str, value: float, reason: str, author: str) -> None:
+        if self.schema[entity].fields[name].kind != "calc":
+            raise OverrideError(f"{entity}.{name} is an input; change the input instead")
+        if not reason or not reason.strip():
+            raise OverrideError("An override needs a reason")
+        self.overrides.setdefault((entity, name), {})[key] = Override(float(value), reason.strip(), author)
+        self._log("override", entity, name, key, None, value, author, reason)
+        self._mark((entity, name))
+
+    def remove_override(self, entity: str, key: str, name: str, author: str, reason: str = "") -> None:
+        self.overrides.get((entity, name), {}).pop(key, None)
+        self._log("remove_override", entity, name, key, None, None, author, reason)
+        self._mark((entity, name))
+
+    # Calculation ----------------------------------------------------------
+    def calculate(self) -> int:
+        """Recalculate what changed. Returns the number of rules evaluated."""
+        for entity, t in self.tables.items():
+            spec = self.schema[entity]
+            for name, f in spec.fields.items():
+                if f.kind == "ref" and (self._dirty is None or (entity, name) in self._dirty or name not in t.refs):
+                    target = self.tables[f.target]
+                    t.refs[name] = np.array([target.index.get(k, -1) for k in t.ref_keys[name]], dtype=np.int64)
+        todo = self.compiler.order if self._dirty is None else [k for k in self.compiler.order if k in self._closure(self._dirty)]
+        for key in todo:
+            self._run(self.compiler.rules[key])
+        self._dirty = set()
+        return len(todo)
+
+    def value(self, entity: str, name: str, key: str | None = None):
+        t = self.tables[entity]
+        i = t.index[key if key is not None else t.keys[0]]
+        e = int(t.errors[name][i])
+        if e:
+            return CellError(self.error_table[e - 1])
+        return float(t.numbers[name][i])
+
+    def column(self, entity: str, name: str) -> tuple[np.ndarray, np.ndarray]:
+        t = self.tables[entity]
+        return t.numbers[name], t.errors[name]
+
+    def error(self, eid: int) -> ErrorInfo:
+        return self.error_table[eid - 1]
+
+    # Trace ----------------------------------------------------------------
+    def trace(self, entity: str, name: str, key: str | None = None, depth: int = 3) -> dict:
+        t = self.tables[entity]
+        key = key if key is not None else t.keys[0]
+        spec = self.schema[entity].fields[name]
+        i = t.index[key]
+        v = self.value(entity, name, key)
+        node = {
+            "entity": entity, "field": name, "key": key, "label": spec.label or name,
+            "unit": spec.unit, "value": None if isinstance(v, CellError) else v,
+            "error": v.info.message if isinstance(v, CellError) else None,
+            "kind": spec.kind, "inputs": [],
+        }
+        ov = self.overrides.get((entity, name), {}).get(key)
+        if ov:
+            node["override"] = {"value": ov.value, "reason": ov.reason, "author": ov.author, "set_at": ov.set_at,
+                                "calculated": float(t.calculated[name][i])}
+        cr = self.compiler.rules.get((entity, name))
+        if cr:
+            node["rule"] = cr.rule.text
+            if depth > 0:
+                seen = set()
+                for ent, fld, k in self._reads_for(cr.root, entity, i):
+                    if (ent, fld, k) in seen:
+                        continue
+                    seen.add((ent, fld, k))
+                    if isinstance(k, list):
+                        node["inputs"].append({"entity": ent, "field": fld, "keys": k, "count": len(k)})
+                    elif k is None:
+                        node["inputs"].append({"entity": ent, "field": fld, "key": None, "error": "Reference not found"})
+                    else:
+                        node["inputs"].append(self.trace(ent, fld, k, depth - 1))
+        return node
+
+    def used_by(self, entity: str, name: str) -> list[str]:
+        return sorted(f"{e}.{f}" for (e, f) in self._dependents.get((entity, name), ()))
+
+    # Internals ------------------------------------------------------------
+    def _reads_for(self, c: C, entity: str, i: int):
+        if c.kind == "field":
+            ent, fld = c.payload
+            yield ent, fld, self.tables[ent].keys[i]
+        elif c.kind == "gather":
+            ent, ref, target = c.payload
+            j = int(self.tables[ent].refs[ref][i])
+            if j < 0:
+                yield target, "", None
+                return
+            for child in c.children:
+                yield from self._reads_for(child, target, j)
+        elif c.kind == "single":
+            for child in c.children:
+                yield from self._reads_for(child, c.payload, 0)
+        elif c.kind == "agg":
+            _fn, child_ent, by = c.payload
+            ct = self.tables[child_ent]
+            rows = np.nonzero(ct.refs[by] == i)[0]
+            fields = sorted({p[1] for p in _fields_in(c.children[0])}) or ["(rows)"]
+            for f in fields:
+                yield child_ent, f, [ct.keys[r] for r in rows]
+        else:
+            for child in c.children:
+                yield from self._reads_for(child, entity, i)
+
+    def _run(self, cr: CompiledRule) -> None:
+        r = cr.rule
+        self._rule = cr
+        v, e = self._eval(cr.root, r.entity)
+        t = self.tables[r.entity]
+        v = np.asarray(v, dtype=float).copy()
+        e = np.asarray(e, dtype=np.int32).copy()
+        t.calculated[r.field] = v.copy()
+        for k, ov in self.overrides.get((r.entity, r.field), {}).items():
+            if k in t.index:
+                v[t.index[k]] = ov.value
+                e[t.index[k]] = 0
+        t.numbers[r.field] = v
+        t.errors[r.field] = e
+
+    def _eval(self, c: C, entity: str):
+        n = self.tables[entity].n
+        k = c.kind
+        if k == "const":
+            return np.full(n, c.payload, dtype=float), np.zeros(n, dtype=np.int32)
+        if k == "field":
+            ent, fld = c.payload
+            t = self.tables[ent]
+            return t.numbers[fld], t.errors[fld]
+        if k == "scale":
+            v, e = self._eval(c.children[0], entity)
+            return v * c.payload, e
+        if k == "neg":
+            v, e = self._eval(c.children[0], entity)
+            return -v, e
+        if k == "not":
+            v, e = self._eval(c.children[0], entity)
+            return (v == 0).astype(float), e
+        if k == "gather":
+            ent, ref, target = c.payload
+            idx = self.tables[ent].refs[ref]
+            v, e = self._eval(c.children[0], target)
+            missing = idx < 0
+            safe = np.where(missing, 0, idx)
+            out_v = v[safe] if len(v) else np.zeros(len(idx))
+            out_e = e[safe] if len(e) else np.zeros(len(idx), dtype=np.int32)
+            if missing.any():
+                eid = self._eid(f"{entity}.{ref} points to a {target} that does not exist", entity, ref)
+                out_e = np.where(missing, eid, out_e)
+                out_v = np.where(missing, np.nan, out_v)
+            return out_v, out_e
+        if k == "single":
+            v, e = self._eval(c.children[0], c.payload)
+            return np.full(n, v[0]), np.full(n, e[0], dtype=np.int32)
+        if k == "agg":
+            fn, child, by = c.payload
+            idx = self.tables[child].refs[by]
+            v, e = self._eval(c.children[0], child)
+            ok = idx >= 0
+            idx, v, e = idx[ok], v[ok], e[ok]
+            cnt = np.bincount(idx, minlength=n).astype(float)
+            err = np.zeros(n, dtype=np.int32)
+            bad = e != 0
+            if bad.any():
+                err[idx[bad][::-1]] = e[bad][::-1]  # first error wins
+            vv = np.where(bad, 0.0, v)
+            if fn == "sum":
+                out = np.bincount(idx, weights=vv, minlength=n)
+            elif fn == "count":
+                out = cnt
+            elif fn == "average":
+                s = np.bincount(idx, weights=vv, minlength=n)
+                out = np.divide(s, cnt, out=np.full(n, np.nan), where=cnt > 0)
+                err = np.where((cnt == 0) & (err == 0), self._eid(f"No {child} rows for the average", entity, self._rule.rule.field), err)
+            else:
+                out = np.full(n, np.inf if fn == "minimum" else -np.inf)
+                (np.minimum if fn == "minimum" else np.maximum).at(out, idx, vv)
+                err = np.where((cnt == 0) & (err == 0), self._eid(f"No {child} rows for the {fn}", entity, self._rule.rule.field), err)
+            return out, err.astype(np.int32)
+        if k == "op":
+            a, ea = self._eval(c.children[0], entity)
+            b, eb = self._eval(c.children[1], entity)
+            e = np.where(ea != 0, ea, eb)
+            op = c.payload
+            with np.errstate(divide="ignore", invalid="ignore"):
+                if op == "+": v = a + b
+                elif op == "-": v = a - b
+                elif op == "*": v = a * b
+                elif op == "/":
+                    zero = (b == 0) & (e == 0)
+                    v = np.where(b == 0, np.nan, a / np.where(b == 0, 1, b))
+                    if zero.any():
+                        e = np.where(zero, self._eid(f"Division by zero in {self._rule.rule.entity}.{self._rule.rule.field}", entity, self._rule.rule.field), e)
+                elif op == "^": v = np.power(a, b)
+                elif op == "<": v = (a < b).astype(float)
+                elif op == ">": v = (a > b).astype(float)
+                elif op == "<=": v = (a <= b).astype(float)
+                elif op == ">=": v = (a >= b).astype(float)
+                elif op == "==": v = np.isclose(a, b).astype(float)
+                elif op == "!=": v = (~np.isclose(a, b)).astype(float)
+                elif op == "and": v = ((a != 0) & (b != 0)).astype(float)
+                elif op == "or": v = ((a != 0) | (b != 0)).astype(float)
+                else: raise ValueError(op)
+            return v, e.astype(np.int32)
+        if k == "fn":
+            name = c.payload
+            args = [self._eval(x, entity) for x in c.children]
+            if name in ("min", "max"):
+                vs = np.vstack([a[0] for a in args])
+                es = np.vstack([a[1] for a in args])
+                v = vs.min(axis=0) if name == "min" else vs.max(axis=0)
+                e = es[np.argmax(es != 0, axis=0), np.arange(n)] if n else np.zeros(0, dtype=np.int32)
+                return v, e
+            if name == "if":
+                (cv, ce), (av, ae), (bv, be) = args
+                take = cv != 0
+                return np.where(take, av, bv), np.where(ce != 0, ce, np.where(take, ae, be)).astype(np.int32)
+            if name == "if_error":
+                (av, ae), (bv, be) = args
+                return np.where(ae != 0, bv, av), np.where(ae != 0, be, 0).astype(np.int32)
+            if name == "is_error":
+                av, ae = args[0]
+                return (ae != 0).astype(float), np.zeros(n, dtype=np.int32)
+            if name in ("round_up", "round_down", "round"):
+                av, ae = args[0]
+                d = args[1][0] if len(args) > 1 else np.zeros(n)
+                m = np.power(10.0, d)
+                f = {"round_up": np.ceil, "round_down": np.floor, "round": np.round}[name]
+                return f(av * m - (1e-9 if name == "round_up" else 0)) / m, ae
+            if name == "annuity_payment":
+                (rv, re_), (nv, ne), (pv, pe), (fv, fe) = args
+                e = np.where(re_ != 0, re_, np.where(ne != 0, ne, np.where(pe != 0, pe, fe)))
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    g = np.power(1 + rv, nv)
+                    pay = np.where(rv == 0, (pv - fv) / nv, (pv - fv / g) * rv / (1 - 1 / g))
+                bad = (nv <= 0) & (e == 0)
+                if bad.any():
+                    e = np.where(bad, self._eid("annuity_payment needs a positive number of periods", entity, self._rule.rule.field), e)
+                return pay, e.astype(np.int32)
+            if name == "abs":
+                av, ae = args[0]
+                return np.abs(av), ae
+        raise ValueError(f"Unknown node {k}")
+
+    def _eid(self, message: str, entity: str, field: str) -> int:
+        info = ErrorInfo(message, entity, field)
+        if info not in self._error_ids:
+            self.error_table.append(info)
+            self._error_ids[info] = len(self.error_table)
+        return self._error_ids[info]
+
+    def _build_dependents(self):
+        dep: dict[tuple[str, str], set] = {}
+        for key, cr in self.compiler.rules.items():
+            for r in cr.reads:
+                dep.setdefault(r, set()).add(key)
+        return dep
+
+    def _closure(self, start: set) -> set:
+        out, stack = set(), list(start)
+        while stack:
+            x = stack.pop()
+            if x in self.compiler.rules and x not in out:
+                out.add(x)
+            for d in self._dependents.get(x, ()):
+                if d not in out:
+                    out.add(d)
+                    stack.append(d)
+        return out
+
+    def _mark(self, key) -> None:
+        if self._dirty is not None:
+            self._dirty.add(key)
+
+    def _log(self, action, entity, name, key, old, new, author, reason) -> None:
+        self.audit.append({"at": datetime.now(UTC).isoformat(timespec="seconds"), "action": action,
+                           "entity": entity, "field": name, "key": key, "old": old, "new": new,
+                           "author": author, "reason": reason})
+
+
+@dataclass(frozen=True)
+class CellError:
+    info: ErrorInfo
+
+    def __repr__(self) -> str:
+        return f"#ERROR({self.info.message})"
+
+
+def _fields_in(c: C):
+    if c.kind == "field":
+        yield c.payload
+    for ch in c.children:
+        if c.kind not in ("gather", "single", "agg"):
+            yield from _fields_in(ch)
+
+
+def _num(x) -> float:
+    if x is None or x == "":
+        return float("nan")
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+__all__ = ["CellError", "ErrorInfo", "Model", "Override", "OverrideError", "format_unit"]
