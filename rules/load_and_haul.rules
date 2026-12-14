@@ -25,13 +25,21 @@ EquipmentModel.operating_rate [AUD/h] "Operating Rate" =
 Block.bucket_load [lcm] "Bucket Load" =
     fleet.loader.bucket_capacity * material.fill_factor
 
-# C3: volume and mass limits are compared in like units (passes), never bcm against tonnes.
+Block.bucket_load_bank [bcm] "Bucket Load, Bank" =
+    bucket_load / (1 + material.swell_factor) * 1 [bcm/lcm]
+
+# C3: every truck limit is converted to bank volume before comparing; never bcm against tonnes.
+Block.truck_limit [bcm] "Truck Limit" =
+    min(fleet.truck.heaped_capacity / (1 + material.swell_factor) * 1 [bcm/lcm],
+        fleet.truck.payload / material.in_situ_density_wet,
+        fleet.truck.max_bank_volume)
+
+# C9: whole passes, the last one partial; load time and load both follow from them.
 Block.passes [passes] "Passes per Truck" =
-    round_up(min(fleet.truck.payload / (bucket_load * material.loose_density),
-                 fleet.truck.heaped_capacity / bucket_load)) * 1 [passes]
+    round_up(truck_limit / bucket_load_bank) * 1 [passes]
 
 Block.truck_load [bcm] "Truck Load" =
-    passes / 1 [passes] * bucket_load / (1 + material.swell_factor) * 1 [bcm/lcm]
+    min(passes / 1 [passes] * bucket_load_bank, truck_limit)
 
 Block.load_time [min] "Load Time" =
     passes * fleet.loader.cycle_time / 1 [passes]
@@ -41,17 +49,24 @@ Block.truck_cycle_time [min] "Truck Cycle Time" =
     fleet.truck.spot_time + load_time + loaded_travel_time + fleet.truck.dump_time + unloaded_travel_time
 
 Block.loader_productivity [bcm/h] "Loader Productivity" =
-    truck_load / (load_time + fleet.truck.spot_time) * OperatingParameters.utilisation
+    truck_load / (load_time + fleet.truck.spot_time) * fleet.loader.efficiency
 
 Block.truck_productivity [bcm/h] "Truck Productivity" =
-    truck_load / truck_cycle_time * OperatingParameters.utilisation
+    truck_load / truck_cycle_time * fleet.truck.efficiency
 
-# C2: one production rule for every fleet: the lower of loader and assigned trucks.
+# C10: trucks needed to keep the loader busy, with both efficiencies.
+Block.trucks_required [] "Trucks Required" = loader_productivity / truck_productivity
+
+# C2: one rule for every fleet: trucks within the fleet's limits, rounded up when the fleet says so.
+Block.trucks_assigned [] "Trucks Assigned" =
+    max(min(if(fleet.round_trucks, round_up(trucks_required), trucks_required), fleet.max_trucks),
+        fleet.min_trucks)
+
 Block.fleet_productivity [bcm/h] "Fleet Productivity" =
-    min(loader_productivity, truck_productivity * fleet.truck_count)
+    min(loader_productivity, truck_productivity * trucks_assigned)
 
 Block.loader_hours [h] "Loader Hours" = volume / fleet_productivity
-Block.truck_hours [h] "Truck Hours" = loader_hours * fleet.truck_count
+Block.truck_hours [h] "Truck Hours" = loader_hours * trucks_assigned
 Block.wet_mass [wmt] "Wet Mass" = volume * material.in_situ_density_wet
 
 # Cost -------------------------------------------------------------------

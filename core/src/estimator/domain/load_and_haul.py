@@ -12,7 +12,6 @@ RULES_DIR = Path(__file__).resolve().parents[4] / "rules"
 def schema() -> Schema:
     s = Schema()
     s.entity("OperatingParameters", singleton=True) \
-        .input("utilisation", "%", "Calculated Utilisation") \
         .input("interest_rate", "%", "Interest Rate") \
         .input("diesel_price", "AUD/L", "Diesel Price") \
         .input("diesel_supplied_by_contractor", "", "Diesel Supplied by Contractor")
@@ -33,14 +32,18 @@ def schema() -> Schema:
         .input("fuel_burn", "L/h", "Fuel Burn") \
         .input("bucket_capacity", "lcm", "Bucket Capacity") \
         .input("cycle_time", "s", "Loader Cycle Time") \
+        .input("efficiency", "%", "Operating Efficiency") \
         .input("payload", "wmt", "Rated Payload") \
         .input("heaped_capacity", "lcm", "Heaped Capacity") \
+        .input("max_bank_volume", "bcm", "Maximum Bank Volume") \
         .input("spot_time", "min", "Spot Time") \
         .input("dump_time", "min", "Dump Time")
     s.entity("Fleet") \
         .ref("loader", "EquipmentModel", "Loader Model") \
         .ref("truck", "EquipmentModel", "Truck Model") \
-        .input("truck_count", "", "Trucks Assigned")
+        .input("min_trucks", "", "Minimum Trucks") \
+        .input("max_trucks", "", "Maximum Trucks") \
+        .input("round_trucks", "", "Round Trucks Up")
     s.entity("Block") \
         .ref("material", "MaterialType", "Material Type") \
         .ref("fleet", "Fleet", "Load and Haul Fleet") \

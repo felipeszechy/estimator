@@ -48,7 +48,12 @@ class Table:
 
 
 class Model:
-    """A project's data plus compiled rules. Call calculate() after changing inputs."""
+    """A project's data plus compiled rules.
+
+    The model is never stale: every change marks what depends on it, and every read
+    (value, column, trace) recalculates first if anything is pending, the same way a
+    spreadsheet in automatic mode does. calculate() can still be called explicitly.
+    """
 
     def __init__(self, schema: Schema, compiler: Compiler):
         self.schema = schema
@@ -72,7 +77,7 @@ class Model:
         t = Table(keys, {k: i for i, k in enumerate(keys)})
         for name, f in spec.fields.items():
             if f.kind == "input":
-                vals = np.array([_num(r.get(name)) for r in rows], dtype=float)
+                vals = np.array([_num(r.get(name)) for r in rows], dtype=float).copy()
                 t.numbers[name] = vals
                 t.errors[name] = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0).astype(np.int32)
             elif f.kind == "ref":
@@ -121,13 +126,30 @@ class Model:
                 if f.kind == "ref" and (self._dirty is None or (entity, name) in self._dirty or name not in t.refs):
                     target = self.tables[f.target]
                     t.refs[name] = np.array([target.index.get(k, -1) for k in t.ref_keys[name]], dtype=np.int64)
-        todo = self.compiler.order if self._dirty is None else [k for k in self.compiler.order if k in self._closure(self._dirty)]
+        missing = [f"{e}" for e in self.schema.entities if e not in self.tables]
+        if missing:
+            raise ValueError(f"Load these entities before calculating: {', '.join(missing)}")
+        if self._dirty is None:
+            todo = self.compiler.order
+        else:
+            affected = self._closure(self._dirty)
+            todo = [k for k in self.compiler.order if k in affected]
         for key in todo:
             self._run(self.compiler.rules[key])
         self._dirty = set()
         return len(todo)
 
+    @property
+    def is_current(self) -> bool:
+        """True when every calculated value reflects every input and override."""
+        return self._dirty is not None and not self._dirty
+
+    def _ensure_current(self) -> None:
+        if not self.is_current:
+            self.calculate()
+
     def value(self, entity: str, name: str, key: str | None = None):
+        self._ensure_current()
         t = self.tables[entity]
         i = t.index[key if key is not None else t.keys[0]]
         e = int(t.errors[name][i])
@@ -136,14 +158,50 @@ class Model:
         return float(t.numbers[name][i])
 
     def column(self, entity: str, name: str) -> tuple[np.ndarray, np.ndarray]:
+        """Read-only views of a column's values and error ids."""
+        self._ensure_current()
         t = self.tables[entity]
-        return t.numbers[name], t.errors[name]
+        v, e = t.numbers[name].view(), t.errors[name].view()
+        v.flags.writeable = False
+        e.flags.writeable = False
+        return v, e
 
     def error(self, eid: int) -> ErrorInfo:
         return self.error_table[eid - 1]
 
+    def verify_against_full_recalculation(self) -> list[str]:
+        """Recalculate everything from scratch in a copy and list any value that differs.
+
+        Used by tests and by the Check before Issue: an empty list proves no value is stale.
+        """
+        self._ensure_current()
+        fresh = Model(self.schema, self.compiler)
+        for entity, t in self.tables.items():
+            ft = Table(list(t.keys), dict(t.index))
+            for name, f in self.schema[entity].fields.items():
+                if f.kind == "input":
+                    ft.numbers[name] = t.numbers[name].copy()
+                    ft.errors[name] = np.where(np.isnan(ft.numbers[name]),
+                                               fresh._eid(f"Missing value for {entity}.{name}", entity, name), 0).astype(np.int32)
+                elif f.kind == "ref":
+                    ft.ref_keys[name] = list(t.ref_keys[name])
+                elif f.kind == "text":
+                    ft.texts[name] = list(t.texts[name])
+            fresh.tables[entity] = ft
+        fresh.overrides = {k: dict(v) for k, v in self.overrides.items()}
+        fresh.calculate()
+        diffs = []
+        for (entity, name) in self.compiler.order:
+            a, ea = self.tables[entity].numbers[name], self.tables[entity].errors[name]
+            b, eb = fresh.tables[entity].numbers[name], fresh.tables[entity].errors[name]
+            same = np.isclose(a, b, rtol=1e-12, atol=1e-9, equal_nan=True) & ((ea != 0) == (eb != 0))
+            for i in np.nonzero(~same)[0]:
+                diffs.append(f"{entity}.{name}[{self.tables[entity].keys[i]}]: {a[i]} vs {b[i]}")
+        return diffs
+
     # Trace ----------------------------------------------------------------
     def trace(self, entity: str, name: str, key: str | None = None, depth: int = 3) -> dict:
+        self._ensure_current()
         t = self.tables[entity]
         key = key if key is not None else t.keys[0]
         spec = self.schema[entity].fields[name]
@@ -177,7 +235,12 @@ class Model:
         return node
 
     def used_by(self, entity: str, name: str) -> list[str]:
+        """Rules that read this field directly."""
         return sorted(f"{e}.{f}" for (e, f) in self._dependents.get((entity, name), ()))
+
+    def affected_by(self, entity: str, name: str) -> list[str]:
+        """Every rule that changes, directly or indirectly, when this field changes."""
+        return sorted(f"{e}.{f}" for (e, f) in self._closure({(entity, name)}) if (e, f) != (entity, name))
 
     # Internals ------------------------------------------------------------
     def _reads_for(self, c: C, entity: str, i: int):
@@ -374,6 +437,7 @@ class Model:
     def _mark(self, key) -> None:
         if self._dirty is not None:
             self._dirty.add(key)
+        # _dirty None already means a full recalculation is pending
 
     def _log(self, action, entity, name, key, old, new, author, reason) -> None:
         self.audit.append({"at": datetime.now(UTC).isoformat(timespec="seconds"), "action": action,
