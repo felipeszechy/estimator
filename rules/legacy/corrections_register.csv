@@ -8,7 +8,7 @@ C6,Input rows 122-126 and Mine Schedule,Blast split by weathering comes from the
 C7,"Input, presplit yield","Periods 1-2 divide by typed volume (row 119), others by actual volume (row 4); split reads only to period 30-32.",One rule for all periods; no fixed range.,presplit_pattern.presplit_yield,Correct
 C8,"Schedule row 2165, period 1",Period 1 range ends at row 1812; periods 2-120 end at 1822.,"Aggregation by attributes, never by range.",cost_fact,Correct
 H1,"Setup, FuelCost",Diesel zeroed inside the formula: (1.7548 - 0.46) * 0.,"Diesel Supplied By parameter (Contractor or Client), visible on the Parameters screen.",operating_parameters.diesel_supply,Correct
-H2,"Labour, Misc, Blast, PreSplit, Plant",Dayworks ratio typed in five places (1.0 and 1.64); calculated 1.697 unused.,"One Dayworks Factor parameter, with optional override by resource type.",equipment_model.dayworks_factor,Correct (value to confirm)
+H2,"Labour, Misc, Blast, PreSplit, Plant",Dayworks ratio typed in five places (1.0 and 1.64); calculated 1.697 unused.,"One Dayworks Factor parameter, with optional override by resource type.",equipment_model.dayworks_factor,Correct (provisional default 1.00)
 H3,"Misc, haul costs, Labour","Constants inside formulas: 0.245*0.86, 0.1005, 0.1, (5/(5+2))*365.",Named parameters with unit and source.,operating_parameters,Correct
 H4,Input,Schedule pasted as values; boxcut physicals typed.,Import by key; typed values become overrides with reason.,"block_quantity, override",Correct
 H5,"Plant, Ownership",75 of 75 ownership rates typed over the formula.,Override object with calculated value kept alongside.,override,Correct

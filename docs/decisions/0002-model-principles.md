@@ -12,3 +12,19 @@ Status: Accepted, 14 December 2026
 8. Every cost lands in the Cost Fact table at one grain; every report aggregates from it.
 9. Time comes from Calendar Segments: weekly, monthly, quarterly or annual, mixed, with negative pre-project periods.
 10. Every user-facing word is British English.
+
+## Quality attributes
+
+Every module, screen and rule is judged against these, and each has a check in CI or in the application:
+
+| Attribute | How it is enforced |
+|---|---|
+| Modular | Each domain module (Material, Equipment, Drill and Blast, Labour, Other Costs, Pricing) is a separate package with its own rules and tests; modules talk only through typed interfaces |
+| Structured | Entities and fields come from the domain catalogue; nothing is defined outside it |
+| Scalable | No fixed collection sizes; calculation is vectorised; performance tests run on a large synthetic project |
+| Efficient | Static dependency graph with incremental recalculation; a recalculation time budget is tested |
+| Modern and attractive | One design system (tokens, components, icons); every screen built from it |
+| Navigable | Every value links to its trace, its source and the screens that use it |
+| Auditable | Every change, override and import is recorded with author, time and reason |
+| Responsive | Screens are tested at desktop and narrow widths |
+| Checked | Checks are rules with severity; blocking checks stop an issue; CI checks units, spelling and tests |
