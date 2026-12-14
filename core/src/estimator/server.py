@@ -29,7 +29,7 @@ from .pricing import build_rates
 from .results import summary
 from .sample import sample_project
 from .sensitivity import Driver, default_drivers, monte_carlo, spider, tornado
-from .store import LockedError, Project, ProjectError
+from .store import LockedError, Project, ProjectError, parse_number
 
 ACRONYMS = {"sor": "SoR", "bcm": "bcm", "lcm": "lcm", "wmt": "wmt", "id": "ID", "it": "IT", "rom": "ROM"}
 
@@ -324,7 +324,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p = s.require()
         t0 = time.perf_counter()
         try:
-            value = float(body.value)
+            value = parse_number(body.value)
         except (TypeError, ValueError) as exc:
             raise HTTPException(400, "An override needs a number") from exc
         p.set_override(body.entity, body.key, body.field, value, body.reason)

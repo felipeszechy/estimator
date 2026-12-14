@@ -80,6 +80,20 @@ class LockedError(ProjectError):
         self.holder = holder
 
 
+def parse_number(value) -> float:
+    """A number typed in either convention: 1234.5, 1,234.5, 1234,5 or 1.234,5."""
+    if isinstance(value, int | float):
+        return float(value)
+    t = str(value).strip().replace(" ", "").replace("\u00a0", "")
+    if "," in t and "." in t:
+        t = t.replace(".", "").replace(",", ".") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
+    elif t.count(",") == 1:
+        t = t.replace(",", ".")
+    elif t.count(",") > 1:
+        t = t.replace(",", "")
+    return float(t)
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -238,7 +252,7 @@ class Project:
         old = row.get(field)
         if f.kind == "input" and value not in (None, ""):
             try:
-                value = float(value)
+                value = parse_number(value)
             except (TypeError, ValueError) as exc:
                 raise ProjectError(f"{entity}.{field} needs a number, not '{value}'") from exc
         row[field] = value

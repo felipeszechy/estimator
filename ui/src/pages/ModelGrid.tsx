@@ -98,7 +98,7 @@ export function ModelGrid() {
       { name: 'value', label: `New value (${unitLabel(f.unit) || 'no unit'}); calculated value ${smart(typeof c.v === 'number' ? c.v : null)}`, value: typeof c.v === 'number' ? String(c.v) : '', required: true },
       { name: 'reason', label: 'Reason', required: true, multiline: true },
     ])
-    if (r) await mutate(() => api.post('/api/override', { entity, key: k, field: f.name, value: Number(r.value), reason: r.reason }), 'Override set; everything that depends on it has been recalculated')
+    if (r) await mutate(() => api.post('/api/override', { entity, key: k, field: f.name, value: r.value, reason: r.reason }), 'Override set; everything that depends on it has been recalculated')
   }
   const removeOverride = async () => {
     if (!selKey || !selField) return

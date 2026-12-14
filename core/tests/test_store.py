@@ -159,3 +159,15 @@ def test_demonstration_project(tmp_path):
         assert [v["status"] for v in p.versions()] == ["Issued", "In Review"]
         assert p.model.tables["Fleet"].n == 3 and len(p.overrides()) == 2
         assert can_issue(run_checks(p.model, p.sor()))
+
+
+def test_numbers_in_either_convention():
+    from estimator.store import parse_number
+    assert parse_number("7,25") == 7.25
+    assert parse_number("7.25") == 7.25
+    assert parse_number("1.234,5") == 1234.5
+    assert parse_number("1,234.5") == 1234.5
+    assert parse_number("1,234,567") == 1234567
+    assert parse_number(" 12 ") == 12
+    with pytest.raises(ValueError):
+        parse_number("abc")
