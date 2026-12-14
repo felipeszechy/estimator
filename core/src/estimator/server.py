@@ -156,6 +156,14 @@ class ImportIn(BaseModel):
     preview: bool = False
 
 
+class HaulageIn(BaseModel):
+    filename: str
+    content_base64: str
+    distance_unit: str = "auto"   # auto, m or km
+    reason: str = ""
+    preview: bool = True
+
+
 class MetaIn(BaseModel):
     name: str
     value: Any
@@ -577,6 +585,32 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p.replace_entity(entity, rows, body.reason or f"Imported from {body.filename}")
         t0 = time.perf_counter()
         return {**_after_change(p, t0), "import": summary_}
+
+    @app.post("/api/import-haulage")
+    def import_haulage(body: HaulageIn, s: State = Depends(auth)):
+        import base64
+
+        from . import haulage
+        from .imports import read_rows
+        p = s.require()
+        try:
+            plan = haulage.parse(read_rows(base64.b64decode(body.content_base64), body.filename), body.distance_unit)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        data = p.data()
+        classes = {r["key"]: r.get("material_class", "") for r in data.get("MaterialType", [])}
+        plan = haulage.match(plan, data.get("Block", []), classes)
+        rows, changes = haulage.apply(data.get("Block", []), plan)
+        result = {"simulation_rows": len(plan.rows), "columns": plan.columns, "distance_unit": plan.distance_unit,
+                  "blocks_matched": len(plan.updates), "blocks_without": plan.blocks_without[:50],
+                  "blocks_without_count": len(plan.blocks_without), "unmatched": plan.unmatched[:50],
+                  "unmatched_count": len(plan.unmatched), "changes": changes[:200], "change_count": len(changes),
+                  "warnings": plan.warnings}
+        if body.preview or not changes:
+            return result
+        p.replace_entity("Block", rows, body.reason or f"Haulage simulation imported from {body.filename}")
+        t0 = time.perf_counter()
+        return {**_after_change(p, t0), "haulage": result}
 
     @app.get("/api/export/table/{entity}.xlsx")
     def export_entity(entity: str, s: State = Depends(auth)):

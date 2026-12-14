@@ -184,3 +184,31 @@ def test_schedules_read_the_model(m):
     for name in SCHEDULES:
         assert build_schedule(m, name)["rows"]
     assert schedules_workbook(m, "Test")[:2] == b"PK"
+
+
+def test_haulage_simulation_import(m, doc):
+    from estimator import haulage
+    blocks = doc["data"]["Block"]
+    classes = {r["key"]: r["material_class"] for r in doc["data"]["MaterialType"]}
+    b = blocks[0]  # North, Stage 1, bench 480, waste
+    table = [
+        [None, None, None, None, "DataField", "Mining_volume", "HaulageResult.Times.LoadedTravel",
+         "HaulageResult.Times.UnloadedTravel", "HaulageResult.Distances.LoadedTravel"],
+        ["SourceParcel", "Source.Mine", "Source.Stage", "Source.Bench"],
+        ["WASTE", "North", "Stg1", 480.0, "x", 1000, 6.0, 4.0, 2000],
+        ["WASTE", "North", "Stg1", 480.0, "x", 3000, 10.0, 8.0, 4000],
+        ["WASTE", "Nowhere", "Stg9", 100.0, "x", 10, 1, 1, 100],
+    ]
+    plan = haulage.match(haulage.parse(table), blocks, classes)
+    assert plan.distance_unit == "m"
+    assert plan.unmatched and "Nowhere" in plan.unmatched[0]
+    hits = list(plan.updates)
+    assert b["key"] in hits and all(k.startswith("N1-480-") and k.endswith("W") for k in hits)
+    up = plan.updates[b["key"]]
+    assert up["loaded_travel_time"] == pytest.approx(9.0)
+    assert up["unloaded_travel_time"] == pytest.approx(7.0)
+    assert up["loaded_haul_distance"] == pytest.approx(3.5)
+    rows, changes = haulage.apply(blocks, plan)
+    assert len(rows) == len(blocks) and changes
+    with pytest.raises(ValueError):
+        haulage.parse([["Pit", "Volume"], ["North", 1]])

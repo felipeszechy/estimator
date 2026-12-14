@@ -1,6 +1,7 @@
 import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
+import { HaulageImport } from '../components/HaulageImport'
 import { api } from '../api'
 import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNode } from '../api'
 import { Modal, usePrompt } from '../components/ui'
@@ -278,6 +279,7 @@ export function ModelGrid() {
                 <button className="btn small danger" onClick={deleteRow} disabled={!selKey}><Trash2 size={14} />Delete row</button>
                 <button className="btn small" onClick={() => fileInput.current?.click()} title="Import rows from Excel or CSV"><Upload size={14} />Import</button>
                 <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv,.txt" style={{ display: 'none' }} onChange={(e) => void pickFile(e.target.files?.[0])} />
+                {entity === 'Block' && <HaulageImport />}
               </>
             )}
             <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} />Export</button>
