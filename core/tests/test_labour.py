@@ -114,5 +114,6 @@ def test_formula_terms_point_at_their_cells():
     payload = terms["fleet.truck.payload"]
     assert (payload["entity"], payload["key"], payload["value"]) == ("EquipmentModel", "RT136", 136.0)
     assert terms["material.swell_factor"]["key"] == "FRW"
+    text = m.compiler.rules[("Fleet", "volume")].rule.text
     agg = {text[t["start"]:t["end"]]: t for t in m.formula_terms("Fleet", "volume", "F1")}
     assert agg["Block.volume"]["count"] == 2

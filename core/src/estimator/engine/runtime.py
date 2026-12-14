@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -267,7 +266,7 @@ class Model:
                     rows = np.nonzero(ct.refs[by] == i)[0]
                     fld = parts[1] if len(parts) > 1 else None
                     out.append({"start": m.start(), "end": m.end(), "entity": child, "field": fld,
-                                "keys": [ct.keys[r] for r in rows[:200]], "count": int(len(rows)),
+                                "keys": [ct.keys[r] for r in rows[:200]], "count": len(rows),
                                 "label": (self.schema[child].fields[fld].label or fld) if fld else child,
                                 "aggregate": aggs[m.start()][0]})
                     continue
