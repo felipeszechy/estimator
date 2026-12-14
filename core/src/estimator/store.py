@@ -167,6 +167,8 @@ class Project:
                 _migrate(db, version)
             return cls(path, db, read_only, author)
         except Exception:
+            if "db" in locals():
+                db.close()
             if not read_only:
                 _release_lock(path, author)
             raise
@@ -525,10 +527,35 @@ def _is_stale(holder: dict) -> bool:
         return True
     if holder.get("host") == socket.gethostname():
         try:
-            os.kill(int(holder["pid"]), 0)
-        except (OSError, ValueError, KeyError):
+            return not _pid_alive(int(holder["pid"]))
+        except (ValueError, KeyError, TypeError):
             return True
     return False
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether a process is running. On Windows os.kill(pid, 0) would send Ctrl+C, so ask the system."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def _release_lock(path: Path, author: str) -> None:

@@ -139,3 +139,13 @@ def test_newer_file_format_is_refused(project):
     project.close()
     with pytest.raises(ProjectError, match="newer Estimator"):
         Project.open(project.path, author="tester")
+
+
+def test_stale_lock_from_a_closed_process_is_taken_over(project, tmp_path):
+    import json
+    import socket
+    lock = project.path.with_name(project.path.name + ".lock")
+    lock.write_text(json.dumps({"user": "someone else", "host": socket.gethostname(), "pid": 2 ** 22 + 12345,
+                                "at": "2099-01-01T00:00:00+00:00"}))
+    with Project.open(project.path, author="tester2") as again:
+        assert again.model.is_current
