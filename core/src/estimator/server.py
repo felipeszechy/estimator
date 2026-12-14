@@ -25,6 +25,7 @@ from .checks import can_issue, run_checks
 from .compare import compare
 from .domain.project import CROSS, rule_count
 from .engine.runtime import CellError, OverrideError
+from .fieldhelp import describe, used_by
 from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
@@ -348,6 +349,12 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p = s.require()
         m = p.model
         out = []
+        readers = used_by(m.compiler)
+
+        def label_of(ent: str, fld: str) -> str:
+            f = m.schema[ent].fields[fld]
+            return f"{humanise_entity(ent)} {f.label or humanise(fld)}" if ent != name else (f.label or humanise(fld))
+
         for name, spec in m.schema.entities.items():
             fields = []
             for f in spec.fields.values():
@@ -359,6 +366,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                                "option_labels": _ref_option_labels(m, f),
                                "option_label_field": _label_field(m, f),
                                "suggestions": _suggestions(m, f),
+                               "help": describe(name, f),
+                               "used_by": sorted({label_of(e, x) for e, x in readers.get((name, f.name), [])})[:12],
                                "rule": cr.rule.text if cr else None,
                                "source": cr.rule.source if cr else None})
             out.append({"name": name, "label": humanise_entity(name), "singleton": spec.singleton,

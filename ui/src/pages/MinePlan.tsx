@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Columns3, Copy, Filter, Layers, X } from 'lu
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { Chart, palette } from '../components/Chart'
+import { fieldTip, useFields } from '../components/Tips'
 import { Card } from '../components/ui'
 import { num, smart, unitLabel } from '../format'
 import { useApp, useData } from '../state'
@@ -58,6 +59,7 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
   const { session, go, mutate, toast } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
   const ro = session?.project?.read_only
+  const fieldInfo = useFields()
   const [measure, setMeasure] = useState(preset.measure)
   const [fields, setFields] = useState<string[]>(preset.fields)
   const { data, error } = useData<Plan>(`/api/mine-plan?measure=${measure}&fields=${fields.join(',')}`)
@@ -165,7 +167,7 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
           actions={<div className="row"><button className="btn small" onClick={copy} title="Copy the blocks shown to paste into Excel"><Copy size={14} />Copy</button></div>}>
           <div className="row wrap" style={{ gap: 10, marginBottom: 10 }}>
             <label className="row small">Show
-              <select className="input" style={{ padding: '4px 8px' }} value={data.measure.field} onChange={(e) => setMeasure(e.target.value)} aria-label="Measure">
+              <select className="input" style={{ padding: '4px 8px' }} value={data.measure.field} onChange={(e) => setMeasure(e.target.value)} aria-label="Measure" {...fieldTip(fieldInfo('BlockQuantity', data.measure.field), cur)}>
                 {data.measures.map((m) => <option key={m.field} value={m.field}>{m.label}{m.input ? ' (input)' : ''}</option>)}
               </select>
             </label>
@@ -218,9 +220,9 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
             <table className="t schedule mineplan">
               <thead>
                 <tr>
-                  <th className="stick">Block</th>
-                  {data.block_fields.map((f) => <th key={f.field} className="num bf" title={f.input ? 'Input' : 'Calculated'}>{f.label}<div className="faint">{f.unit === 'AUD' ? cur : unitLabel(f.unit)}</div></th>)}
-                  {view.cols.map((c) => { const p = data.periods[c]; return <th key={p.key} className={'num' + (p.phase === 'Pre-project' ? ' pre' : '')} title={`${p.phase}, period ${p.number}`}>{p.label}</th> })}
+                  <th className="stick" data-tip-title="Block" data-tip="Block of the mine plan: a parcel of one material, on one bench, mined by one fleet. Click a block to open it in the Model Grid. The line below the code shows pit, bench, material and fleet.">Block</th>
+                  {data.block_fields.map((f) => <th key={f.field} className="num bf" {...fieldTip(fieldInfo('Block', f.field), cur)}>{f.label}<div className="faint">{f.unit === 'AUD' ? cur : unitLabel(f.unit)}</div></th>)}
+                  {view.cols.map((c) => { const p = data.periods[c]; return <th key={p.key} className={'num' + (p.phase === 'Pre-project' ? ' pre' : '')} data-tip={`${data.measure.label} of each block in this period. ${p.phase}, period ${p.number}.`} data-tip-title={p.label} {...(fieldInfo('BlockQuantity', data.measure.field)?.help ? { 'data-tip-meta': fieldInfo('BlockQuantity', data.measure.field)!.help! } : {})}>{p.label}</th> })}
                   <th className="num">Total</th>
                 </tr>
               </thead>
@@ -287,8 +289,8 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
               <tbody className="timebased">
                 <tr className="section"><td className="stick" colSpan={1 + data.block_fields.length}><b>Time-based results</b> <span className="faint">by period, for the whole project (block filters do not apply)</span></td>{view.cols.map((c) => <td key={c} />)}<td /></tr>
                 {data.time_based.map((t) => (
-                  <tr key={t.field} className="click" onClick={() => go('grid', { entity: 'Period', field: t.field })} title="Open in the Model Grid">
-                    <td className="stick">{t.label} <span className="faint">{t.unit === 'AUD' ? cur : unitLabel(t.unit)}</span></td>
+                  <tr key={t.field} className="click" onClick={() => go('grid', { entity: 'Period', field: t.field })}>
+                    <td className="stick" {...fieldTip(fieldInfo('Period', t.field), cur)}>{t.label} <span className="faint">{t.unit === 'AUD' ? cur : unitLabel(t.unit)}</span></td>
                     {data.block_fields.map((f) => <td key={f.field} className="bf" />)}
                     {view.cols.map((c) => <td key={c} className={'num' + (t.values[c] ? '' : ' faint')}>{t.values[c] ? fmt(t.values[c], t.unit, cur) : '–'}</td>)}
                     <td className="num"><b>{['equipment_units', 'headcount'].includes(t.field) ? `peak ${fmt(Math.max(...view.cols.map((c) => t.values[c] ?? 0)), t.unit, cur)}` : fmt(sum(view.cols.map((c) => t.values[c])), t.unit, cur)}</b></td>

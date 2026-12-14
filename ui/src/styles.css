@@ -278,3 +278,11 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .picker-item.hi { background: var(--primary-soft); }
 .picker-item.cur .mono::after { content: ' ✓'; color: var(--accent); }
 .picker-item.create { color: var(--accent); border-top: 1px solid var(--line-2); margin-top: 2px; }
+
+/* Column heading help */
+.coltip { position: fixed; z-index: 1100; width: max-content; max-width: 350px; pointer-events: none; font: 12px/1.45 'Inter Variable', system-ui, sans-serif; color: #f2f4f7; background: #101828; padding: 9px 11px; border-radius: 8px; box-shadow: 0 10px 24px rgba(16, 24, 40, 0.25); display: flex; flex-direction: column; gap: 4px; text-transform: none; letter-spacing: normal; font-weight: 400; text-align: left; white-space: normal; }
+.coltip .t1 { font-weight: 600; color: #fff; font-size: 12.5px; }
+.coltip .meta { color: #98a2b3; font-size: 11px; }
+.coltip .rule { font-family: var(--mono); font-size: 11px; color: #a6f4c5; background: rgba(255, 255, 255, 0.06); padding: 4px 6px; border-radius: 5px; word-break: break-word; }
+.coltip .used { color: #98a2b3; font-size: 11px; }
+th[data-tip], th { cursor: help; }

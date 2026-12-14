@@ -3,6 +3,7 @@ import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucid
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
+import { fieldTip } from '../components/Tips'
 import { api } from '../api'
 import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNode } from '../api'
 import { Modal, usePrompt } from '../components/ui'
@@ -359,7 +360,7 @@ export function ModelGrid() {
                 <tr>
                   <th className="keycol"><div className="kind" /><div className="h"><div className="l">Key</div><div className="u">&nbsp;</div></div></th>
                   {fields.map((f, ci) => (
-                    <th key={f.name} className={'k' + f.kind} style={{ minWidth: f.kind === 'text' ? 140 : 104 }} title={f.rule ?? f.label} onClick={() => setSel((s) => ({ ...s, col: ci }))}>
+                    <th key={f.name} className={'k' + f.kind} style={{ minWidth: f.kind === 'text' ? 140 : 104 }} {...fieldTip(f.name === BLAST ? { ...f, help: 'Blast pattern and pre-split rows (by period) this row adds into. Filled in automatically; a blank pre-split means the block has none.' } : f, session?.project?.currency)} onClick={() => setSel((s) => ({ ...s, col: ci }))}>
                       <div className="kind" />
                       <div className="h"><div className="l">{f.label}</div><div className="u">{unitLabel(f.unit) || (f.kind === 'ref' ? `→ ${f.target}` : ' ')}</div></div>
                     </th>

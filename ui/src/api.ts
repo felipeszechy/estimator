@@ -84,6 +84,8 @@ export interface FieldInfo {
   option_labels?: string[] | null
   option_label_field?: string | null
   suggestions?: string[] | null
+  help?: string
+  used_by?: string[]
   rule: string | null
   source: string | null
 }

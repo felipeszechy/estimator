@@ -2,6 +2,7 @@ import { CalendarRange, Copy, Download } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../api'
 import { Chart } from '../components/Chart'
+import { fieldTip, useFields } from '../components/Tips'
 import { Card } from '../components/ui'
 import { num, smart, unitLabel } from '../format'
 import { useApp, useData } from '../state'
@@ -56,6 +57,7 @@ function fmt(v: number | null | undefined, unit: string, currency: string): stri
 
 function Matrix({ name, currency }: { name: string; currency: string }) {
   const { go } = useApp()
+  const fieldInfo = useFields()
   const [measure, setMeasure] = useState<string | null>(null)
   const [all, setAll] = useState(false)
   const { data, error } = useData<Schedule>(`/api/schedule/${name}?${measure ? `measure=${measure}&` : ''}all_rows=${all}`)
@@ -88,7 +90,7 @@ function Matrix({ name, currency }: { name: string; currency: string }) {
         actions={<div className="row"><button className="btn small" onClick={copy} title="Copy the table to paste into Excel"><Copy size={14} />Copy</button><ExportAll /></div>}>
         <div className="row" style={{ gap: 14, marginBottom: 8 }}>
           <label className="row small">Show
-            <select className="input" style={{ padding: "4px 8px" }} value={data.field} onChange={(e) => setMeasure(e.target.value)} aria-label="Measure">
+            <select className="input" style={{ padding: "4px 8px" }} value={data.field} onChange={(e) => setMeasure(e.target.value)} aria-label="Measure" {...fieldTip(fieldInfo(data.entity, data.field), currency)}>
               {data.measures.map((m) => <option key={m.field} value={m.field}>{m.label}</option>)}
             </select>
           </label>
@@ -101,8 +103,8 @@ function Matrix({ name, currency }: { name: string; currency: string }) {
           <table className="t schedule">
             <thead>
               <tr>
-                <th className="stick">Item</th>
-                {data.periods.map((p) => <th key={p.key} className={'num' + (p.phase === 'Pre-project' ? ' pre' : '')} title={`${p.phase}, period ${p.number}`}>{p.label}</th>)}
+                <th className="stick" data-tip-title={data.title} data-tip={`One row per ${data.item_entity === 'Labour' ? 'Labour position' : data.item_entity === 'EquipmentModel' ? 'equipment model' : 'item'}, grouped as shown under its name. Click a cell to see how it is calculated.`}>Item</th>
+                {data.periods.map((p) => <th key={p.key} className={'num' + (p.phase === 'Pre-project' ? ' pre' : '')} data-tip-title={p.label} data-tip={`${data.label} in this period. ${p.phase}, period ${p.number}.`} data-tip-meta={fieldInfo(data.entity, data.field)?.help ?? ''}>{p.label}</th>)}
                 <th className="num">{data.total === 'peak' ? 'Peak' : 'Total'}</th>
               </tr>
             </thead>

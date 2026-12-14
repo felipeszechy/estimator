@@ -1,5 +1,6 @@
 import { Bomb } from 'lucide-react'
 import { useState } from 'react'
+import { fieldTip, useFields } from '../components/Tips'
 import { Card } from '../components/ui'
 import { num, smart } from '../format'
 import { useApp, useData } from '../state'
@@ -26,7 +27,8 @@ const BLAST_VIEW: PlanView = {
 }
 
 function Designs({ entity, title, cols, pick, chosen }: { entity: string; title: string; cols: [string, string, number][]; pick: (k: string) => void; chosen: string }) {
-  const { go } = useApp()
+  const { go, session } = useApp()
+  const fieldInfo = useFields()
   const { data, error } = useData<Table>(`/api/table/${entity}?limit=2000`)
   if (error) return <div className="error-box">{error}</div>
   if (!data) return <div className="empty">Loading…</div>
@@ -41,7 +43,7 @@ function Designs({ entity, title, cols, pick, chosen }: { entity: string; title:
     <Card title={title} hint="click a row to show its blocks below; double-click to edit it in the Model Grid" pad={false}>
       <div style={{ overflow: 'auto' }}>
         <table className="t">
-          <thead><tr><th>Key</th><th>Description</th>{cols.map(([c, l]) => <th key={c} className={c === 'weathering' || c === 'drill' ? '' : 'num'}>{l}</th>)}</tr></thead>
+          <thead><tr><th {...fieldTip(fieldInfo(entity, 'key'))}>Key</th><th {...fieldTip(fieldInfo(entity, 'description'))}>Description</th>{cols.map(([c, l]) => <th key={c} className={c === 'weathering' || c === 'drill' ? '' : 'num'} {...fieldTip(fieldInfo(entity, c), session?.project?.currency)}>{l}</th>)}</tr></thead>
           <tbody>
             {data.keys.map((k, i) => (
               <tr key={k} className={'click' + (chosen === k ? ' chosen' : '')} onClick={() => pick(chosen === k ? '' : k)} onDoubleClick={() => go('grid', { entity, key: k })}>

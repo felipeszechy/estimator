@@ -16,6 +16,7 @@ import { Audit } from './pages/Audit'
 import { Settings } from './pages/Settings'
 import { Schedules } from './pages/Schedules'
 import { MinePlan } from './pages/MinePlan'
+import { TipLayer } from './components/Tips'
 import { DrillBlast } from './pages/DrillBlast'
 
 const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
@@ -43,6 +44,7 @@ export function App() {
   let lastGroup = ''
   return (
     <div className="shell">
+      <TipLayer />
       <nav className="nav" aria-label="Main">
         <div className="brand"><Mountain size={26} color="#F59E0B" /><span>Estimator</span></div>
         {PAGES.map((x) => {
