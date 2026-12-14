@@ -49,6 +49,8 @@ While you type a reference (a fleet, a labour position, an equipment model), the
 
 Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the others ending "by Period") combine items with periods; they are rebuilt automatically whenever items or periods change. Their grey reference columns, such as Operator Period, are filled in from other rows and cannot be typed.
 
+- A cell that refers to another table (a position, fleet, material, pattern...) or has a fixed list opens a list of every allowed value, with its code and name; type part of the code or name to narrow it, then use the arrows and Enter or click. A value that is not in the list is never accepted. For a reference you can create the missing row where it belongs: Estimator asks for its key and name, adds it to its table and chooses it; fill in its inputs there.
+
 ## How equipment, labour and utilisation work together
 
 - **Utilisation** is the scheduled hours less mechanical availability and the time lost every shift or every week (Shift Losses). An equipment model with no operating hours per month uses the project's standard hours at this utilisation.

@@ -268,3 +268,13 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .t.mineplan tbody.timebased tr.section td { background: #eef2f7; border-top: 2px solid var(--line); }
 .t.mineplan tbody.timebased td.stick { background: #fff; }
 .t tr.chosen td { background: var(--primary-soft); }
+
+/* Reference and choice picker in the Model Grid */
+.picker { position: fixed; z-index: 60; max-height: 260px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(15, 27, 42, 0.18); padding: 4px; font-size: 13px; }
+.picker-head { font-size: 11px; color: var(--muted); padding: 4px 8px; }
+.picker-item { display: flex; gap: 12px; align-items: baseline; padding: 5px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.picker-item .mono { min-width: 64px; font-weight: 500; }
+.picker-item:hover { background: #f3f6fa; }
+.picker-item.hi { background: var(--primary-soft); }
+.picker-item.cur .mono::after { content: ' ✓'; color: var(--accent); }
+.picker-item.create { color: var(--accent); border-top: 1px solid var(--line-2); margin-top: 2px; }

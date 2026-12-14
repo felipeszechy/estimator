@@ -159,3 +159,13 @@ def test_mine_plan_joins_blocks_and_schedule(client):
     assert {"manning_cost", "equipment_fixed_cost", "indirect_cost"} <= tb
     hours = client.get("/api/mine-plan?measure=truck_hours&fields=truck_cycle_time").json()
     assert not hours["measure"]["input"] and [f["field"] for f in hours["block_fields"]] == ["truck_cycle_time"]
+
+
+def test_reference_fields_offer_keys_with_their_names(client):
+    schema = {e["name"]: e for e in client.get("/api/schema").json()}
+    f = next(x for x in schema["EquipmentModel"]["fields"] if x["name"] == "operator_role")
+    assert f["options"] and len(f["option_labels"]) == len(f["options"])
+    assert f["option_label_field"] == "title" and all(f["option_labels"])
+    # A reference to a row that does not exist is refused, so nothing is silently dropped.
+    r = client.post("/api/cell", json={"entity": "EquipmentModel", "key": "EX250", "field": "operator_role", "value": "NOPE"})
+    assert r.status_code >= 400

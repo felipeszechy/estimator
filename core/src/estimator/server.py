@@ -184,6 +184,25 @@ def _ref_options(m, f) -> list[str] | None:
     return list(keys) if len(keys) <= 1000 else None
 
 
+def _label_field(m, f) -> str | None:
+    if f.kind != "ref" or f.derived or m.schema[f.target].singleton:
+        return None
+    t = m.tables[f.target]
+    return next((n for n in ("title", "description", "label", "name") if n in t.texts), None)
+
+
+def _ref_option_labels(m, f) -> list[str] | None:
+    """What each offered key is, so the picker shows 'EXO  Excavator Operator', not the key alone."""
+    opts = _ref_options(m, f)
+    if opts is None:
+        return None
+    t = m.tables[f.target]
+    for name in ("title", "description", "label", "name"):
+        if name in t.texts:
+            return list(t.texts[name])
+    return [""] * len(opts)
+
+
 def create_app(token: str | None = None, author: str = "Estimator User", ui_dir: Path | None = None,
                project_path: str | None = None) -> FastAPI:
     state = State(token or secrets.token_urlsafe(24), author, ui_dir)
@@ -314,6 +333,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                                "target": f.target or None, "choices": list(f.choices) or None,
                                "derived": bool(f.derived) or (f.kind == "ref" and m.schema[f.target].singleton),
                                "options": _ref_options(m, f),
+                               "option_labels": _ref_option_labels(m, f),
+                               "option_label_field": _label_field(m, f),
                                "rule": cr.rule.text if cr else None,
                                "source": cr.rule.source if cr else None})
             out.append({"name": name, "label": humanise_entity(name), "singleton": spec.singleton,

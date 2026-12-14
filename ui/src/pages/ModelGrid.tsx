@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
@@ -26,13 +27,15 @@ const BLAST = 'blast_period'
 type Show = 'all' | 'input' | 'calc'
 
 export function ModelGrid() {
-  const { target, mutate, session } = useApp()
+  const { target, mutate, session, toast } = useApp()
   const schema = useData<EntityInfo[]>('/api/schema')
   const [entity, setEntity] = useState(target?.entity ?? 'Block')
   const [sel, setSel] = useState<{ row: number; col: number }>({ row: 0, col: 0 })
   const [show, setShow] = useState<Show>('all')
   const [filter, setFilter] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
+  const [hi, setHi] = useState(0)
+  const editCell = useRef<HTMLTableCellElement | null>(null)
   const table = useData<TableData>(`/api/table/${entity}?limit=20000`)
   const prompt = usePrompt()
   const wrap = useRef<HTMLDivElement>(null)
@@ -121,9 +124,40 @@ export function ModelGrid() {
     setEditing(null)
     if (!selKey || !selField) return
     if (selField.kind === 'calc') return
-    await mutate(() => api.post('/api/cell', { entity, key: selKey, field: selField.name, value: value.trim() === '' ? null : value.trim(), reason: '' }))
+    const v = value.trim()
+    const f = selField
+    const k = selKey
+    // A validated cell takes only a value from its list; a new reference can be created where it belongs.
+    if (v && f.choices && !f.choices.includes(v)) {
+      toast(`'${v}' is not allowed in ${f.label}. Choose one of: ${f.choices.join(', ')}`, true)
+      wrap.current?.focus({ preventScroll: true })
+      return
+    }
+    if (v && f.options && f.target && !f.options.includes(v)) {
+      const target = schema.data?.find((e) => e.name === f.target)
+      const labelField = f.option_label_field
+      const r = await prompt.ask(`${target?.label ?? f.target} '${v}' does not exist. Create it?`, [
+        { name: 'key', label: `Key of the new ${target?.label ?? f.target}`, value: v, required: true },
+        ...(labelField ? [{ name: 'label', label: humanLabel(labelField), required: true }] : []),
+        { name: 'reason', label: 'Reason' },
+      ])
+      if (!r) {
+        toast(`Not changed: ${f.label} must name an existing ${target?.label ?? f.target}`, true)
+        wrap.current?.focus({ preventScroll: true })
+        return
+      }
+      const row: Record<string, string> = { key: r.key.trim() }
+      if (labelField) row[labelField] = r.label
+      const made = await mutate(() => api.post('/api/row', { entity: f.target, row, reason: r.reason || `Created from ${entity} ${k}` }))
+      if (!made) return
+      await mutate(() => api.post('/api/cell', { entity, key: k, field: f.name, value: r.key.trim(), reason: r.reason }),
+        `${target?.label ?? f.target} ${r.key.trim()} created and chosen. Fill in its inputs in the ${target?.label ?? f.target} table; missing values show as errors until then.`)
+      wrap.current?.focus({ preventScroll: true })
+      return
+    }
+    await mutate(() => api.post('/api/cell', { entity, key: k, field: f.name, value: v === '' ? null : v, reason: '' }))
     wrap.current?.focus({ preventScroll: true })
-  }, [selKey, selField, entity, mutate])
+  }, [selKey, selField, entity, mutate, prompt, schema.data, toast])
 
   const override = async (fArg?: FieldInfo, rArg?: number) => {
     const f = fArg ?? selField
@@ -331,15 +365,22 @@ export function ModelGrid() {
                         const isSel = r === sel.row && ci === sel.col
                         const cls = [f.kind === 'calc' || f.derived ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
                         if (isSel && editing !== null) {
+                          const picks = pickList(f, editing, String(c.v ?? ''))
+                          const done = (value: string) => { settled.current = true; void commit(value); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
                           return (
-                            <td key={f.name} className="sel" style={{ padding: 0 }}>
-                              <input className="edit" autoFocus value={editing} list={f.choices || f.options ? `choices-${f.name}` : undefined} onChange={(e) => setEditing(e.target.value)}
+                            <td key={f.name} className="sel" style={{ padding: 0 }} ref={(el) => { editCell.current = el }}>
+                              <input className="edit" autoFocus value={editing} onChange={(e) => { setEditing(e.target.value); setHi(0) }}
                                 onFocus={() => { settled.current = false }}
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter') { settled.current = true; void commit(editing); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
+                                  if (picks && e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(picks.length - 1, h + 1)) }
+                                  if (picks && e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(0, h - 1)) }
+                                  if (e.key === 'Enter') done(picks && picks[hi] ? picks[hi].key : editing)
                                   if (e.key === 'Escape') { e.preventDefault(); settled.current = true; setEditing(null); wrap.current?.focus({ preventScroll: true }) }
                                 }}
                                 onBlur={() => { if (!settled.current && editing !== null) void commit(editing) }} />
+                              {picks && editCell.current && (
+                                <Picker anchor={editCell.current} items={picks} hi={hi} current={String(c.v ?? '')} target={f.target} onPick={done} />
+                              )}
                             </td>
                           )
                         }
@@ -357,9 +398,6 @@ export function ModelGrid() {
                 {last < rows.length && <tr style={{ height: (rows.length - last) * ROW_H }} />}
               </tbody>
             </table>
-            {fields.filter((f) => f.choices || f.options).map((f) => (
-              <datalist key={f.name} id={`choices-${f.name}`}>{(f.choices ?? f.options)!.map((c) => <option key={c} value={c} />)}</datalist>
-            ))}
           </div>
           <div className="legend">
             <span><i style={{ background: '#fff' }} />Input</span>
@@ -505,5 +543,47 @@ function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) =
         </li>
       ))}
     </ul>
+  )
+}
+
+interface PickItem { key: string; label: string; create?: boolean }
+const humanLabel = (n: string) => n.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+
+// What a reference or choice cell offers while typing: everything when the cell has just been opened,
+// then the items whose key or description contain what has been typed, best matches first.
+function pickList(f: FieldInfo, text: string, original: string): PickItem[] | null {
+  const keys = f.choices ?? f.options
+  if (!keys) return null
+  const labels = f.choices ? [] : (f.option_labels ?? [])
+  const all = keys.map((k, i) => ({ key: k, label: labels[i] ?? '' }))
+  const q = text.trim().toLowerCase()
+  if (!q || text === original) {
+    const i = all.findIndex((x) => x.key === original)
+    return i > 0 ? [all[i], ...all.slice(0, i), ...all.slice(i + 1)] : all
+  }
+  const starts = all.filter((x) => x.key.toLowerCase().startsWith(q))
+  const rest = all.filter((x) => !x.key.toLowerCase().startsWith(q) && (x.key.toLowerCase().includes(q) || x.label.toLowerCase().includes(q)))
+  const found: PickItem[] = [...starts, ...rest]
+  // A reference that names nothing yet can be created; a fixed list of choices cannot grow.
+  if (f.options && !keys.includes(text.trim())) found.push({ key: text.trim(), label: `Create a new ${f.target ?? 'row'} '${text.trim()}'…`, create: true })
+  return found
+}
+
+function Picker({ anchor, items, hi, current, target, onPick }: { anchor: HTMLElement; items: PickItem[]; hi: number; current: string; target: string | null; onPick: (key: string) => void }) {
+  const r = anchor.getBoundingClientRect()
+  const below = window.innerHeight - r.bottom > 260
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => { list.current?.querySelector('.hi')?.scrollIntoView({ block: 'nearest' }) }, [hi])
+  return createPortal(
+    <div className="picker" ref={list} style={{ left: r.left, minWidth: Math.max(r.width, 240), ...(below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 }) }}>
+      {target && <div className="picker-head">{items.filter((x) => !x.create).length ? `${items.filter((x) => !x.create).length} in ${target}` : `No ${target} matches`}</div>}
+      {items.map((x, i) => (
+        <div key={(x.create ? '+' : '') + x.key} className={'picker-item' + (i === hi ? ' hi' : '') + (x.key === current ? ' cur' : '') + (x.create ? ' create' : '')}
+          onMouseDown={(e) => { e.preventDefault(); onPick(x.key) }}>
+          {x.create ? <span>{x.label}</span> : <><span className="mono">{x.key}</span>{x.label && <span className="muted">{x.label}</span>}</>}
+        </div>
+      ))}
+    </div>,
+    document.body,
   )
 }

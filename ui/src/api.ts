@@ -81,6 +81,8 @@ export interface FieldInfo {
   choices: string[] | null
   derived: boolean
   options: string[] | null
+  option_labels?: string[] | null
+  option_label_field?: string | null
   rule: string | null
   source: string | null
 }
