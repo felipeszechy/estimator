@@ -45,7 +45,7 @@ export function Versions() {
     const t = cmp.data?.totals
     if (!t) return null
     const get = (f: string) => t.find((x) => x.field === f)
-    const parts: [string, string][] = [['load_and_haul_cost', 'Load and Haul'], ['drill_and_blast_cost', 'Drill and Blast'], ['manning_cost', 'Manning'], ['indirect_cost', 'Indirects'], ['establishment_cost', 'Establishment'], ['markup_value', 'Markup']]
+    const parts: [string, string][] = [['load_and_haul_cost', 'Load and Haul'], ['drill_and_blast_cost', 'Drill and Blast'], ['manning_cost', 'Manning'], ['indirect_cost', 'Indirects'], ['establishment_cost', 'Establishment'], ['equipment_mobilisation_cost', 'Equipment Mobilisation'], ['equipment_fixed_cost', 'Equipment Fixed'], ['support_equipment_cost', 'Support Equipment'], ['misc_cost', 'Miscellaneous Work'], ['markup_value', 'Markup']]
     const start = get('sell_value')?.before ?? 0
     const end = get('sell_value')?.after ?? 0
     let run = start

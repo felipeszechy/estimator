@@ -20,11 +20,19 @@ TOTAL_FIELDS = [
     ("manning_cost", "Manning Cost", "AUD"),
     ("indirect_cost", "Indirect Cost", "AUD"),
     ("establishment_cost", "Mobilisation and Establishment Cost", "AUD"),
+    ("equipment_mobilisation_cost", "Equipment Mobilisation and Demobilisation Cost", "AUD"),
+    ("equipment_fixed_cost", "Equipment Fixed Cost", "AUD"),
+    ("support_equipment_cost", "Support Equipment Cost", "AUD"),
+    ("misc_cost", "Miscellaneous Work Cost", "AUD"),
     ("total_cost", "Total Cost", "AUD"),
     ("markup_value", "Markup", "AUD"),
     ("sell_value", "Sell Value", "AUD"),
     ("cost_per_bcm", "Cost per Bank Cubic Metre", "AUD/bcm"),
     ("sell_per_bcm", "Sell Price per Bank Cubic Metre", "AUD/bcm"),
+    ("fuel_litres", "Diesel", "L"),
+    ("peak_headcount", "Peak Headcount", ""),
+    ("peak_equipment_units", "Peak Equipment on Site", ""),
+    ("capital_expenditure", "Capital Expenditure", "AUD"),
 ]
 PERIOD_FIELDS = [("volume", "Volume", "bcm"), ("total_cost", "Total Cost", "AUD")]
 

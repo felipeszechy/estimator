@@ -21,6 +21,10 @@ const COSTS: [string, string][] = [
   ['manning_cost', 'Manning'],
   ['indirect_cost', 'Indirects'],
   ['establishment_cost', 'Mobilisation and Establishment'],
+  ['equipment_mobilisation_cost', 'Equipment Mobilisation'],
+  ['equipment_fixed_cost', 'Equipment Fixed'],
+  ['support_equipment_cost', 'Support Equipment'],
+  ['misc_cost', 'Miscellaneous Work'],
 ]
 
 export function Overview() {
@@ -54,9 +58,9 @@ export function Overview() {
     const share = Object.fromEntries(COSTS.map(([k, label]) => [label, ((t[k] ?? 0) / total) * 100]))
     return {
     tooltip: { trigger: 'item', valueFormatter: (v: number) => money(v, cur) },
-    legend: { bottom: 0, orient: 'vertical', left: 'center', itemGap: 6, formatter: (n: string) => `${n}   ${num(share[n], 1)}%` },
+    legend: { bottom: 0, orient: 'vertical', left: 'center', itemGap: 4, itemHeight: 10, textStyle: { fontSize: 11.5 }, formatter: (n: string) => `${n}   ${num(share[n], 1)}%` },
     series: [{
-      type: 'pie', radius: ['45%', '70%'], center: ['50%', '36%'], itemStyle: { borderColor: '#fff', borderWidth: 2 },
+      type: 'pie', radius: ['32%', '52%'], center: ['50%', '28%'], itemStyle: { borderColor: '#fff', borderWidth: 2 },
       label: { show: false },
       data: COSTS.map(([k, label]) => ({ name: label, value: t[k] ?? 0 })),
     }],

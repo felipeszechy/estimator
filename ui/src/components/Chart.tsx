@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as echarts from 'echarts'
 
-export const palette = ['#2563eb', '#f59e0b', '#12b76a', '#7c3aed', '#ef6820', '#0ea5e9', '#e11d48', '#64748b']
+export const palette = ['#2563eb', '#f59e0b', '#12b76a', '#7c3aed', '#ef6820', '#0ea5e9', '#e11d48', '#64748b', '#0d9488', '#a16207', '#db2777', '#4f46e5']
 
 export function Chart({ option, className = 'chart', onClick }: { option: echarts.EChartsCoreOption; className?: string; onClick?: (p: unknown) => void }) {
   const el = useRef<HTMLDivElement>(null)
