@@ -29,7 +29,7 @@ A number may carry a unit in brackets: `30 [min]`, `1 [bcm/lcm]`. Bank and loose
 
 ## Operators and functions
 
-`+ - * / ^`, comparisons `< > <= >= == !=`, `and`, `or`, `not`.
+`+ - * / ^`, comparisons `< > <= >= == !=` (text and reference fields compare with `==` and `!=`, so `operator_role == ""` tests for a blank reference), `and`, `or`, `not`.
 
 | Function | Result |
 |---|---|
@@ -37,6 +37,7 @@ A number may carry a unit in brackets: `30 [min]`, `1 [bcm/lcm]`. Bank and loose
 | `if(condition, a, b)` | `a` where the condition holds, else `b` |
 | `round_up(x)`, `round_down(x)`, `round(x, decimals)` | Rounding |
 | `abs(x)` | Absolute value |
+| `sin(angle)`, `cos(angle)` | Sine and cosine of an angle in degrees or radians |
 | `annuity_payment(rate, periods, present, future)` | Payment per period that recovers `present` less the discounted `future` value |
 | `if_error(x, fallback)`, `is_error(x)` | Explicit error handling. Errors never become zero silently |
 

@@ -30,7 +30,8 @@ SupportEquipmentPeriod.hours [h] "Operating Hours" =
 SupportEquipmentPeriod.cost [AUD] "Support Equipment Cost" = hours * item.equipment.operating_rate
 
 MiscActivityPeriod.quantity [] "Quantity" = sum(MiscQuantity.quantity by activity_period)
-MiscEquipmentPeriod.hours [h] "Operating Hours" = activity_period.quantity / item.productivity
+MiscEquipmentPeriod.hours [h] "Operating Hours" =
+    activity_period.quantity / item.activity.productivity * item.units
 MiscEquipmentPeriod.cost [AUD] "Equipment Cost" = hours * item.equipment.operating_rate
 MiscActivityPeriod.equipment_cost [AUD] "Equipment Cost" = sum(MiscEquipmentPeriod.cost by activity_period)
 MiscActivityPeriod.other_cost [AUD] "Materials and Other Cost" = quantity * activity.other_cost_per_unit

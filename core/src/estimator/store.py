@@ -31,7 +31,7 @@ from .engine.runtime import Override
 from .migrations import upgrade_document
 from .results import summary
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 STATUSES = ("Draft", "In Review", "Issued")
 LOCK_STALE_AFTER = timedelta(hours=12)
@@ -534,7 +534,7 @@ def _migrate(db: sqlite3.Connection, version: int) -> None:
             cols = ("entity", "field", "key", "value", "reason", "author", "set_at")
             overrides = [dict(zip(cols, r, strict=True)) for r in db.execute(f"SELECT {', '.join(cols)} FROM override")]
             sor = [json.loads(d) for (d,) in db.execute("SELECT data FROM sor_item ORDER BY position")]
-            doc = upgrade_document({"data": data, "overrides": overrides, "sor": sor}, _field_names())
+            doc = upgrade_document({"data": data, "overrides": overrides, "sor": sor}, _field_names(), version)
             db.execute("DELETE FROM row")
             db.execute("DELETE FROM override")
             db.execute("DELETE FROM sor_item")
@@ -552,6 +552,11 @@ def _migrate(db: sqlite3.Connection, version: int) -> None:
                 _audit(db, "Estimator", "migrate", "EquipmentModel", "", "", None, None,
                        "Maintenance split into minor and major repairs, attachments and oil; tyre rate applied "
                        "to wear parts and tyres for every weathering; review the equipment rates")
+            if version < 4:
+                _audit(db, "Estimator", "migrate", "MarkupSet", "", "", None, None,
+                       "Margin kept as a share of the sell price (Margin Applied: On Sell); drill string "
+                       "component life applied to every weathering; ownership now uses the effective monthly interest rate, "
+                       "which changes ownership rates slightly")
         db.execute("UPDATE meta SET value=? WHERE name='schema_version'", (json.dumps(SCHEMA_VERSION),))
 
 

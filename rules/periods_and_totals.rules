@@ -52,7 +52,9 @@ Period.total_cost [AUD] "Total Cost" =
 Period.sell_value [AUD] "Sell Value" = total_cost * MarkupSet.sell_factor
 
 MarkupSet.cost_markup [] "Cost Markup Factor" = (1 + overhead) * (1 + insurance) * (1 + contingency)
-MarkupSet.sell_factor [] "Sell Factor" = cost_markup / (1 - margin)
+# On Cost (or blank): margin added to cost, as the estimating spreadsheets do. On Sell: margin as a share of the price.
+MarkupSet.sell_factor [] "Sell Factor" =
+    if(margin_basis == "On Sell", cost_markup / (1 - margin), cost_markup * (1 + margin))
 
 Totals.last_period [] "Last Period" = maximum(Period.number by totals)
 Totals.volume [bcm] "Volume" = sum(Period.volume by totals)

@@ -124,3 +124,21 @@ def test_import_and_export_rows(client):
     bad = client.post("/api/import/IndirectItem", json={**body, "content_base64": base64.b64encode(
         b"Key,Monthly Cost\nA,abc\n").decode()})
     assert bad.status_code == 400 and "not a number" in bad.json()["detail"]
+
+
+def test_sor_mapping_options_and_preview(client):
+    opts = client.get("/api/sor/options").json()
+    sources = {o["source"]: o for o in opts["cost"]}
+    assert "miscellaneous" in sources and "load_and_haul" in sources
+    assert "material_class" in sources["load_and_haul"]["filters"]
+    assert "group" in sources["equipment_fixed"]["filters"]
+    items = client.get("/api/rates").json()["items"]
+    # Editing the first item to nothing but its own first cost leaves the rest of its costs unrecovered.
+    first = dict(items[0], cost=items[0]["cost"][:1])
+    p = client.post("/api/sor/preview", json={"item": first, "index": 0}).json()
+    assert p["line"]["code"] == first["code"]
+    full = client.post("/api/sor/preview", json={"item": items[0], "index": 0}).json()
+    assert all(abs(c["recovered_twice"]) < 1 and abs(c["unrecovered"]) < 1 for c in full["coverage"].values())
+    # A new item that repeats an existing cost is shown as recovered twice.
+    dup = client.post("/api/sor/preview", json={"item": items[0], "index": len(items)}).json()
+    assert any(c["recovered_twice"] > 1 for c in dup["coverage"].values())

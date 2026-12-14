@@ -78,6 +78,8 @@ OWNERSHIP_BASES = ("Variable", "Fixed")
 DEMOBILISATION = ("End of Project", "When Not Required")
 CONDITIONS = ("New", "Used", "Hired")
 RESPONSIBILITY = ("S", "I", "S/I", "X", "")
+# On Cost: sell = cost x (1 + margin), as the estimating spreadsheets do. On Sell: margin is a share of the sell price.
+MARGIN_BASES = ("On Cost", "On Sell")
 
 
 def schema() -> Schema:
@@ -100,7 +102,8 @@ def schema() -> Schema:
         .input("overhead", "%", "Overhead") \
         .input("insurance", "%", "Insurance") \
         .input("contingency", "%", "Contingency") \
-        .input("margin", "%", "Margin")
+        .input("margin", "%", "Margin") \
+        .text("margin_basis", "Margin Applied", MARGIN_BASES)
     s.entity("Totals", singleton=True)
     s.entity("Period") \
         .ref("totals", "Totals") \
@@ -162,8 +165,8 @@ def schema() -> Schema:
         .optional("maintenance_labour_factor", "", "Maintenance Hours per Machine Hour") \
         .input("capital_cost", "AUD", "Capital Cost") \
         .optional("residual_value", "AUD", "Residual Value") \
-        .input("current_smu", "h", "Current Hour Meter") \
-        .input("final_smu", "h", "Final Hour Meter") \
+        .optional("current_smu", "h", "Current Hour Meter") \
+        .optional("final_smu", "h", "Final Hour Meter") \
         .input("depreciation_months", "month", "Depreciation Period") \
         .text("ownership_basis", "Ownership Charged", OWNERSHIP_BASES) \
         .input("hours_per_month", "h/month", "Operating Hours per Month") \
@@ -217,11 +220,16 @@ def schema() -> Schema:
         .ref("drill_string", "DrillString", "Drill String") \
         .text("item", "Component") \
         .input("unit_cost", "AUD", "Unit Cost") \
-        .input("life", "m", "Life in Metres Drilled")
+        .optional("resharpens", "", "Resharpens") \
+        .optional("resharpen_cost", "AUD", "Cost per Resharpen") \
+        .input("life_oxide", "m", "Life in Oxide") \
+        .input("life_transitional", "m", "Life in Transitional") \
+        .input("life_fresh", "m", "Life in Fresh")
     s.entity("BlastPattern") \
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
         .ref("drill_string", "DrillString", "Drill String") \
+        .text("weathering", "Weathering", WEATHERING) \
         .input("hole_diameter", "mm", "Hole Diameter") \
         .input("burden", "m", "Burden") \
         .input("spacing", "m", "Spacing") \
@@ -247,7 +255,9 @@ def schema() -> Schema:
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
         .ref("drill_string", "DrillString", "Drill String") \
+        .text("weathering", "Weathering", WEATHERING) \
         .input("hole_diameter", "mm", "Hole Diameter") \
+        .input("hole_angle", "deg", "Hole Angle from Horizontal", default=90.0) \
         .input("spacing", "m", "Spacing") \
         .input("bench_height", "m", "Wall Height") \
         .optional("subdrill", "m", "Subdrill") \
@@ -272,6 +282,7 @@ def schema() -> Schema:
         .optional("presplit_area", "m**2", "Pre-split Wall Area") \
         .input("loaded_travel_time", "min", "Loaded Travel Time") \
         .input("unloaded_travel_time", "min", "Unloaded Travel Time") \
+        .optional("other_cycle_time", "min", "Other Cycle Time (queue, ramp, crossing)") \
         .optional("loaded_haul_distance", "km", "Loaded Haul Distance") \
         .optional("unloaded_haul_distance", "km", "Unloaded Haul Distance") \
         .input("loader_efficiency_override", "%", "Loader Efficiency Override") \
@@ -281,16 +292,18 @@ def schema() -> Schema:
         .ref("period", "Period", "Period") \
         .input("volume", "bcm", "Scheduled Volume")
     # Miscellaneous work priced by its own quantity: clearing, topsoil, roads, rehandle...
+    # A team of machines works at the activity's rate, as in the estimating spreadsheets.
     s.entity("MiscActivity") \
         .text("description", "Description") \
         .text("unit", "Unit of Measure") \
         .text("department", "Department") \
         .text("scope", "Scope") \
+        .input("productivity", "1/h", "Units of Work per Hour") \
         .optional("other_cost_per_unit", "AUD", "Materials and Other Cost per Unit")
     s.entity("MiscActivityEquipment") \
         .ref("activity", "MiscActivity", "Activity") \
         .ref("equipment", "EquipmentModel", "Equipment") \
-        .input("productivity", "1/h", "Units of Work per Hour")
+        .input("units", "", "Machines in the Team")
     s.entity("MiscQuantity") \
         .ref("activity", "MiscActivity", "Activity") \
         .ref("period", "Period", "Period") \

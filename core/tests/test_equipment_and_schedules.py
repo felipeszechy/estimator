@@ -90,7 +90,11 @@ def test_wear_depends_on_weathering(m):
 
 def test_drill_string_cost_and_redrill(m, doc):
     comps = doc["data"]["DrillStringComponent"]
-    assert m.value("DrillString", "cost_per_metre", "DS165") == pytest.approx(sum(c["unit_cost"] / c["life"] for c in comps))
+    for w in ("oxide", "transitional", "fresh"):
+        assert m.value("DrillString", f"cost_{w}", "DS165") == pytest.approx(
+            sum(c["unit_cost"] / c[f"life_{w}"] for c in comps))
+    assert m.value("BlastPattern", "string_cost_per_metre", "BP-OX") == pytest.approx(m.value("DrillString", "cost_oxide", "DS165"))
+    assert m.value("BlastPattern", "string_cost_per_metre", "BP-FR") == pytest.approx(m.value("DrillString", "cost_fresh", "DS165"))
     no = m.value("BlastPattern", "drill_yield", "BP-TR")
     fr = m.value("BlastPattern", "drill_yield", "BP-FR")
     assert fr == pytest.approx(4.4 * 5.1 * 10 / ((10 + 1.1) * 1.03))
@@ -105,12 +109,15 @@ def test_presplit_only_where_a_wall_area_is_given(m):
     assert m.value("Block", "presplit_cost", with_ps[0]) == pytest.approx(
         1_800 * m.value("PreSplitDesign", "cost_per_square_metre", "PS-102"))
     assert m.value("Block", "presplit_cost", without) == 0
+    # inclined holes are longer: 10.5 m of wall at 75 degrees
+    import math
+    assert m.value("PreSplitDesign", "hole_length", "PS-102") == pytest.approx(10.5 / math.sin(math.radians(75)))
 
 
 def test_miscellaneous_work_is_priced_and_recovered(m, doc):
     clearing = m.value("MiscActivity", "cost", "M-CLR")
     rate = m.value("EquipmentModel", "operating_rate", "DZ65")
-    assert clearing == pytest.approx(36 / 0.45 * rate + 36 * 350)
+    assert clearing == pytest.approx(36 / 0.21 * 1 * rate + 36 * 350)
     lines, coverage = build_rates(m, doc["sor"])
     e11 = next(x for x in lines if x.code == "E1.1")
     assert e11.quantity == pytest.approx(36)
@@ -212,3 +219,41 @@ def test_haulage_simulation_import(m, doc):
     assert len(rows) == len(blocks) and changes
     with pytest.raises(ValueError):
         haulage.parse([["Pit", "Volume"], ["North", 1]])
+
+
+def test_margin_on_cost_or_on_sell(doc):
+    data = copy.deepcopy(doc["data"])
+    m1 = load_project(build_model(), data)
+    mk = data["MarkupSet"][0]
+    base = (1 + mk["overhead"] / 100) * (1 + mk["insurance"] / 100) * (1 + mk["contingency"] / 100)
+    assert m1.value("MarkupSet", "sell_factor") == pytest.approx(base * (1 + mk["margin"] / 100))
+    data["MarkupSet"][0]["margin_basis"] = "On Sell"
+    m2 = load_project(build_model(), data)
+    assert m2.value("MarkupSet", "sell_factor") == pytest.approx(base / (1 - mk["margin"] / 100))
+
+
+def test_ownership_uses_the_effective_monthly_interest_rate(m, doc):
+    eq = next(r for r in doc["data"]["EquipmentModel"] if r["key"] == "EX250")
+    rate = (1 + doc["data"]["OperatingParameters"][0]["interest_rate"] / 100) ** (1 / 12) - 1
+    n, cap, res = eq["depreciation_months"], eq["capital_cost"], eq["residual_value"]
+    g = (1 + rate) ** n
+    payment = (cap - res / g) * rate / (1 - 1 / g)
+    assert m.value("EquipmentModel", "ownership_rate", "EX250") == pytest.approx(payment / eq["hours_per_month"])
+
+
+def test_format_3_keeps_its_margin_and_drill_string_costs():
+    data = {"MarkupSet": [{"margin": 8}],
+            "DrillStringComponent": [{"key": "A", "drill_string": "S", "unit_cost": 100, "life": 50}]}
+    up = upgrade_data(data, 3)
+    assert up["MarkupSet"][0]["margin_basis"] == "On Sell"
+    assert up["DrillStringComponent"][0]["life_fresh"] == 50 and "life" not in up["DrillStringComponent"][0]
+    assert upgrade_data({"MarkupSet": [{"margin": 8}]}, 4) == {"MarkupSet": [{"margin": 8}]}
+
+
+def test_format_3_miscellaneous_teams_keep_their_hours():
+    data = {"MiscActivity": [{"key": "A"}],
+            "MiscActivityEquipment": [{"key": "A1", "activity": "A", "productivity": 4.0},
+                                      {"key": "A2", "activity": "A", "productivity": 0.5}]}
+    up = upgrade_data(data, 3)
+    assert up["MiscActivity"][0]["productivity"] == 1.0
+    assert [r["units"] for r in up["MiscActivityEquipment"]] == [0.25, 2.0]

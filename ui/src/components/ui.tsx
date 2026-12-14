@@ -40,10 +40,10 @@ export function Status({ status }: { status: string }) {
   return <span className={'badge ' + cls}>{status}</span>
 }
 
-export function Modal({ title, children, onClose, onOk, okLabel = 'Save', okDisabled }: { title: string; children: ReactNode; onClose: () => void; onOk: () => void; okLabel?: string; okDisabled?: boolean }) {
+export function Modal({ title, children, onClose, onOk, okLabel = 'Save', okDisabled, wide }: { title: string; children: ReactNode; onClose: () => void; onOk: () => void; okLabel?: string; okDisabled?: boolean; wide?: boolean }) {
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label={title}>
+      <div className={wide ? 'modal wide' : 'modal'} role="dialog" aria-label={title}>
         <div className="head">{title}</div>
         <div className="body">{children}</div>
         <div className="foot">

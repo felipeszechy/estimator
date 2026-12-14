@@ -12,12 +12,15 @@ MaterialType.loose_density [wmt/lcm] "Loose Density" =
 # Blank operating hours per month or operator factor fall back to the project's utilisation.
 EquipmentModel.monthly_hours [h/month] "Operating Hours per Month Used" =
     if_error(hours_per_month, OperatingParameters.standard_month_hours)
+# From the hour meter when the final reading is above the current one, otherwise the depreciation period typed.
 EquipmentModel.depreciation_period [month] "Depreciation Period Used" =
-    if_error((final_smu - current_smu) / monthly_hours, depreciation_months)
+    if(final_smu > current_smu, (final_smu - current_smu) / monthly_hours, depreciation_months)
 
 # C1: residual value reduces the amount recovered; it is not added as debt.
+# The annual interest rate is effective: the monthly rate compounds to it over twelve months.
+OperatingParameters.monthly_interest_rate [%] "Monthly Interest Rate" = (1 + interest_rate) ^ (1 / 12) - 1
 EquipmentModel.ownership_rate [AUD/h] "Ownership Rate" =
-    annuity_payment(OperatingParameters.interest_rate / 12, depreciation_period / 1 [month],
+    annuity_payment(OperatingParameters.monthly_interest_rate, depreciation_period / 1 [month],
                     capital_cost, residual_value) / 1 [month] / monthly_hours
 # Fixed ownership is charged per machine on site each month (Equipment Schedule), not per hour worked.
 EquipmentModel.hourly_ownership [AUD/h] "Ownership Charged per Hour" =
@@ -33,8 +36,12 @@ EquipmentModel.fuel_rate [AUD/h] "Fuel Rate" =
 
 EquipmentModel.operator_labour_factor [] "Operator Hours per Machine Hour Used" =
     if_error(operator_factor, OperatingParameters.production_labour_factor)
-EquipmentModel.labour_rate [AUD/h] "Labour Rate" =
-    operator_labour_factor * operator_role.hourly_cost + maintenance_labour_factor * maintainer_role.hourly_cost
+# A blank operator or maintainer position means no labour of that kind (light plant, pumps, lighting).
+EquipmentModel.operator_rate [AUD/h] "Operator Labour Rate" =
+    if(operator_role == "", 0 [AUD/h], operator_labour_factor * operator_role.hourly_cost)
+EquipmentModel.maintainer_rate [AUD/h] "Maintenance Labour Rate" =
+    if(maintainer_role == "", 0 [AUD/h], maintenance_labour_factor * maintainer_role.hourly_cost)
+EquipmentModel.labour_rate [AUD/h] "Labour Rate" = operator_rate + maintainer_rate
 
 # Wear parts and tyres depend on the rock; support work uses the weathering chosen for it.
 EquipmentModel.support_wear_rate [AUD/h] "Wear Parts and Tyres, Support Work" =
@@ -80,6 +87,7 @@ Block.load_time [min] "Load Time" =
 # Hauling ----------------------------------------------------------------
 Block.truck_cycle_time [min] "Truck Cycle Time" =
     fleet.truck.spot_time + load_time + loaded_travel_time + fleet.truck.dump_time + unloaded_travel_time
+    + other_cycle_time
 
 # Efficiency comes from the equipment model unless the block gives its own (for example a wet season).
 Block.loader_efficiency [%] "Loader Efficiency" = if_error(loader_efficiency_override, fleet.loader.efficiency)

@@ -434,7 +434,7 @@ export function ModelGrid() {
   )
 }
 
-const KW = /\b(sum|average|minimum|maximum|count|by|if|if_error|is_error|min|max|abs|round_up|round_down|round|annuity_payment|and|or|not)\b/g
+const KW = /\b(sum|average|minimum|maximum|count|by|if|if_error|is_error|min|max|abs|sin|cos|round_up|round_down|round|annuity_payment|and|or|not)\b/g
 function keywords(text: string, base: number) {
   const parts: ReactNode[] = []
   let last = 0

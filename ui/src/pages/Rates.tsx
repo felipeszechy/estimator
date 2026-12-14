@@ -1,45 +1,40 @@
 import { Download, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../api'
-import { Card, Modal } from '../components/ui'
+import { SorItemEditor, type MappingOptions, type SorItem } from '../components/SorItemEditor'
+import { Card } from '../components/ui'
 import { money, num } from '../format'
 import { useApp, useData } from '../state'
 
 interface Line { code: string; description: string; unit: string; quantity: number | null; cost: number | null; cost_rate: number | null; sell_rate: number | null; amount: number | null; error: string }
-interface SorItem { code: string; description?: string; unit?: string; cost: Record<string, string>[]; quantity: Record<string, string> }
 interface RatesData { lines: Line[]; coverage: Record<string, { total: number; unrecovered: number; recovered_twice: number }>; items: SorItem[] }
 
 const SOURCE: Record<string, string> = {
   load_and_haul: 'Load and haul', drill_and_blast: 'Drill and blast', labour: 'Labour (fixed manning)', staff: 'Labour (fixed manning)', indirect: 'Indirects', establishment: 'Mobilisation and establishment',
-  volume: 'Volume', wet_mass: 'Wet mass', blasted_volume: 'Blasted volume', operating_months: 'Operating months', lump_sum: 'Lump sum',
+  equipment_fixed: 'Equipment fixed cost', equipment_mobilisation: 'Equipment mobilisation', equipment_demobilisation: 'Equipment demobilisation', support_equipment: 'Support equipment', miscellaneous: 'Miscellaneous work',
+  volume: 'Volume', wet_mass: 'Wet mass', blasted_volume: 'Blasted volume', operating_months: 'Operating months', lump_sum: 'Lump sum', misc_quantity: 'Miscellaneous work quantity',
 }
 const describe = (m: Record<string, string>) => [SOURCE[m.source] ?? m.source, ...Object.entries(m).filter(([k]) => k !== 'source').map(([k, v]) => `${k.replace(/_/g, ' ')} = ${v}`)].join(', ')
+const NEW_ITEM: SorItem = { code: 'X1.1', description: 'New item', unit: 'bcm', cost: [{ source: 'load_and_haul' }], quantity: { source: 'volume' } }
 
 export function Rates() {
   const { session, summary, mutate } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
   const ro = session?.project?.read_only
   const { data, error } = useData<RatesData>('/api/rates')
-  const [edit, setEdit] = useState<{ index: number; text: string; reason: string } | null>(null)
-  const [editError, setEditError] = useState('')
+  const { data: options } = useData<MappingOptions>('/api/sor/options')
+  const [edit, setEdit] = useState<{ index: number; item: SorItem } | null>(null)
   if (error) return <div className="page"><div className="error-box">{error}</div></div>
   if (!data) return <div className="page empty">Loading…</div>
   const total = data.lines.reduce((s, l) => s + (l.amount ?? 0), 0)
   const sell = summary?.totals.sell_value ?? 0
 
-  const save = async () => {
+  const save = async (item: SorItem, reason: string) => {
     if (!edit) return
-    let item: SorItem
-    try {
-      item = JSON.parse(edit.text)
-    } catch (e) {
-      setEditError(`Not valid: ${String(e)}`)
-      return
-    }
     const items = [...data.items]
     if (edit.index >= items.length) items.push(item)
     else items[edit.index] = item
-    const ok = await mutate(() => api.put('/api/sor', { items, reason: edit.reason }), `Item ${item.code} saved; rates recalculated`)
+    const ok = await mutate(() => api.put('/api/sor', { items, reason }), `Item ${item.code} saved; rates recalculated`)
     if (ok) setEdit(null)
   }
 
@@ -48,7 +43,7 @@ export function Rates() {
       <div className="stack">
         <Card title="Schedule of Rates" hint={`as issued by the client, priced from the estimate`} pad={false}
           actions={<>
-            {!ro && <button className="btn small" onClick={() => { setEditError(''); setEdit({ index: data.items.length, reason: '', text: JSON.stringify({ code: 'X1.1', description: 'New item', unit: 'bcm', cost: [{ source: 'load_and_haul' }], quantity: { source: 'volume' } }, null, 2) }) }}><Plus size={14} />Add item</button>}
+            {!ro && <button className="btn small" disabled={!options} onClick={() => setEdit({ index: data.items.length, item: NEW_ITEM })}><Plus size={14} />Add item</button>}
             <button className="btn small primary" onClick={() => api.download('/api/export/rates.xlsx', 'Schedule of Rates.xlsx')}><Download size={14} />Export to Excel</button>
           </>}>
           <table className="t">
@@ -68,7 +63,7 @@ export function Rates() {
                     {(data.items[i]?.cost ?? []).map((c, j) => <div key={j}>{describe(c)}</div>)}
                     <div>per {describe(data.items[i]?.quantity ?? {})}</div>
                   </td>
-                  <td>{!ro && <button className="btn small" title="Edit item" onClick={() => { setEditError(''); setEdit({ index: i, reason: '', text: JSON.stringify(data.items[i], null, 2) }) }}><Pencil size={13} /></button>}</td>
+                  <td>{!ro && <button className="btn small" title="Edit mapping" disabled={!options} onClick={() => setEdit({ index: i, item: data.items[i] })}><Pencil size={13} /></button>}</td>
                 </tr>
               ))}
               <tr className="total"><td /><td>Total</td><td /><td /><td /><td /><td /><td className="num">{money(total, cur)}</td><td colSpan={2} className="small">{Math.abs(total - sell) <= Math.max(1, sell * 1e-6) ? 'Equals cost plus markup' : `Differs from cost plus markup by ${money(total - sell, cur)}`}</td></tr>
@@ -90,13 +85,9 @@ export function Rates() {
           </table>
         </Card>
       </div>
-      {edit && (
-        <Modal title="Schedule of Rates item" onClose={() => setEdit(null)} onOk={save} okLabel="Save item">
-          <div className="small muted">Cost sources: {Object.keys(SOURCE).slice(0, 5).join(', ')}. Filters such as material_class, scope or fleet narrow a source. Quantity sources: volume, wet_mass, blasted_volume, operating_months, lump_sum.</div>
-          <textarea className="input mono" rows={14} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
-          <label className="field">Reason<input className="input" value={edit.reason} onChange={(e) => setEdit({ ...edit, reason: e.target.value })} /></label>
-          {editError && <div className="error-box">{editError}</div>}
-        </Modal>
+      {edit && options && (
+        <SorItemEditor key={edit.index} item={edit.item} index={edit.index} options={options} currency={cur}
+          onClose={() => setEdit(null)} onSave={save} />
       )}
     </div>
   )

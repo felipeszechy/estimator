@@ -28,7 +28,7 @@ from .engine.runtime import CellError, OverrideError
 from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
-from .pricing import build_rates
+from .pricing import build_rates, mapping_options, preview_item
 from .results import summary
 from .sample import sample_project
 from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
@@ -126,6 +126,11 @@ class SensitivityIn(BaseModel):
     seed: int = 1
     low: float = -10
     high: float = 10
+
+
+class SorPreviewIn(BaseModel):
+    item: dict
+    index: int = -1
 
 
 class SorIn(BaseModel):
@@ -437,6 +442,16 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p = s.require()
         lines, cov = build_rates(p.model, p.sor())
         return {"lines": [ln.__dict__ for ln in lines], "coverage": cov, "items": p.sor()}
+
+    @app.get("/api/sor/options")
+    def sor_options(s: State = Depends(auth)):
+        return mapping_options(s.require().model)
+
+    @app.post("/api/sor/preview")
+    def sor_preview(body: SorPreviewIn, s: State = Depends(auth)):
+        p = s.require()
+        others = [it for i, it in enumerate(p.sor()) if i != body.index]
+        return preview_item(p.model, body.item, others)
 
     @app.put("/api/sor")
     def put_sor(body: SorIn, s: State = Depends(auth)):

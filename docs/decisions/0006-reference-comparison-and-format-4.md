@@ -1,0 +1,31 @@
+# 0006. Method corrections from the reference comparison and file format 4
+
+Status: proposed, for review.
+
+## Context
+
+The equipment rates, drill string, pre-split, miscellaneous work, markups, dayworks and equipment schedule were compared cell by cell with the reference tender model. The maintenance rate and the model cost less labour match on 74 of 75 equipment rows; the remaining row is a spreadsheet error (correction C11). Ownership in the reference model is typed, so it could only be checked for method. The differences below were taken into the rules.
+
+## Decisions
+
+| # | Decision | Why | Alternative |
+|---|---|---|---|
+| 1 | The monthly interest rate is the effective rate, (1 + annual rate)^(1/12) - 1, in the ownership annuity | The reference model does this and it is the correct conversion; the residual value correction C1 is kept | Annual rate divided by 12 |
+| 2 | Depreciation period comes from the hours left to the final meter reading when both readings are given, else from the months typed | A used machine is depreciated over its remaining life | Months only |
+| 3 | A markup set chooses its margin basis: "On Cost" multiplies cost by (1 + margin), "On Sell" divides by (1 - margin). New projects use "On Cost", as the reference model does; projects saved before format 4 keep "On Sell", so their price is unchanged | Both conventions are used in tenders | One basis only |
+| 4 | Drill string components carry a life and a resharpening cost for each weathering; patterns and pre-split choose the cost from their own weathering | Bit and rod life differ strongly between oxide and fresh rock | One life for every rock |
+| 5 | Pre-split hole length is (bench height + subdrill) / sin(hole angle) | Pre-split holes are often inclined; the reference model uses the angle | Vertical holes only |
+| 6 | A block may add other cycle time (queueing, dump delays, as given by a haulage simulation) to the truck cycle | Explains the extra 0.5 minute seen in some reference blocks without changing the travel times | Folding it into spot time |
+| 7 | Miscellaneous work has a productivity per activity and a number of units per piece of equipment in the team | Matches how the reference model prices clearing and other team work | Productivity per piece of equipment |
+| 8 | Operator and maintainer cost is zero when no role is chosen, instead of an error | Support equipment such as lighting plants has no operator | Requiring a dummy role |
+| 9 | Units on site are a calculated result; a fixed number of units, as typed in the reference schedule, is an override on that cell with a reason, so it is visible on the audit trail | One mechanism for every exception | A separate input column |
+| 10 | The dayworks factor stays at 1.00 until it is confirmed; the reference model uses 1.64 on full cost | Not a method question; it is a commercial choice per client | Copying 1.64 |
+| 11 | Separate fixed, variable and establishment margins are not taken over yet; one markup set applies to each Schedule of Rates item, and items can use different markup sets | The same result can be reached by assigning markup sets per item | A margin per cost type now |
+| 12 | File format 4: margin basis "On Sell" for old projects, one drill string life becomes the life for every weathering, and old miscellaneous productivities per equipment become units per equipment with an activity productivity of 1, so the hours are unchanged. The only change in an old project's total comes from the effective interest rate, which the audit trail records | Old projects open with a known, explained difference | Keeping the nominal rate for old projects |
+
+## Checks against the reference model
+
+- Equipment rates: maintenance and cost less labour equal on 74 of 75 rows.
+- Utilisation, standard month hours (with two 12 hour shifts), diesel (hours times fuel burn) and units required (hours / (monthly hours times months)) follow the same method.
+- Drilling cost: the reference model applies redrill to the machine cost only; Estimator applies it to the metres, so drill string wear on redrilled metres is counted too.
+- Blasting and pre-split crew labour is carried in manning, not in the cost per hole, so it is counted once.

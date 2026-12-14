@@ -63,6 +63,12 @@ ACCESSORIES = {"detonators_per_hole": 1, "detonator_price": 14.5, "boosters_per_
                "stemming_cost": 1.1}
 
 
+def component(key: str, item: str, cost: float, life: tuple[float, float, float]) -> dict:
+    """A drill string component with its life in oxide, transitional and fresh rock."""
+    return {"key": key, "drill_string": key.split("-")[0], "item": item, "unit_cost": cost,
+            "life_oxide": life[0], "life_transitional": life[1], "life_fresh": life[2]}
+
+
 def sample_project() -> dict:
     rng = random.Random(7)
     periods = period_rows(CALENDAR)
@@ -137,26 +143,26 @@ def sample_project() -> dict:
         materials.append({"key": code, "material_class": cls, "weathering": w, "in_situ_density_dry": dry,
                           "moisture_content": moist, "swell_factor": swell, "fill_factor": fill})
     patterns = [
-        dict(key="BP-OX", description="Oxide 165 mm, 6.0 x 6.9", drill="DR165", hole_diameter=165, burden=6.0,
+        dict(key="BP-OX", weathering="Oxide", description="Oxide 165 mm, 6.0 x 6.9", drill="DR165", hole_diameter=165, burden=6.0,
              spacing=6.9, bench_height=10, subdrill=0.8, stemming=3.6, explosive_density=1.15,
              explosive_price=1.05, drill_string="DS165", **ACCESSORIES, penetration_rate=42, drill_string_cost=2.6),
-        dict(key="BP-TR", description="Transitional 165 mm, 5.0 x 5.8", drill="DR165", hole_diameter=165,
+        dict(key="BP-TR", weathering="Transitional", description="Transitional 165 mm, 5.0 x 5.8", drill="DR165", hole_diameter=165,
              burden=5.0, spacing=5.8, bench_height=10, subdrill=1.0, stemming=3.4, explosive_density=1.20,
              explosive_price=1.05, drill_string="DS165", **ACCESSORIES, penetration_rate=33, drill_string_cost=3.4),
-        dict(key="BP-FR", description="Fresh 165 mm, 4.4 x 5.1", drill="DR165", hole_diameter=165, burden=4.4,
+        dict(key="BP-FR", weathering="Fresh", description="Fresh 165 mm, 4.4 x 5.1", drill="DR165", hole_diameter=165, burden=4.4,
              spacing=5.1, bench_height=10, subdrill=1.1, stemming=3.2, explosive_density=1.25,
              explosive_price=1.05, drill_string="DS165", **ACCESSORIES, penetration_rate=24, drill_string_cost=4.8,
              redrill=3),
     ]
     drill_strings = [{"key": "DS165", "description": "165 mm rotary string"}]
     components = [
-        {"key": "DS165-BIT", "drill_string": "DS165", "item": "Tricone Bit 165 mm", "unit_cost": 3_900, "life": 2_400},
-        {"key": "DS165-ROD", "drill_string": "DS165", "item": "Drill Rod", "unit_cost": 6_800, "life": 30_000},
-        {"key": "DS165-SUB", "drill_string": "DS165", "item": "Bit Sub", "unit_cost": 1_150, "life": 9_000},
-        {"key": "DS165-STB", "drill_string": "DS165", "item": "Stabiliser", "unit_cost": 2_700, "life": 12_000},
+        component("DS165-BIT", "Tricone Bit 165 mm", 3_900, (3_600, 2_400, 1_700)),
+        component("DS165-ROD", "Drill Rod", 6_800, (40_000, 30_000, 24_000)),
+        component("DS165-SUB", "Bit Sub", 1_150, (12_000, 9_000, 7_000)),
+        component("DS165-STB", "Stabiliser", 2_700, (16_000, 12_000, 9_500)),
     ]
     presplit = [dict(key="PS-102", description="Pre-split 102 mm at 1.2 m", drill="DR165", drill_string="DS165",
-                     hole_diameter=102, spacing=1.2, bench_height=10, subdrill=0.5, stemming=1.0, redrill=5,
+                     weathering="Fresh", hole_angle=75, hole_diameter=102, spacing=1.2, bench_height=10, subdrill=0.5, stemming=1.0, redrill=5,
                      charge_per_metre=0.9, explosive_price=4.20, accessories_per_hole=14, penetration_rate=30,
                      drill_string_cost=3.0)]
     fleets = [{"key": "F1", "name": "Fleet 1", "loader": "EX250", "truck": "RT136", "min_trucks": 3,
@@ -224,19 +230,19 @@ def sample_project() -> dict:
     ]
     misc = [
         dict(key="M-CLR", description="Clearing and Grubbing", unit="ha", department="Production",
-             scope="Clearing", other_cost_per_unit=350),
+             scope="Clearing", productivity=0.21, other_cost_per_unit=350),
         dict(key="M-TOP", description="Topsoil Stripping and Stockpiling", unit="bcm", department="Production",
-             scope="Topsoil", other_cost_per_unit=0),
+             scope="Topsoil", productivity=440, other_cost_per_unit=0),
         dict(key="M-RD", description="Haul Road Construction", unit="m", department="Production",
-             scope="Roads", other_cost_per_unit=42),
+             scope="Roads", productivity=24, other_cost_per_unit=42),
     ]
     misc_equipment = [
-        {"key": "M-CLR-DZ", "activity": "M-CLR", "equipment": "DZ65", "productivity": 0.45},
-        {"key": "M-TOP-DZ", "activity": "M-TOP", "equipment": "DZ65", "productivity": 550},
-        {"key": "M-TOP-GR", "activity": "M-TOP", "equipment": "GR16", "productivity": 1_800},
-        {"key": "M-RD-DZ", "activity": "M-RD", "equipment": "DZ65", "productivity": 22},
-        {"key": "M-RD-GR", "activity": "M-RD", "equipment": "GR16", "productivity": 35},
-        {"key": "M-RD-WC", "activity": "M-RD", "equipment": "WC50", "productivity": 40},
+        {"key": "M-CLR-DZ", "activity": "M-CLR", "equipment": "DZ65", "units": 1},
+        {"key": "M-TOP-DZ", "activity": "M-TOP", "equipment": "DZ65", "units": 1},
+        {"key": "M-TOP-GR", "activity": "M-TOP", "equipment": "GR16", "units": 0.25},
+        {"key": "M-RD-DZ", "activity": "M-RD", "equipment": "DZ65", "units": 1},
+        {"key": "M-RD-GR", "activity": "M-RD", "equipment": "GR16", "units": 1},
+        {"key": "M-RD-WC", "activity": "M-RD", "equipment": "WC50", "units": 0.75},
     ]
     misc_quantities = []
     pre = [p for p in periods if p["phase"] == "Pre-project"]
@@ -279,7 +285,8 @@ def sample_project() -> dict:
             "OperatingParameters": [{"interest_rate": 7.5, "diesel_price": 1.32, "diesel_supplied_by_contractor": 1,
                                      "dayworks_factor": 1.0, "shifts_per_day": 2, "hours_per_shift": 10.5,
                                      "base_availability": 88}],
-            "MarkupSet": [{"overhead": 4.0, "insurance": 1.2, "contingency": 2.5, "margin": 8.0}],
+            "MarkupSet": [{"overhead": 4.0, "insurance": 1.2, "contingency": 2.5, "margin": 8.0,
+                           "margin_basis": "On Cost"}],
             "Period": periods, "Labour": labour, "MaterialType": materials, "EquipmentModel": eq,
             "Fleet": fleets, "BlastPattern": patterns, "Block": blocks, "BlockQuantity": quantities,
             "IndirectItem": indirects, "EstablishmentItem": establishment,

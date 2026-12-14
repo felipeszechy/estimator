@@ -56,6 +56,11 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 - **Units on site** are the whole machines needed for those hours. Machines stay until the end of the project unless the model is set to demobilise them when not required. Each machine mobilised or demobilised is charged its mobilisation and demobilisation cost in that period.
 - **Ownership** is charged per hour worked (Variable) or per machine on site per month (Fixed). Hours below a machine's minimum paid hours are charged at the ownership rate.
 - **Maintenance** is minor repairs, major repairs, attachments and oil; **wear parts and tyres** depend on the weathering of the material (oxide, transitional, fresh). Support work uses the weathering chosen on the equipment model.
+- **Ownership rate** is an annuity at the effective monthly interest rate, (1 + annual rate)^(1/12) − 1, over the depreciation period. With both the current and final meter readings given, the period is the hours left divided by the monthly hours; otherwise it is the depreciation months.
+- **Drill string** components (bits, rods, shanks, hammers) have a life and resharpening cost for each weathering; each blast pattern and pre-split design takes the cost of its own weathering. Pre-split hole length allows for the hole angle.
+- **Truck cycle** is spot, load, travel, dump and any other cycle time on the block (for example queueing given by a haulage simulation).
+- **Miscellaneous work** has a productivity (units of work per hour) and a team of equipment, each with a number of units; every machine in the team works the activity hours times its units.
+- A fixed number of **units on site** is set by overriding that cell with a reason; it then appears on the audit trail.
 - **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again.
 
 ## Schedules
@@ -74,7 +79,9 @@ The preview shows every period before you apply the calendar. When you apply it,
 
 ## Pricing
 
-Each Schedule of Rates item names the costs it recovers and the quantity it is paid on, for example load and haul cost of waste material per bank cubic metre of waste. The costs are: load and haul, drill and blast, labour, indirect, establishment, equipment fixed cost, equipment mobilisation, equipment demobilisation, support equipment and miscellaneous work. The quantities are: volume, wet mass, blasted volume, operating months, lump sum and the quantity of a miscellaneous activity. Costs can be narrowed by attributes such as material class, scope or fleet. Every cost must be recovered by exactly one item: the cost recovery table and the checks show anything missed or counted twice. The sell rate is the cost rate with overheads, insurance, contingency and margin applied.
+Each Schedule of Rates item names the costs it recovers and the quantity it is paid on, for example load and haul cost of waste material per bank cubic metre of waste. The costs are: load and haul, drill and blast, labour, indirect, establishment, equipment fixed cost, equipment mobilisation, equipment demobilisation, support equipment and miscellaneous work. The quantities are: volume, wet mass, blasted volume, operating months, lump sum and the quantity of a miscellaneous activity. Costs can be narrowed by attributes such as material class, scope or fleet. Every cost must be recovered by exactly one item: the cost recovery table and the checks show anything missed or counted twice. The sell rate is the cost rate with overheads, insurance, contingency and margin applied. Each markup set chooses the margin basis: **On Cost** (cost × (1 + margin)) or **On Sell** (cost ÷ (1 − margin)).
+
+The **Mapping** panel of each item edits its sources, filters and quantity with pickers: add a cost source, narrow it by any attribute that cost carries, choose the quantity and its filter. The recovery table updates as you change it.
 
 ## Checks
 

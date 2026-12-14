@@ -371,7 +371,8 @@ class Model:
         if k == "text":
             ent, fld = c.payload
             t = self.tables[ent]
-            return np.array([x.casefold() for x in t.texts[fld]], dtype=object), np.zeros(t.n, dtype=np.int32)
+            col = t.texts[fld] if fld in t.texts else t.ref_keys[fld]  # a reference compares by its key
+            return np.array([(x or "").casefold() for x in col], dtype=object), np.zeros(t.n, dtype=np.int32)
         if k == "text_compare":
             op, lit = c.payload
             v, e = self._eval(c.children[0], entity)
@@ -512,6 +513,9 @@ class Model:
             if name == "abs":
                 av, ae = args[0]
                 return np.abs(av), ae
+            if name in ("sin", "cos"):
+                av, ae = args[0]
+                return (np.sin if name == "sin" else np.cos)(av), ae
         raise ValueError(f"Unknown node {k}")
 
     def _eid(self, message: str, entity: str, field: str) -> int:

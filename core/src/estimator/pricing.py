@@ -157,3 +157,53 @@ def build_rates(m: Model, items: list[dict]) -> tuple[list[RateLine], dict]:
         coverage[k] = {"total": float(f.cost.sum()), "unrecovered": float(f.cost[counts == 0].sum()),
                        "recovered_twice": float(f.cost[counts > 1].sum())}
     return lines, coverage
+
+
+SOURCE_LABELS = {
+    "load_and_haul": "Load and haul", "drill_and_blast": "Drill and blast", "labour": "Labour (fixed manning)",
+    "indirect": "Indirects", "establishment": "Mobilisation and establishment",
+    "equipment_fixed": "Equipment fixed cost", "equipment_mobilisation": "Equipment mobilisation",
+    "equipment_demobilisation": "Equipment demobilisation", "support_equipment": "Support equipment",
+    "miscellaneous": "Miscellaneous work",
+}
+QUANTITY_LABELS = {
+    "volume": "Volume", "wet_mass": "Wet mass", "blasted_volume": "Blasted volume",
+    "operating_months": "Operating months", "lump_sum": "Lump sum", "misc_quantity": "Miscellaneous work quantity",
+}
+FILTER_LABELS = {
+    "scope": "Scope", "material_class": "Material Class", "destination": "Destination", "fleet": "Fleet",
+    "pit": "Pit", "department": "Department", "group": "Equipment Group", "activity": "Activity",
+}
+# Which cost facts give each quantity its rows, and so its filters.
+QUANTITY_FACTS = {"volume": "load_and_haul", "wet_mass": "load_and_haul", "blasted_volume": "load_and_haul",
+                  "misc_quantity": "miscellaneous"}
+
+
+def _filter_values(f: Facts) -> dict[str, list[str]]:
+    out = {}
+    for k in FILTERS:
+        vals = sorted({v for v in f.attrs.get(k, []) if v})
+        if vals:
+            out[k] = vals
+    return out
+
+
+def mapping_options(m: Model) -> dict:
+    """What a Schedule of Rates item can name: every cost and quantity source, with the filters
+    each one carries and the values present in the current model."""
+    facts = collect_facts(m)
+    return {
+        "cost": [{"source": s, "label": SOURCE_LABELS[s], "total": float(facts[s].cost.sum()),
+                  "filters": _filter_values(facts[s])} for s in COST_SOURCES],
+        "quantity": [{"source": q, "label": QUANTITY_LABELS[q],
+                      "filters": _filter_values(facts[QUANTITY_FACTS[q]]) if q in QUANTITY_FACTS else {}}
+                     for q in QUANTITY_SOURCES],
+        "filter_labels": FILTER_LABELS,
+    }
+
+
+def preview_item(m: Model, item: dict, others: list[dict]) -> dict:
+    """The rate one draft item would give, and the cost it would leave unrecovered or recover twice,
+    with every other item as it is."""
+    lines, coverage = build_rates(m, [*others, item])
+    return {"line": lines[-1].__dict__, "coverage": coverage}

@@ -8,6 +8,10 @@ Each format change is one step, applied in order, so a file from any earlier ver
           minor repairs, major repairs, attachments and oil, and charges wear parts and tyres by
           weathering. The old maintenance rate becomes the minor repairs rate and the old tyre rate
           applies to every weathering, so the cost of every block is unchanged.
+  3 -> 4  The margin can be added to cost (as the estimating spreadsheets do) or taken as a share
+          of the sell price; earlier files used the share of sell price and keep it. Drill string
+          components last a number of metres that depends on the rock: the single life becomes
+          the life in every weathering, so drill string costs are unchanged.
 """
 
 from __future__ import annotations
@@ -56,15 +60,47 @@ def _equipment_step(out: dict) -> None:
         r.setdefault("indirect_weathering", "Fresh")
 
 
-def upgrade_data(data: dict[str, list[dict]]) -> dict[str, list[dict]]:
-    """Return the data in the current format. Data already current is returned unchanged."""
-    if not _needs_labour_step(data) and not _needs_equipment_step(data):
+def _needs_format_4_step(data: dict, version: int | None) -> bool:
+    if any("life" in r for r in data.get("DrillStringComponent", [])) or \
+            any("productivity" in r for r in data.get("MiscActivityEquipment", [])):
+        return True
+    return version is not None and version < 4 and \
+        any("margin_basis" not in r for r in data.get("MarkupSet", []))
+
+
+def _format_4_step(out: dict) -> None:
+    # Miscellaneous work: each machine had its own productivity; now a team works at the activity's
+    # rate. A rate of one with 1/productivity machines gives every machine the same hours as before.
+    teams = [r for r in out.get("MiscActivityEquipment", []) if "productivity" in r]
+    for r in teams:
+        p = r.pop("productivity")
+        r.setdefault("units", (1.0 / p) if p else 0.0)
+    for a in out.get("MiscActivity", []):
+        if teams:
+            a.setdefault("productivity", 1.0)
+    for r in out.get("MarkupSet", []):
+        r.setdefault("margin_basis", "On Sell")
+    for r in out.get("DrillStringComponent", []):
+        if "life" in r:
+            life = r.pop("life")
+            for f in ("life_oxide", "life_transitional", "life_fresh"):
+                r.setdefault(f, life)
+
+
+def upgrade_data(data: dict[str, list[dict]], version: int | None = None) -> dict[str, list[dict]]:
+    """Return the data in the current format. Data already current is returned unchanged.
+
+    version is the format the data was saved in, when known; without it each step looks for
+    the old fields it replaces.
+    """
+    steps = [(_needs_labour_step(data), _labour_step), (_needs_equipment_step(data), _equipment_step),
+             (_needs_format_4_step(data, version), _format_4_step)]
+    if not any(needed for needed, _ in steps):
         return data
     out = copy.deepcopy(data)
-    if _needs_labour_step(out):
-        _labour_step(out)
-    if _needs_equipment_step(out):
-        _equipment_step(out)
+    for needed, step in steps:
+        if needed:
+            step(out)
     return out
 
 
@@ -96,8 +132,11 @@ def upgrade_overrides(overrides: list[dict], fields: dict[str, set[str]]) -> lis
     return kept
 
 
-def upgrade_document(doc: dict, fields: dict[str, set[str]]) -> dict:
-    data = upgrade_data(doc.get("data", {}))
+def upgrade_document(doc: dict, fields: dict[str, set[str]], version: int | None = None) -> dict:
+    if version is None:
+        v = (doc.get("meta") or {}).get("schema_version")
+        version = int(v) if isinstance(v, (int, float, str)) and str(v).isdigit() else None
+    data = upgrade_data(doc.get("data", {}), version)
     if data is doc.get("data"):
         return doc
     out = dict(doc)

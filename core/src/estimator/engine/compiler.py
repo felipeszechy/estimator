@@ -42,7 +42,7 @@ class CompiledRule:
     reads: set[tuple[str, str]]
 
 
-FUNCTIONS = {"min", "max", "if", "abs", "round_up", "round_down", "round", "is_error", "if_error",
+FUNCTIONS = {"min", "max", "if", "abs", "sin", "cos", "round_up", "round_down", "round", "is_error", "if_error",
              "annuity_payment", "running_sum", "running_max", "previous"}
 # Window functions read earlier rows of the same entity that share a reference, in row order
 # (generated rows such as EquipmentPeriod are in period order): running_sum(x, equipment).
@@ -131,7 +131,7 @@ class Compiler:
             spec = ent.fields[first]
             if len(parts) == 1:
                 if text:
-                    if spec.kind != "text":
+                    if spec.kind not in ("text", "ref"):
                         self._err(f"'{first}' is not a text field, so it cannot be compared with text")
                     reads.add((entity, first))
                     return C("text", _dimless(), (entity, first))
@@ -263,6 +263,10 @@ class Compiler:
             return C("fn", pv.unit, name, [rate, periods, pv, fv])
         if name == "is_error":
             return C("fn", _dimless(), name, args[:1])
+        if name in ("sin", "cos"):
+            if len(args) != 1:
+                self._err(f"{name} needs one angle, for example {name}(hole_angle)")
+            return C("fn", _dimless(), name, [self._plain(args[0], f"angle of {name} (in degrees or radians)")])
         if name in ("round_up", "round_down", "round"):
             if len(args) not in (1, 2):
                 self._err(f"{name} needs a value and optional decimals")

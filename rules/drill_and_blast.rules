@@ -1,7 +1,14 @@
 # Drill and Blast rules.
 
-DrillStringComponent.cost_per_metre [AUD/m] "Cost per Metre" = unit_cost / life
-DrillString.cost_per_metre [AUD/m] "Cost per Metre" = sum(DrillStringComponent.cost_per_metre by drill_string)
+# Each component lasts a number of metres that depends on the rock; resharpening adds to its cost.
+DrillStringComponent.life_cost [AUD] "Cost over its Life" = unit_cost + resharpens * resharpen_cost
+DrillStringComponent.cost_oxide [AUD/m] "Cost per Metre, Oxide" = life_cost / life_oxide
+DrillStringComponent.cost_transitional [AUD/m] "Cost per Metre, Transitional" = life_cost / life_transitional
+DrillStringComponent.cost_fresh [AUD/m] "Cost per Metre, Fresh" = life_cost / life_fresh
+DrillString.cost_oxide [AUD/m] "Cost per Metre, Oxide" = sum(DrillStringComponent.cost_oxide by drill_string)
+DrillString.cost_transitional [AUD/m] "Cost per Metre, Transitional" =
+    sum(DrillStringComponent.cost_transitional by drill_string)
+DrillString.cost_fresh [AUD/m] "Cost per Metre, Fresh" = sum(DrillStringComponent.cost_fresh by drill_string)
 
 BlastPattern.hole_length [m] "Hole Length" = bench_height + subdrill
 BlastPattern.volume_per_hole [bcm] "Volume per Hole" = burden * spacing * bench_height * 1 [bcm/m**3]
@@ -16,17 +23,21 @@ BlastPattern.accessories_cost_per_hole [AUD] "Accessories per Hole" =
     + surface_delays_per_hole * surface_delay_price + accessories_per_hole + stemming * stemming_cost
 BlastPattern.accessories_cost_rate [AUD/bcm] "Accessories Cost per bcm" = accessories_cost_per_hole / volume_per_hole
 BlastPattern.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
-    if_error(drill_string.cost_per_metre, drill_string_cost)
+    if(drill_string == "", drill_string_cost,
+    if(weathering == "Oxide", drill_string.cost_oxide,
+    if(weathering == "Transitional", drill_string.cost_transitional, drill_string.cost_fresh)))
 BlastPattern.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
     drill.operating_rate / penetration_rate + string_cost_per_metre
 
-PreSplitDesign.hole_length [m] "Hole Length" = bench_height + subdrill
+PreSplitDesign.hole_length [m] "Hole Length" = (bench_height + subdrill) / sin(hole_angle)
 PreSplitDesign.holes_per_square_metre [1/m**2] "Holes per Square Metre of Wall" = 1 / (spacing * bench_height)
 PreSplitDesign.metres_per_square_metre [m/m**2] "Drilling per Square Metre of Wall" =
     holes_per_square_metre * hole_length * (1 + redrill)
 PreSplitDesign.charge_per_hole [kg] "Charge per Hole" = (hole_length - stemming) * charge_per_metre
 PreSplitDesign.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
-    if_error(drill_string.cost_per_metre, drill_string_cost)
+    if(drill_string == "", drill_string_cost,
+    if(weathering == "Oxide", drill_string.cost_oxide,
+    if(weathering == "Transitional", drill_string.cost_transitional, drill_string.cost_fresh)))
 PreSplitDesign.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
     drill.operating_rate / penetration_rate + string_cost_per_metre
 PreSplitDesign.cost_per_square_metre [AUD/m**2] "Cost per Square Metre of Wall" =
