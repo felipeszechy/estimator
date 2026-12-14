@@ -8,14 +8,21 @@ unless that table has its own line. A field with no line gets a description buil
 from __future__ import annotations
 
 import csv
+import sys
 from functools import lru_cache
+from pathlib import Path
 
 from .catalogue import DOMAIN_DIR
 
 
+def _help_path() -> Path:
+    bundle = getattr(sys, "_MEIPASS", None)  # the Windows executable carries the help inside
+    return Path(bundle) / "domain" / "field_help.csv" if bundle else DOMAIN_DIR / "field_help.csv"
+
+
 @lru_cache(maxsize=1)
 def _table() -> dict[tuple[str, str], str]:
-    path = DOMAIN_DIR / "field_help.csv"
+    path = _help_path()
     if not path.exists():
         return {}
     with path.open(encoding="utf-8", newline="") as fh:

@@ -10,6 +10,7 @@ root = Path(SPECPATH).resolve().parents[1]
 
 datas = [
     (str(root / "rules"), "rules"),
+    (str(root / "docs" / "domain" / "field_help.csv"), "domain"),
     (str(root / "ui" / "dist"), "ui_dist"),
     (str(root / "core" / "src" / "estimator" / "engine" / "grammar.lark"), "estimator/engine"),
 ]
