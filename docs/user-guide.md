@@ -65,7 +65,8 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 - **Truck cycle** is spot, load, travel, dump and any other cycle time on the block (for example queueing given by a haulage simulation).
 - **Miscellaneous work** has a productivity (units of work per hour) and a team of equipment, each with a number of units; every machine in the team works the activity hours times its units.
 - A fixed number of **units on site** is set by overriding that cell with a reason; it then appears on the audit trail.
-- **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again.
+- **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again. Headcount includes relief for leave (× (1 + leave loading)), so mandays, flights and camp count the people covering leave. A blank operator factor means 1 ÷ utilisation.
+- **Indirects** each have a basis: **Per Month** (monthly cost × months), **Per Manday** (unit rate × mandays), **Per Camp Manday** (unit rate × camp mandays) or **Per Person per Month** (unit rate × headcount × months), so camp, messing and per-person items follow manning.
 
 ## Mine Plan
 
@@ -121,6 +122,9 @@ The **Mapping** panel of each item edits its sources, filters and quantity with 
 | K14 | Every position that works equipment hours has an hourly cost | Warning |
 | K15 | Equipment works at least its minimum paid hours | Warning |
 | K16 | Every responsibility item names who supplies it | Warning |
+| K17 | Every timed cost (establishment, indirect, labour, support) falls in a project period | Blocking |
+| K18 | No operator factor below 1 ÷ utilisation | Warning |
+| K19 | No indirect item names equipment already in Support Equipment | Warning |
 
 Select a listed item in a check to go to it in the Model Grid.
 

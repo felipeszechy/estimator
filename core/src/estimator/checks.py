@@ -149,6 +149,33 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
     out.append(CheckResult("K17", "Every timed cost falls within the calendar", BLOCKING, not outside,
                            f"{len(outside)} items fall outside periods {lo} to {hi}, so their cost is left out"
                            if outside else "", outside[:20]))
+
+    # Operators are paid for every scheduled hour, not only the hours the machine works: an operator
+    # factor below 1 / utilisation leaves part of the crew cost and headcount out.
+    util_f = util / 100 if not eu else 0
+    eqm = m.tables["EquipmentModel"]
+    of, eof = m.column("EquipmentModel", "operator_labour_factor")
+    low = [eqm.keys[i] for i in range(eqm.n) if util_f > 0 and not eof[i] and eqm.ref_keys["operator_role"][i]
+           and m.value("EquipmentModel", "operator_rate", eqm.keys[i]) > 0 and of[i] < 1 / util_f - 1e-6]
+    out.append(CheckResult("K18", "Operators are paid for scheduled hours, not only operating hours", WARNING,
+                           not low, f"{len(low)} models have an operator factor below 1 / utilisation "
+                           f"({1 / util_f:.2f})" if low else "", [f"EquipmentModel.operator_factor[{k}]" for k in low[:20]]))
+
+    # The same kind of equipment both as support equipment and as an indirect cost is counted twice.
+    names = {}
+    for i, k in enumerate(m.tables["SupportEquipment"].keys):
+        eq = m.tables["SupportEquipment"].ref_keys["equipment"][i]
+        if eq in eqm.keys:
+            j = eqm.keys.index(eq)
+            for w in (eqm.texts["description"][j], eqm.texts["group"][j]):
+                if w and len(w) > 3:
+                    names[w.lower()] = k
+    ind = m.tables["IndirectItem"]
+    twice = [f"IndirectItem.description[{ind.keys[i]}]" for i in range(ind.n)
+             if any(w in (ind.texts["description"][i] or "").lower() for w in names)]
+    out.append(CheckResult("K19", "No equipment is both support equipment and an indirect cost", WARNING,
+                           not twice, f"{len(twice)} indirect items name equipment already in Support Equipment"
+                           if twice else "", twice[:20]))
     return out
 
 

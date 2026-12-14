@@ -44,12 +44,13 @@ def equipment_row(key: str, description: str, group: str, department: str, opera
                   maintenance_labour: float, capital: float, residual: float, *, minors: float, majors: float,
                   oil: float, wear: tuple[float, float, float], fuel_burn: float, efficiency: float,
                   hours: float = 420, depreciation: float = 72, mob: tuple[float, float] = (0.0, 0.0),
-                  operator_factor: float = 1.0, ownership: str = "Variable", demobilise: str = "End of Project",
+                  operator_factor: float | None = None, ownership: str = "Variable", demobilise: str = "End of Project",
                   **extra) -> dict:
     """An equipment model with its maintenance split into minors, majors and oil, and wear by weathering."""
     return {"key": key, "description": description, "maker": "Generic", "condition": "New", "group": group,
             "department": department, "operator_role": operator, "maintainer_role": "FIT",
-            "operator_factor": operator_factor, "maintenance_labour_factor": maintenance_labour,
+            **({} if operator_factor is None else {"operator_factor": operator_factor}),
+            "maintenance_labour_factor": maintenance_labour,
             "capital_cost": capital, "residual_value": residual, "depreciation_months": depreciation,
             "ownership_basis": ownership, "hours_per_month": hours, "minimum_hours_per_month": 0,
             "mobilisation_cost": mob[0], "demobilisation_cost": mob[1], "demobilisation": demobilise,
@@ -126,7 +127,7 @@ def sample_project() -> dict:
                       mob=(22_000, 18_000)),
         equipment_row("ST", "Service Truck", "Service", "Maintenance", "FIT", 0.0, 420_000, 80_000,
                       minors=8, majors=6, oil=2, wear=(3, 3, 3), fuel_burn=14, efficiency=100, hours=300,
-                      mob=(6_000, 5_000), operator_factor=1.0),
+                      mob=(6_000, 5_000)),
         equipment_row("LV", "Light Vehicle", "Light Vehicle", "Management", "NIL", 0.0, 85_000, 20_000,
                       minors=3, majors=2, oil=0.5, wear=(1, 1, 1), fuel_burn=4, efficiency=100, hours=250,
                       depreciation=36, mob=(1_500, 1_500), operator_factor=0.0, ownership="Fixed",
@@ -198,10 +199,9 @@ def sample_project() -> dict:
                         quantities.append({"key": f"{key}|{p['key']}|{j}", "block": key, "period": p["key"],
                                            "volume": round(total / span * min(scale, 1.0), 1)})
     indirects = [
+        # Camp follows the people who stay in it; light vehicles are support equipment, not an indirect.
         dict(key="I-CAMP", description="Camp and Messing", department="Management", scope="Fixed Monthly",
-             monthly_cost=185_000, start_period=first_op, end_period=last_op),
-        dict(key="I-LV", description="Light Vehicles", department="Management", scope="Fixed Monthly",
-             monthly_cost=42_000, start_period=-1, end_period=last_op),
+             basis="Per Camp Manday", unit_rate=105, start_period=first_op, end_period=last_op),
         dict(key="I-IT", description="Office, IT and Communications", department="Management",
              scope="Fixed Monthly", monthly_cost=24_000, start_period=-2, end_period=last_op),
     ]

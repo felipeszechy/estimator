@@ -81,11 +81,11 @@ def create_demo(path: str | Path, author: str = "Demonstration") -> Path:
         p.set_value("Block", blocks[4]["key"], "loaded_travel_time", 9.5, "Revised haul road design")
         p.set_override("Block", blocks[0]["key"], "trucks_assigned", 5, "Client limits trucks on the ramp to five")
         p.set_value("EquipmentModel", "RT136", "minors_rate", 39.5, "Dealer maintenance contract")
-        p.set_override("EquipmentModel", "EX250", "ownership_rate", 760, "Machine already owned: client-agreed rate")
+        p.set_override("EquipmentModel", "EX250", "ownership_rate", 140, "Machine already owned and part written down: client-agreed rate")
         p.save_version("Clarification round 1", "Fuel, margin and haul road changes")
         p.set_version_status(2, "In Review", "Sent for approval")
 
-        p.set_value("IndirectItem", "I-CAMP", "monthly_cost", 192_000, "Camp contract indexation")
+        p.set_value("IndirectItem", "I-CAMP", "unit_rate", 110, "Camp contract indexation")
     finally:
         p.close()
     return path

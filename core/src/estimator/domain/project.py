@@ -80,6 +80,7 @@ CONDITIONS = ("New", "Used", "Hired")
 RESPONSIBILITY = ("S", "I", "S/I", "X", "")
 # On Cost: sell = cost x (1 + margin), as the estimating spreadsheets do. On Sell: margin is a share of the sell price.
 MARGIN_BASES = ("On Cost", "On Sell")
+INDIRECT_BASES = ("Per Month", "Per Manday", "Per Camp Manday", "Per Person per Month")
 
 
 def schema() -> Schema:
@@ -313,7 +314,9 @@ def schema() -> Schema:
         .text("description", "Description") \
         .text("department", "Department") \
         .text("scope", "Scope") \
-        .input("monthly_cost", "AUD/month", "Monthly Cost") \
+        .text("basis", "Cost Basis", INDIRECT_BASES) \
+        .optional("monthly_cost", "AUD/month", "Monthly Cost") \
+        .optional("unit_rate", "AUD", "Rate per Manday or Person") \
         .input("start_period", "", "Start Period") \
         .input("end_period", "", "End Period")
     s.entity("EstablishmentItem") \

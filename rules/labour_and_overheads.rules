@@ -17,7 +17,7 @@ Labour.leave_days [d] "Leave Days per Year" = annual_leave + long_service_leave 
 Labour.leave_loading [] "Leave Loading" =
     if(pay_type == "Salary",
        if_error(365 [d] * 5 / 7 / (365 [d] * 5 / 7 - leave_days) - 1, 0),
-       if_error(365 [d] * workday_factor / (365 [d] * workday_factor - leave_days) - 1, 0))
+       if(workday_factor > 0, if_error(365 [d] * workday_factor / (365 [d] * workday_factor - leave_days) - 1, 0), 0))
 Labour.base_monthly_pay [AUD/month] "Base Pay per Month" =
     if(pay_basis == "Yearly", base_pay / 12 [month],
     if(pay_basis == "Monthly", base_pay / 1 [month],
@@ -55,8 +55,9 @@ LabourPeriod.fixed_hours [h] "Fixed Manning Hours" =
     fixed_headcount * position.working_shifts * position.shift_hours * period.months
 LabourPeriod.equipment_hours [h] "Equipment Labour Hours" =
     sum(EquipmentPeriod.operator_hours by operator_period) + sum(EquipmentPeriod.maintenance_hours by maintainer_period)
+# People to cover the hours on their roster, plus relief for leave (the same share as the leave loading).
 LabourPeriod.equipment_headcount_exact [] "Equipment Headcount, Exact" =
-    if_error(equipment_hours / (position.roster_factor * 24 [h/d] * period.days), 0)
+    if_error(equipment_hours / (position.roster_factor * 24 [h/d] * period.days), 0) * (1 + position.leave_loading)
 LabourPeriod.equipment_headcount [] "Equipment Headcount" =
     if(position.round_headcount == "Yes", round_up(equipment_headcount_exact), equipment_headcount_exact)
 LabourPeriod.headcount [] "Headcount" = fixed_headcount + equipment_headcount
@@ -75,7 +76,13 @@ Labour.total_hours [h] "Labour Hours" = sum(LabourPeriod.hours by position)
 Labour.peak_headcount [] "Peak Headcount" = maximum(LabourPeriod.headcount by position)
 
 IndirectPeriod.active [] "Active" = period.number >= item.start_period and period.number <= item.end_period
-IndirectPeriod.cost [AUD] "Indirect Cost" = active * item.monthly_cost * period.months
+# An indirect cost is a monthly amount, or follows the people on site so it moves with the manning:
+# per manday, per camp manday (camp and messing) or per person per month.
+IndirectPeriod.cost [AUD] "Indirect Cost" = active * (
+    if(item.basis == "Per Manday", item.unit_rate * period.mandays / 1 [d],
+    if(item.basis == "Per Camp Manday", item.unit_rate * period.camp_mandays / 1 [d],
+    if(item.basis == "Per Person per Month", item.unit_rate * period.headcount * period.months / 1 [month],
+       item.monthly_cost * period.months))))
 
 EstablishmentPeriod.cost [AUD] "Establishment Cost" =
     if(period.number == item.period_number, item.cost, 0 [AUD])
