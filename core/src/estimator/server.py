@@ -377,7 +377,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 cols[f.name] = {"values": t.ref_keys[f.name][sl],
                                 "errors": {str(j): f"No {f.target} '{t.ref_keys[f.name][i]}'"
                                            for j, i in enumerate(range(sl.start, sl.start + len(keys)))
-                                           if t.refs[f.name][i] < 0}}
+                                           if t.refs[f.name][i] < 0 and t.ref_keys[f.name][i]}}
             else:
                 cols[f.name] = {"values": t.texts[f.name][sl], "errors": {}}
         return {"entity": entity, "total_rows": t.n, "offset": sl.start, "keys": keys, "columns": cols,

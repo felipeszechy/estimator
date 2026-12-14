@@ -22,6 +22,7 @@ const GROUPS: [string, string[]][] = [
 // A cell the user can type into: inputs, text and references that are not filled in from other rows.
 const typed = (f: FieldInfo) => f.kind !== 'calc' && !f.derived
 const ROW_H = 29
+const BLAST = 'blast_period'
 type Show = 'all' | 'input' | 'calc'
 
 export function ModelGrid() {
@@ -41,10 +42,14 @@ export function ModelGrid() {
   const readOnly = session?.project?.read_only ?? false
 
   const info = schema.data?.find((e) => e.name === entity)
-  const fields: FieldInfo[] = useMemo(
-    () => (info?.fields ?? []).filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && (show === 'all' || (show === 'input' ? typed(f) : !typed(f)))),
-    [info, show],
-  )
+  const fields: FieldInfo[] = useMemo(() => {
+    const list = (info?.fields ?? []).filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && (show === 'all' || (show === 'input' ? typed(f) : !typed(f))))
+    // Blasting and pre-split of a block are one piece of work: show where it adds up in one Blast Period column.
+    const i = list.findIndex((f) => f.name === 'pattern_period')
+    if (i < 0 || !list.some((f) => f.name === 'presplit_period')) return list
+    const merged = { ...list[i], name: BLAST, label: 'Blast Period', target: 'PatternPeriod + PreSplitPeriod' }
+    return list.filter((f) => f.name !== 'presplit_period').map((f, j) => (j === i ? merged : f))
+  }, [info, show])
   const rows: number[] = useMemo(() => {
     const keys = table.data?.keys ?? []
     const q = filter.trim().toLowerCase()
@@ -61,7 +66,8 @@ export function ModelGrid() {
     const t = pending.current
     if (!t || !table.data || table.data.entity !== entity || t.entity !== entity) return
     const r = t.key ? rows.indexOf(table.data.keys.indexOf(t.key)) : 0
-    const c = t.field ? fields.findIndex((f) => f.name === t.field) : 0
+    const want = t.field === 'pattern_period' || t.field === 'presplit_period' ? BLAST : t.field
+    const c = want ? fields.findIndex((f) => f.name === want) : 0
     if (c < 0 && show !== 'all') {
       setShow('all') // the column is hidden by the Inputs or Calculated filter; show every column and try again
       return
@@ -95,6 +101,13 @@ export function ModelGrid() {
   }, [trace.data, entity, selKey])
 
   const cell = (ri: number, f: FieldInfo) => {
+    if (f.name === BLAST && table.data) {
+      const i = rows[ri] - table.data.offset
+      const parts = ['pattern_period', 'presplit_period'].map((n) => table.data!.columns[n])
+      const v = parts.map((c) => c?.values[i]).filter(Boolean).join(' + ')
+      const err = parts.map((c) => c?.errors[String(i)]).filter(Boolean).join('; ') || undefined
+      return { v: v || null, err, ov: undefined as unknown }
+    }
     const col = table.data?.columns[f.name]
     if (!col || !table.data) return { v: null as number | string | null, err: undefined as string | undefined, ov: undefined as unknown }
     const i = rows[ri] - table.data.offset
