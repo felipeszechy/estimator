@@ -1,0 +1,539 @@
+"""The project file (.estimator): one SQLite database per project.
+
+What it holds
+- the working copy: every input row, the Schedule of Rates and every override;
+- versions: frozen snapshots with a status (Draft, In Review, Issued), a content hash
+  and the key results at the time, so any two can be compared without recalculating;
+- the audit trail: every change, who made it, when and why. It is append-only:
+  database triggers refuse any update or deletion, and an issued version cannot change.
+
+Every change goes through Project, which updates the file and the model in one step,
+so the model on screen is always the model in the file and every value is current.
+"""
+
+from __future__ import annotations
+
+import getpass
+import hashlib
+import json
+import os
+import socket
+import sqlite3
+import zlib
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from .checks import can_issue, run_checks
+from .domain.project import CROSS, build_model, load_project
+from .engine import Model
+from .engine.runtime import Override
+from .results import summary
+
+SCHEMA_VERSION = 1
+APP_VERSION = "0.1.0"
+STATUSES = ("Draft", "In Review", "Issued")
+LOCK_STALE_AFTER = timedelta(hours=12)
+
+# Changes to these alter which rows exist, so the model is rebuilt from the file.
+STRUCTURAL_ENTITIES = {"Period"} | {lent for (_, lent, _, _) in CROSS.values()}
+STRUCTURAL_FIELDS = {("StaffPosition", "start_period"), ("StaffPosition", "end_period"),
+                     ("IndirectItem", "start_period"), ("IndirectItem", "end_period"),
+                     ("EstablishmentItem", "period_number")}
+
+DDL = """
+CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS row (
+    entity TEXT NOT NULL, key TEXT NOT NULL, position INTEGER NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (entity, key));
+CREATE TABLE IF NOT EXISTS sor_item (code TEXT PRIMARY KEY, position INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS override (
+    entity TEXT NOT NULL, field TEXT NOT NULL, key TEXT NOT NULL, value REAL NOT NULL,
+    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0), author TEXT NOT NULL, set_at TEXT NOT NULL,
+    PRIMARY KEY (entity, field, key));
+CREATE TABLE IF NOT EXISTS version (
+    number INTEGER PRIMARY KEY, label TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
+    author TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', content_hash TEXT NOT NULL,
+    issued_at TEXT, issued_by TEXT, snapshot BLOB NOT NULL, results BLOB NOT NULL, checks BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL, action TEXT NOT NULL,
+    entity TEXT NOT NULL DEFAULT '', field TEXT NOT NULL DEFAULT '', key TEXT NOT NULL DEFAULT '',
+    old TEXT, new TEXT, reason TEXT NOT NULL DEFAULT '');
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
+    BEGIN SELECT RAISE(ABORT, 'The audit trail cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
+    BEGIN SELECT RAISE(ABORT, 'The audit trail cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS version_issued_frozen BEFORE UPDATE ON version WHEN OLD.status = 'Issued'
+    BEGIN SELECT RAISE(ABORT, 'An issued version cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS version_no_delete BEFORE DELETE ON version
+    BEGIN SELECT RAISE(ABORT, 'Versions cannot be deleted'); END;
+"""
+
+
+class ProjectError(ValueError):
+    pass
+
+
+class LockedError(ProjectError):
+    def __init__(self, holder: dict):
+        super().__init__(f"Open by {holder.get('user')} on {holder.get('host')} since {holder.get('at')}")
+        self.holder = holder
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _user() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:
+        return "unknown"
+
+
+def canonical(obj) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def content_hash(document: dict) -> str:
+    return hashlib.sha256(canonical(document).encode("utf-8")).hexdigest()
+
+
+def _pack(obj) -> bytes:
+    return zlib.compress(canonical(obj).encode("utf-8"), 6)
+
+
+def _unpack(b: bytes):
+    return json.loads(zlib.decompress(b).decode("utf-8"))
+
+
+class Project:
+    """An open project file. Use Project.create or Project.open."""
+
+    def __init__(self, path: Path, db: sqlite3.Connection, read_only: bool, author: str):
+        self.path = path
+        self.db = db
+        self.read_only = read_only
+        self.author = author
+        self.model: Model = build_model()
+        self._reload()
+
+    # Opening and closing ------------------------------------------------------------
+    @classmethod
+    def create(cls, path: str | Path, document: dict, author: str | None = None) -> Project:
+        path = Path(path)
+        if path.exists():
+            raise ProjectError(f"{path.name} already exists")
+        author = author or _user()
+        db = sqlite3.connect(path, isolation_level=None)
+        db.executescript(DDL)
+        with _tx(db):
+            meta = dict(document.get("meta", {}))
+            meta.update(schema_version=SCHEMA_VERSION, created_with=APP_VERSION, created_at=_now(),
+                        created_by=author)
+            for k, v in meta.items():
+                db.execute("INSERT INTO meta VALUES (?, ?)", (k, json.dumps(v)))
+            for ent, rows in document.get("data", {}).items():
+                for pos, r in enumerate(rows):
+                    db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (ent, str(r.get("key", ent)), pos, canonical(r)))
+            for pos, item in enumerate(document.get("sor", [])):
+                db.execute("INSERT INTO sor_item VALUES (?, ?, ?)", (item["code"], pos, canonical(item)))
+            for o in document.get("overrides", []):
+                db.execute("INSERT INTO override VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           (o["entity"], o["field"], o["key"], o["value"], o["reason"], o["author"], o["set_at"]))
+            _audit(db, author, "create", reason=f"Project created: {meta.get('name', path.stem)}")
+        db.close()
+        return cls.open(path, author=author)
+
+    @classmethod
+    def open(cls, path: str | Path, author: str | None = None, read_only: bool = False) -> Project:
+        path = Path(path)
+        if not path.exists():
+            raise ProjectError(f"{path} does not exist")
+        author = author or _user()
+        if not read_only:
+            _take_lock(path, author)
+        try:
+            db = sqlite3.connect(path if not read_only else f"file:{path}?mode=ro", isolation_level=None,
+                                 uri=read_only)
+            if not read_only:
+                db.executescript(DDL)
+            version = json.loads(db.execute("SELECT value FROM meta WHERE name='schema_version'").fetchone()[0])
+            if version > SCHEMA_VERSION:
+                raise ProjectError(f"{path.name} was saved by a newer Estimator (file format {version}); "
+                                   "update Estimator to open it")
+            if version < SCHEMA_VERSION and not read_only:
+                _migrate(db, version)
+            return cls(path, db, read_only, author)
+        except Exception:
+            if not read_only:
+                _release_lock(path, author)
+            raise
+
+    def close(self) -> None:
+        self.db.close()
+        if not self.read_only:
+            _release_lock(self.path, self.author)
+
+    def __enter__(self) -> Project:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    # Reading --------------------------------------------------------------------------
+    @property
+    def meta(self) -> dict:
+        return {k: json.loads(v) for k, v in self.db.execute("SELECT name, value FROM meta")}
+
+    def data(self) -> dict[str, list[dict]]:
+        out: dict[str, list[dict]] = {}
+        for ent, d in self.db.execute("SELECT entity, data FROM row ORDER BY entity, position"):
+            out.setdefault(ent, []).append(json.loads(d))
+        return out
+
+    def sor(self) -> list[dict]:
+        return [json.loads(d) for (d,) in self.db.execute("SELECT data FROM sor_item ORDER BY position")]
+
+    def overrides(self) -> list[dict]:
+        cols = ("entity", "field", "key", "value", "reason", "author", "set_at")
+        return [dict(zip(cols, r, strict=True)) for r in
+                self.db.execute(f"SELECT {', '.join(cols)} FROM override ORDER BY entity, field, key")]
+
+    def document(self) -> dict:
+        """The whole working copy as one dictionary: what a version freezes."""
+        meta = {k: v for k, v in self.meta.items() if k not in ("created_at", "created_by", "created_with")}
+        return {"meta": meta, "data": self.data(), "sor": self.sor(), "overrides": self.overrides()}
+
+    def audit(self, limit: int = 500, entity: str | None = None, key: str | None = None) -> list[dict]:
+        q, args = "SELECT id, at, author, action, entity, field, key, old, new, reason FROM audit", []
+        cond = []
+        if entity:
+            cond.append("entity = ?")
+            args.append(entity)
+        if key:
+            cond.append("key = ?")
+            args.append(key)
+        if cond:
+            q += " WHERE " + " AND ".join(cond)
+        q += " ORDER BY id DESC LIMIT ?"
+        args.append(limit)
+        cols = ("id", "at", "author", "action", "entity", "field", "key", "old", "new", "reason")
+        return [dict(zip(cols, r, strict=True)) for r in self.db.execute(q, args)]
+
+    # Changing ---------------------------------------------------------------------------
+    def set_value(self, entity: str, key: str, field: str, value, reason: str = "") -> None:
+        """Change one input of one row. The model is updated in the same step."""
+        self._writable()
+        spec = self.model.schema[entity]
+        f = spec.fields.get(field)
+        if f is None:
+            raise ProjectError(f"{entity} has no field '{field}'")
+        if f.kind == "calc":
+            raise ProjectError(f"{entity}.{field} is calculated: set an override with a reason instead")
+        row = self._row(entity, key)
+        old = row.get(field)
+        if f.kind == "input" and value not in (None, ""):
+            try:
+                value = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ProjectError(f"{entity}.{field} needs a number, not '{value}'") from exc
+        row[field] = value
+        with _tx(self.db):
+            self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
+            _audit(self.db, self.author, "input", entity, field, key, old, value, reason)
+        if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS or f.kind == "text":
+            self._reload()
+        else:
+            self.model.set_input(entity, key, field, value, self.author, reason)
+
+    def add_row(self, entity: str, row: dict, reason: str = "") -> None:
+        self._writable()
+        if entity in CROSS or self.model.schema[entity].singleton:
+            raise ProjectError(f"Rows of {entity} are not added directly")
+        key = str(row.get("key", "")).strip()
+        if not key:
+            raise ProjectError("A new row needs a key")
+        if self.db.execute("SELECT 1 FROM row WHERE entity=? AND key=?", (entity, key)).fetchone():
+            raise ProjectError(f"{entity} already has a row '{key}'")
+        pos = self.db.execute("SELECT coalesce(max(position), -1) + 1 FROM row WHERE entity=?", (entity,)).fetchone()[0]
+        with _tx(self.db):
+            self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (entity, key, pos, canonical({**row, "key": key})))
+            _audit(self.db, self.author, "add_row", entity, "", key, None, row, reason)
+        self._reload()
+
+    def delete_row(self, entity: str, key: str, reason: str) -> None:
+        self._writable()
+        if not reason.strip():
+            raise ProjectError("Deleting a row needs a reason")
+        row = self._row(entity, key)
+        users = self._rows_referring_to(entity, key)
+        if users:
+            raise ProjectError(f"{entity} '{key}' is still used by {', '.join(users[:5])}"
+                               + (f" and {len(users) - 5} more" if len(users) > 5 else ""))
+        with _tx(self.db):
+            self.db.execute("DELETE FROM row WHERE entity=? AND key=?", (entity, key))
+            self.db.execute("DELETE FROM override WHERE entity=? AND key=?", (entity, key))
+            _audit(self.db, self.author, "delete_row", entity, "", key, row, None, reason)
+        self._reload()
+
+    def set_override(self, entity: str, key: str, field: str, value: float, reason: str) -> None:
+        self._writable()
+        self.model.set_override(entity, key, field, value, reason, self.author)  # validates
+        o = self.model.overrides[(entity, field)][key]
+        with _tx(self.db):
+            self.db.execute("INSERT OR REPLACE INTO override VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (entity, field, key, o.value, o.reason, o.author, o.set_at))
+            _audit(self.db, self.author, "override", entity, field, key, None, value, reason)
+
+    def remove_override(self, entity: str, key: str, field: str, reason: str = "") -> None:
+        self._writable()
+        with _tx(self.db):
+            self.db.execute("DELETE FROM override WHERE entity=? AND field=? AND key=?", (entity, field, key))
+            _audit(self.db, self.author, "remove_override", entity, field, key, None, None, reason)
+        self.model.remove_override(entity, key, field, self.author, reason)
+
+    def set_sor(self, items: list[dict], reason: str = "") -> None:
+        self._writable()
+        codes = [i.get("code") for i in items]
+        if any(not c for c in codes) or len(set(codes)) != len(codes):
+            raise ProjectError("Every Schedule of Rates item needs a unique code")
+        with _tx(self.db):
+            self.db.execute("DELETE FROM sor_item")
+            for pos, item in enumerate(items):
+                self.db.execute("INSERT INTO sor_item VALUES (?, ?, ?)", (item["code"], pos, canonical(item)))
+            _audit(self.db, self.author, "schedule_of_rates", "ScheduleOfRates", "", "", None,
+                   f"{len(items)} items", reason)
+
+    def set_meta(self, name: str, value, reason: str = "") -> None:
+        self._writable()
+        if name in ("schema_version", "created_at", "created_by", "created_with"):
+            raise ProjectError(f"'{name}' cannot be changed")
+        old = self.meta.get(name)
+        with _tx(self.db):
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (name, json.dumps(value)))
+            _audit(self.db, self.author, "project_setting", "Project", name, "", old, value, reason)
+
+    def replace_entity(self, entity: str, rows: list[dict], reason: str) -> None:
+        """Replace every row of an entity at once (used by imports and the calendar)."""
+        self._writable()
+        with _tx(self.db):
+            self.db.execute("DELETE FROM row WHERE entity=?", (entity,))
+            for pos, r in enumerate(rows):
+                self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (entity, str(r["key"]), pos, canonical(r)))
+            _audit(self.db, self.author, "replace_rows", entity, "", "", None, f"{len(rows)} rows", reason)
+        self._reload()
+
+    # Versions -------------------------------------------------------------------------
+    def save_version(self, label: str, note: str = "") -> dict:
+        self._writable()
+        if not label.strip():
+            raise ProjectError("A version needs a label")
+        doc = self.document()
+        res = summary(self.model, doc["sor"])
+        checks = [c.__dict__ for c in run_checks(self.model, doc["sor"])]
+        number = self.db.execute("SELECT coalesce(max(number), 0) + 1 FROM version").fetchone()[0]
+        h = content_hash(doc)
+        with _tx(self.db):
+            self.db.execute("INSERT INTO version (number, label, status, created_at, author, note, content_hash, "
+                            "snapshot, results, checks) VALUES (?, ?, 'Draft', ?, ?, ?, ?, ?, ?, ?)",
+                            (number, label.strip(), _now(), self.author, note, h, _pack(doc), _pack(res),
+                             _pack(checks)))
+            _audit(self.db, self.author, "save_version", "Version", "", str(number), None, label, note)
+        return self.version(number)
+
+    def set_version_status(self, number: int, status: str, reason: str = "") -> dict:
+        self._writable()
+        if status not in STATUSES:
+            raise ProjectError(f"Status must be one of {', '.join(STATUSES)}")
+        v = self.version(number)
+        order = {s: i for i, s in enumerate(STATUSES)}
+        if order[status] < order[v["status"]] and v["status"] == "Issued":
+            raise ProjectError("An issued version cannot change")
+        if status == "Issued":
+            checks = _unpack(self.db.execute("SELECT checks FROM version WHERE number=?", (number,)).fetchone()[0])
+            blocking = [c for c in checks if c["severity"] == "Blocking" and not c["passed"]]
+            if blocking:
+                raise ProjectError("Cannot issue: " + "; ".join(f"{c['code']} {c['title']}" for c in blocking))
+            if content_hash(self.version_document(number)) != v["content_hash"]:
+                raise ProjectError("The version's content does not match its hash")
+        with _tx(self.db):
+            if status == "Issued":
+                self.db.execute("UPDATE version SET status=?, issued_at=?, issued_by=? WHERE number=?",
+                                (status, _now(), self.author, number))
+            else:
+                self.db.execute("UPDATE version SET status=? WHERE number=?", (status, number))
+            _audit(self.db, self.author, "version_status", "Version", "status", str(number), v["status"], status,
+                   reason)
+        return self.version(number)
+
+    def versions(self) -> list[dict]:
+        cols = ("number", "label", "status", "created_at", "author", "note", "content_hash", "issued_at", "issued_by")
+        return [dict(zip(cols, r, strict=True)) for r in
+                self.db.execute(f"SELECT {', '.join(cols)} FROM version ORDER BY number")]
+
+    def version(self, number: int) -> dict:
+        for v in self.versions():
+            if v["number"] == number:
+                return v
+        raise ProjectError(f"There is no version {number}")
+
+    def version_document(self, number: int) -> dict:
+        r = self.db.execute("SELECT snapshot FROM version WHERE number=?", (number,)).fetchone()
+        if not r:
+            raise ProjectError(f"There is no version {number}")
+        return _unpack(r[0])
+
+    def version_results(self, number: int) -> dict:
+        r = self.db.execute("SELECT results FROM version WHERE number=?", (number,)).fetchone()
+        if not r:
+            raise ProjectError(f"There is no version {number}")
+        return _unpack(r[0])
+
+    def version_checks(self, number: int) -> list[dict]:
+        r = self.db.execute("SELECT checks FROM version WHERE number=?", (number,)).fetchone()
+        return _unpack(r[0]) if r else []
+
+    def restore_version(self, number: int, reason: str) -> None:
+        """Make a version the working copy again. The current working copy is kept as a new version first."""
+        self._writable()
+        if not reason.strip():
+            raise ProjectError("Restoring a version needs a reason")
+        doc = self.version_document(number)
+        self.save_version(f"Before restoring version {number}", reason)
+        with _tx(self.db):
+            self.db.execute("DELETE FROM row")
+            self.db.execute("DELETE FROM sor_item")
+            self.db.execute("DELETE FROM override")
+            for ent, rows in doc["data"].items():
+                for pos, r in enumerate(rows):
+                    self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (ent, str(r.get("key", ent)), pos,
+                                                                             canonical(r)))
+            for pos, item in enumerate(doc["sor"]):
+                self.db.execute("INSERT INTO sor_item VALUES (?, ?, ?)", (item["code"], pos, canonical(item)))
+            for o in doc["overrides"]:
+                self.db.execute("INSERT INTO override VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                (o["entity"], o["field"], o["key"], o["value"], o["reason"], o["author"],
+                                 o["set_at"]))
+            _audit(self.db, self.author, "restore_version", "Version", "", str(number), None, None, reason)
+        self._reload()
+
+    def model_for_version(self, number: int) -> Model:
+        return model_from_document(self.version_document(number))
+
+    # Internals --------------------------------------------------------------------------
+    def _writable(self) -> None:
+        if self.read_only:
+            raise ProjectError("This project is open read-only")
+
+    def _row(self, entity: str, key: str) -> dict:
+        r = self.db.execute("SELECT data FROM row WHERE entity=? AND key=?", (entity, key)).fetchone()
+        if not r:
+            if self.model.schema[entity].singleton:
+                return {"key": entity}
+            raise ProjectError(f"{entity} has no row '{key}'")
+        return json.loads(r[0])
+
+    def _rows_referring_to(self, entity: str, key: str) -> list[str]:
+        users = []
+        for ent, spec in self.model.schema.entities.items():
+            if ent in CROSS:
+                continue
+            for name, f in spec.fields.items():
+                if f.kind == "ref" and f.target == entity:
+                    users += [f"{ent} {k}" for k, rk in zip(self.model.tables[ent].keys,
+                                                              self.model.tables[ent].ref_keys[name], strict=True)
+                              if rk == key]
+        return users
+
+    def _reload(self) -> None:
+        """Rebuild the model from the file. Used when rows are added, removed or regrouped."""
+        self.model = model_from_document({"data": self.data(), "overrides": self.overrides()})
+        # Singletons not yet stored get a row, so set_value can update them
+        for ent in ("OperatingParameters", "MarkupSet"):
+            if not self.db.execute("SELECT 1 FROM row WHERE entity=?", (ent,)).fetchone() and not self.read_only:
+                self.db.execute("INSERT INTO row VALUES (?, ?, 0, ?)", (ent, ent, canonical({"key": ent})))
+
+
+def model_from_document(doc: dict) -> Model:
+    m = build_model()
+    load_project(m, doc.get("data", {}))
+    for o in doc.get("overrides", []):
+        ent, f, k = o["entity"], o["field"], o["key"]
+        if ent in m.tables and k in m.tables[ent].index:
+            m.overrides.setdefault((ent, f), {})[k] = Override(float(o["value"]), o["reason"], o["author"], o["set_at"])
+            m._mark((ent, f))
+    m.calculate()
+    return m
+
+
+class _tx:
+    """BEGIN IMMEDIATE ... COMMIT, or ROLLBACK on error."""
+
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+
+    def __enter__(self):
+        self.db.execute("BEGIN IMMEDIATE")
+        return self.db
+
+    def __exit__(self, exc_type, exc, tb):
+        self.db.execute("COMMIT" if exc_type is None else "ROLLBACK")
+        return False
+
+
+def _audit(db, author, action, entity="", field="", key="", old=None, new=None, reason="") -> None:
+    db.execute("INSERT INTO audit (at, author, action, entity, field, key, old, new, reason) "
+               "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               (_now(), author, action, entity, field, key,
+                None if old is None else canonical(old), None if new is None else canonical(new), reason or ""))
+
+
+def _migrate(db: sqlite3.Connection, version: int) -> None:
+    # Format 1 is the first; future migrations go here, one step at a time.
+    with _tx(db):
+        db.execute("UPDATE meta SET value=? WHERE name='schema_version'", (json.dumps(SCHEMA_VERSION),))
+
+
+# File lock: the project folder may be shared, so a lock file says who has it open ----------
+def _lock_path(path: Path) -> Path:
+    return path.with_name(path.name + ".lock")
+
+
+def _take_lock(path: Path, author: str) -> None:
+    lp = _lock_path(path)
+    me = {"user": author, "host": socket.gethostname(), "pid": os.getpid(), "at": _now()}
+    if lp.exists():
+        try:
+            holder = json.loads(lp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            holder = {}
+        same = holder.get("host") == me["host"] and holder.get("user") == author
+        stale = _is_stale(holder)
+        if not (same or stale):
+            raise LockedError(holder)
+    lp.write_text(json.dumps(me), encoding="utf-8")
+
+
+def _is_stale(holder: dict) -> bool:
+    try:
+        at = datetime.fromisoformat(holder["at"])
+    except (KeyError, ValueError, TypeError):
+        return True
+    if datetime.now(UTC) - at > LOCK_STALE_AFTER:
+        return True
+    if holder.get("host") == socket.gethostname():
+        try:
+            os.kill(int(holder["pid"]), 0)
+        except (OSError, ValueError, KeyError):
+            return True
+    return False
+
+
+def _release_lock(path: Path, author: str) -> None:
+    lp = _lock_path(path)
+    try:
+        holder = json.loads(lp.read_text(encoding="utf-8"))
+        if holder.get("user") == author and holder.get("host") == socket.gethostname():
+            lp.unlink()
+    except (OSError, ValueError):
+        pass
