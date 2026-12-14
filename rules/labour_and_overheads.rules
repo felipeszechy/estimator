@@ -45,14 +45,31 @@ Labour.hourly_sell_rate [AUD/h] "Sell Rate per Hour" = dayworks_hourly_cost * Ma
 Labour.shift_sell_rate [AUD/shift] "Sell Rate per Shift" = hourly_sell_rate * shift_hours
 Labour.monthly_sell_rate [AUD/month] "Sell Rate per Month" = dayworks_monthly_cost * MarkupSet.sell_factor
 
-# Fixed manning: positions with a headcount and a start and end period. A blank headcount
-# means the position is not on fixed manning (equipment operators, for example).
+# Manning by period. Fixed manning comes from a headcount with a start and end period; equipment
+# operators and maintainers come from the hours of the machines they run (Equipment Schedule).
 LabourPeriod.active [] "Active" =
     if_error(period.number >= position.start_period and period.number <= position.end_period, 0)
-LabourPeriod.headcount [] "Headcount" = active * if_error(position.headcount, 0)
-LabourPeriod.hours [h] "Labour Hours" =
-    headcount * position.working_shifts * position.shift_hours * period.months
-LabourPeriod.cost [AUD] "Manning Cost" = headcount * position.monthly_cost * period.months
+LabourPeriod.fixed_headcount [] "Fixed Headcount" = active * if_error(position.headcount, 0)
+LabourPeriod.fixed_hours [h] "Fixed Manning Hours" =
+    fixed_headcount * position.working_shifts * position.shift_hours * period.months
+LabourPeriod.equipment_hours [h] "Equipment Labour Hours" =
+    sum(EquipmentPeriod.operator_hours by operator_period) + sum(EquipmentPeriod.maintenance_hours by maintainer_period)
+LabourPeriod.equipment_headcount_exact [] "Equipment Headcount, Exact" =
+    if_error(equipment_hours / (position.roster_factor * 24 [h/d] * period.days), 0)
+LabourPeriod.equipment_headcount [] "Equipment Headcount" =
+    if(position.round_headcount == "Yes", round_up(equipment_headcount_exact), equipment_headcount_exact)
+LabourPeriod.headcount [] "Headcount" = fixed_headcount + equipment_headcount
+LabourPeriod.hours [h] "Labour Hours" = fixed_hours + equipment_hours
+LabourPeriod.mandays [d] "Mandays" = headcount * position.working_shifts * period.months * 1 [d/shift]
+LabourPeriod.round_trips [trip] "Round Trips" = headcount * position.trips_per_month * period.months
+# Fixed manning is a cost of its own; equipment labour is already in the equipment rates, so only the
+# people added by rounding up are charged here.
+LabourPeriod.rounding_cost [AUD] "Cost of Rounding Up" =
+    (equipment_headcount - equipment_headcount_exact) * position.monthly_cost * period.months
+LabourPeriod.cost [AUD] "Manning Cost" = fixed_headcount * position.monthly_cost * period.months + rounding_cost
+
+Labour.total_hours [h] "Labour Hours" = sum(LabourPeriod.hours by position)
+Labour.peak_headcount [] "Peak Headcount" = maximum(LabourPeriod.headcount by position)
 
 IndirectPeriod.active [] "Active" = period.number >= item.start_period and period.number <= item.end_period
 IndirectPeriod.cost [AUD] "Indirect Cost" = active * item.monthly_cost * period.months

@@ -97,7 +97,7 @@ def test_versions_issue_and_freeze(project):
 
 def test_a_version_with_blocking_failures_cannot_be_issued(project):
     block = project.data()["Block"][0]["key"]
-    project.set_value("Block", block, "fleet", "NO-SUCH-FLEET", "Test")
+    project.set_value("Block", block, "fleet", "", "Test: block without a fleet")
     project.save_version("Broken")
     with pytest.raises(ProjectError, match="Cannot issue"):
         project.set_version_status(1, "Issued")

@@ -56,9 +56,9 @@ def test_trace_checks_rates_periods_fleets(client):
     tr = client.get(f"/api/trace?entity=Block&field=load_and_haul_cost&key={key}").json()
     assert tr["rule"] and tr["inputs"] and tr["affects"] > 0
     ch = client.get("/api/checks").json()
-    assert ch["can_issue"] and len(ch["checks"]) == 12
+    assert ch["can_issue"] and len(ch["checks"]) == 16
     rates = client.get("/api/rates").json()
-    assert len(rates["lines"]) == 6
+    assert len(rates["lines"]) == 9
     per = client.get("/api/periods").json()
     assert len(per["keys"]) == 31 and "total_cost" in per["series"]
     fl = client.get("/api/fleets").json()

@@ -1,0 +1,170 @@
+"""Equipment schedule, utilisation, ancillaries, drill string, pre-split, miscellaneous work,
+dayworks and the format 3 upgrade. All data is synthetic."""
+
+import copy
+from itertools import pairwise
+
+import pytest
+
+from estimator.domain.project import build_model, load_project
+from estimator.migrations import upgrade_data
+from estimator.pricing import build_rates
+from estimator.sample import sample_project
+from estimator.store import Project, ProjectError
+
+
+@pytest.fixture(scope="module")
+def doc():
+    return sample_project()
+
+
+@pytest.fixture(scope="module")
+def m(doc):
+    return load_project(build_model(), doc["data"])
+
+
+def periods(m):
+    t = m.tables["Period"]
+    return sorted(t.keys, key=lambda k: m.value("Period", "number", k))
+
+
+def test_utilisation_from_availability_and_shift_losses(m, doc):
+    p = doc["data"]["OperatingParameters"][0]
+    weekly = p["hours_per_shift"] * p["shifts_per_day"] * 7 * 60
+    lost = sum(r["minutes"] * (1 if r["basis"] == "Per Week" else p["shifts_per_day"] * 7)
+               for r in doc["data"]["ShiftLoss"])
+    expected = (weekly * p["base_availability"] / 100 - lost) / weekly
+    assert m.value("OperatingParameters", "utilisation") == pytest.approx(expected * 100)
+
+
+def test_units_on_site_never_fall_until_the_end_and_all_leave_at_the_end(m):
+    keys = periods(m)
+    units = [m.value("EquipmentPeriod", "units_on_site", f"EX250|{k}") for k in keys]
+    assert all(b >= a for a, b in pairwise(units))
+    mob = sum(m.value("EquipmentPeriod", "mobilisations", f"EX250|{k}") for k in keys)
+    demob = sum(m.value("EquipmentPeriod", "demobilisations", f"EX250|{k}") for k in keys)
+    assert mob == demob == max(units)
+    assert m.value("EquipmentModel", "peak_units", "EX250") == max(units)
+
+
+def test_units_needed_cover_the_operating_hours(m):
+    for k in periods(m):
+        hours = m.value("EquipmentPeriod", "operating_hours", f"RT136|{k}")
+        cap = m.value("EquipmentModel", "monthly_hours", "RT136") * m.value("Period", "months", k)
+        assert m.value("EquipmentPeriod", "units_needed", f"RT136|{k}") * cap >= hours - 1e-6
+
+
+def test_equipment_hours_add_up_from_every_kind_of_work(m):
+    loader = m.value("Fleet", "loader_hours", "F1")
+    total = sum(m.value("EquipmentPeriod", "production_hours", f"EX250|{k}") for k in periods(m))
+    assert total == pytest.approx(loader)
+    dozer_ancillary = sum(m.value("EquipmentPeriod", "ancillary_hours", f"DZ65|{k}") for k in periods(m))
+    assert dozer_ancillary == pytest.approx(1.0 * loader + 0.5 * m.value("Fleet", "loader_hours", "F2"))
+    assert sum(m.value("EquipmentPeriod", "misc_hours", f"DZ65|{k}") for k in periods(m)) > 0
+
+
+def test_ancillary_cost_is_charged_on_loader_hours(m):
+    rate = m.value("Fleet", "ancillary_rate", "F1")
+    expected = sum(u * m.value("EquipmentModel", "operating_rate", e)
+                   for e, u in (("DZ65", 1.0), ("GR16", 0.5), ("WC50", 0.5)))
+    assert rate == pytest.approx(expected)
+
+
+def test_operators_follow_equipment_hours(m):
+    keys = periods(m)
+    hours = sum(m.value("EquipmentPeriod", "operator_hours", f"{e}|{k}")
+                for e in ("RT136", "RT90", "WC50") for k in keys)
+    assert sum(m.value("LabourPeriod", "equipment_hours", f"TRO|{k}") for k in keys) == pytest.approx(hours)
+    k = keys[10]
+    exact = m.value("LabourPeriod", "equipment_headcount_exact", f"TRO|{k}")
+    assert m.value("LabourPeriod", "equipment_headcount", f"TRO|{k}") == pytest.approx(-(-exact // 1))
+
+
+def test_wear_depends_on_weathering(m):
+    rows = m.tables["Block"].keys
+    ox = next(k for k in rows if k.endswith("OXW"))
+    fr = next(k for k in rows if k.endswith("FRW"))
+    assert m.value("Block", "truck_wear_rate", ox) == 24
+    assert m.value("Block", "truck_wear_rate", fr) == 40
+
+
+def test_drill_string_cost_and_redrill(m, doc):
+    comps = doc["data"]["DrillStringComponent"]
+    assert m.value("DrillString", "cost_per_metre", "DS165") == pytest.approx(sum(c["unit_cost"] / c["life"] for c in comps))
+    no = m.value("BlastPattern", "drill_yield", "BP-TR")
+    fr = m.value("BlastPattern", "drill_yield", "BP-FR")
+    assert fr == pytest.approx(4.4 * 5.1 * 10 / ((10 + 1.1) * 1.03))
+    assert no > fr
+
+
+def test_presplit_only_where_a_wall_area_is_given(m):
+    rows = m.tables["Block"].keys
+    with_ps = [k for k in rows if m.tables["Block"].ref_keys["presplit_design"][m.tables["Block"].index[k]]]
+    without = next(k for k in rows if k not in with_ps)
+    assert with_ps
+    assert m.value("Block", "presplit_cost", with_ps[0]) == pytest.approx(
+        1_800 * m.value("PreSplitDesign", "cost_per_square_metre", "PS-102"))
+    assert m.value("Block", "presplit_cost", without) == 0
+
+
+def test_miscellaneous_work_is_priced_and_recovered(m, doc):
+    clearing = m.value("MiscActivity", "cost", "M-CLR")
+    rate = m.value("EquipmentModel", "operating_rate", "DZ65")
+    assert clearing == pytest.approx(36 / 0.45 * rate + 36 * 350)
+    lines, coverage = build_rates(m, doc["sor"])
+    e11 = next(x for x in lines if x.code == "E1.1")
+    assert e11.quantity == pytest.approx(36)
+    assert e11.cost == pytest.approx(clearing)
+    for source, c in coverage.items():
+        assert c["unrecovered"] == pytest.approx(0, abs=1e-6), source
+        assert c["recovered_twice"] == 0, source
+
+
+def test_period_costs_add_up_to_the_project_total(m):
+    total = sum(m.value("Period", "total_cost", k) for k in periods(m))
+    assert total == pytest.approx(m.value("Totals", "total_cost"))
+    fuel = [m.value("Period", "cumulative_fuel_litres", k) for k in periods(m)]
+    assert fuel[-1] == pytest.approx(m.value("Totals", "fuel_litres"))
+
+
+def test_dayworks_rates(m):
+    sell = m.value("MarkupSet", "sell_factor")
+    assert m.value("DayworksItem", "dayworks_rate", "DW-EX250") == pytest.approx(
+        m.value("EquipmentModel", "full_rate", "EX250") * sell)
+    assert m.value("DayworksItem", "standby_rate", "DW-EX250") < m.value("DayworksItem", "dayworks_rate", "DW-EX250")
+    assert m.value("DayworksItem", "dayworks_rate", "DW-FIT") == pytest.approx(m.value("Labour", "hourly_sell_rate", "FIT"))
+
+
+def test_whole_model_is_current(m):
+    assert m.verify_against_full_recalculation() == []
+
+
+def test_format_2_equipment_is_upgraded_without_changing_cost(doc):
+    data = copy.deepcopy(doc["data"])
+    for r in data["EquipmentModel"]:
+        r["maintenance_rate"] = r.pop("minors_rate") + r.pop("majors_rate") + r.pop("oil_and_lubricants_rate")
+        r["tyre_rate"] = r.pop("wear_transitional")
+        r.pop("wear_oxide")
+        r.pop("wear_fresh")
+    up = upgrade_data(data)
+    ex = next(r for r in up["EquipmentModel"] if r["key"] == "EX250")
+    assert ex["minors_rate"] == 58 + 72 + 21 and ex["majors_rate"] == 0
+    assert ex["wear_oxide"] == ex["wear_fresh"] == 14
+    assert "maintenance_rate" not in ex and "tyre_rate" not in ex
+    assert upgrade_data(up) is up
+
+
+def test_reference_edits_recalculate_and_are_checked(tmp_path, doc):
+    p = Project.create(tmp_path / "t.estimator", copy.deepcopy(doc), author="t")
+    try:
+        before = p.model.value("Fleet", "loader_hours", "F2")
+        block = next(b["key"] for b in p.data()["Block"] if b["fleet"] == "F1")
+        p.set_value("Block", block, "fleet", "F2", "Move block to fleet 2")
+        assert p.model.value("Fleet", "loader_hours", "F2") > before
+        assert p.model.verify_against_full_recalculation() == []
+        with pytest.raises(ProjectError):
+            p.set_value("Block", block, "fleet", "F9")
+        with pytest.raises(ProjectError):
+            p.set_value("BlockQuantity", p.data()["BlockQuantity"][0]["key"], "fleet_period", "x")
+    finally:
+        p.close()

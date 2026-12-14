@@ -99,6 +99,32 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
                            f"{len(old)} overrides older than 30 days" if old else "", old[:20]))
     out.append(CheckResult("K12", "Overrides in this version", INFORMATION, True,
                            f"{n_over} overrides, each with a reason"))
+
+    util, eu = _num(m, "OperatingParameters", "utilisation")
+    out.append(CheckResult("K13", "Utilisation is between 40% and 100%", WARNING, not eu and 40 <= util <= 100,
+                           f"cannot calculate: {eu}" if eu else f"utilisation {util:.1f}%"))
+
+    lab = m.tables["Labour"]
+    hours, _ = m.column("Labour", "total_hours")
+    cost, ecost = m.column("Labour", "hourly_cost")
+    unpaid = [lab.keys[i] for i in range(lab.n) if hours[i] > 0 and (ecost[i] or not cost[i] > 0)]
+    out.append(CheckResult("K14", "Every position that works equipment hours has an hourly cost", WARNING,
+                           not unpaid, f"{len(unpaid)} positions without an hourly cost" if unpaid else "",
+                           [f"Labour.hourly_cost[{k}]" for k in unpaid[:20]]))
+
+    ep = m.tables["EquipmentPeriod"]
+    short, _ = m.column("EquipmentPeriod", "minimum_hours_cost")
+    below = [ep.keys[i] for i in np.nonzero(short > 0.5)[0]]
+    out.append(CheckResult("K15", "Equipment works at least its minimum paid hours", WARNING, not below,
+                           f"AUD {short.sum():,.0f} paid for idle hours in {len(below)} machine-periods" if below else "",
+                           [f"EquipmentPeriod.minimum_hours_cost[{k}]" for k in below[:20]]))
+
+    ri = m.tables["ResponsibilityItem"]
+    blank = [ri.keys[i] for i in range(ri.n)
+             if not (ri.texts["contractor"][i] or "").strip() and not (ri.texts["principal"][i] or "").strip()]
+    out.append(CheckResult("K16", "Every responsibility item names who supplies it", WARNING, not blank,
+                           f"{len(blank)} items without a contractor or principal entry" if blank else "",
+                           [f"ResponsibilityItem.contractor[{k}]" for k in blank[:20]]))
     return out
 
 

@@ -20,7 +20,7 @@ DEFAULT_DRIVERS = [
     ("OperatingParameters", "diesel_price", "Diesel Price"),
     ("Labour", "base_pay", "Labour Base Pay"),
     ("EquipmentModel", "capital_cost", "Equipment Capital Cost"),
-    ("EquipmentModel", "maintenance_rate", "Maintenance Rates"),
+    ("EquipmentModel", "minors_rate", "Equipment Minor Repair Rates"),
     ("EquipmentModel", "fuel_burn", "Fuel Burn"),
     ("EquipmentModel", "efficiency", "Equipment Efficiency"),
     ("EquipmentModel", "cycle_time", "Loader Cycle Time"),

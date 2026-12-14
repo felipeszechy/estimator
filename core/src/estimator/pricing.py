@@ -13,11 +13,12 @@ import numpy as np
 
 from .engine import Model
 
-COST_SOURCES = ("load_and_haul", "drill_and_blast", "labour", "indirect", "establishment")
+COST_SOURCES = ("load_and_haul", "drill_and_blast", "labour", "indirect", "establishment", "equipment_fixed",
+                "equipment_mobilisation", "equipment_demobilisation", "support_equipment", "miscellaneous")
 # Earlier files called the labour source "staff".
 SOURCE_ALIASES = {"staff": "labour"}
-QUANTITY_SOURCES = ("volume", "wet_mass", "blasted_volume", "operating_months", "lump_sum")
-FILTERS = ("scope", "material_class", "destination", "fleet", "pit", "department")
+QUANTITY_SOURCES = ("volume", "wet_mass", "blasted_volume", "operating_months", "lump_sum", "misc_quantity")
+FILTERS = ("scope", "material_class", "destination", "fleet", "pit", "department", "group", "activity")
 
 
 @dataclass
@@ -67,6 +68,22 @@ def collect_facts(m: Model) -> dict[str, Facts]:
     item = ep.refs["item"]
     facts["establishment"] = Facts("establishment", m.column("EstablishmentPeriod", "cost")[0],
                                    {"scope": _texts(m, "EstablishmentItem", "scope", item)})
+    eq = t["EquipmentPeriod"].refs["equipment"]
+    eq_attrs = {"department": _texts(m, "EquipmentModel", "department", eq),
+                "group": _texts(m, "EquipmentModel", "group", eq)}
+    for source, column in (("equipment_fixed", "fixed_cost"), ("equipment_mobilisation", "mobilisation_only_cost"),
+                           ("equipment_demobilisation", "demobilisation_cost")):
+        facts[source] = Facts(source, m.column("EquipmentPeriod", column)[0], eq_attrs)
+    item = t["SupportEquipmentPeriod"].refs["item"]
+    facts["support_equipment"] = Facts("support_equipment", m.column("SupportEquipmentPeriod", "cost")[0],
+                                       {"scope": _texts(m, "SupportEquipment", "scope", item),
+                                        "department": _texts(m, "SupportEquipment", "department", item)})
+    act = t["MiscActivityPeriod"].refs["activity"]
+    facts["miscellaneous"] = Facts("miscellaneous", m.column("MiscActivityPeriod", "cost")[0],
+                                   {"scope": _texts(m, "MiscActivity", "scope", act),
+                                    "department": _texts(m, "MiscActivity", "department", act),
+                                    "activity": [m.tables["MiscActivity"].keys[i] for i in act]},
+                                   {"quantity": m.column("MiscActivityPeriod", "quantity")[0]})
     return facts
 
 
@@ -120,6 +137,9 @@ def build_rates(m: Model, items: list[dict]) -> tuple[list[RateLine], dict]:
             qty = 1.0
         elif qs == "operating_months":
             qty = operating_months
+        elif qs == "misc_quantity":
+            mask = _mask(facts["miscellaneous"], q)
+            qty = float(facts["miscellaneous"].measures["quantity"][mask].sum())
         elif qs in ("volume", "wet_mass", "blasted_volume"):
             mask = _mask(facts["load_and_haul"], q)
             qty = float(facts["load_and_haul"].measures[qs][mask].sum())

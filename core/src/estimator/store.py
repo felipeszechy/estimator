@@ -31,7 +31,7 @@ from .engine.runtime import Override
 from .migrations import upgrade_document
 from .results import summary
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 STATUSES = ("Draft", "In Review", "Issued")
 LOCK_STALE_AFTER = timedelta(hours=12)
@@ -249,6 +249,12 @@ class Project:
             raise ProjectError(f"{entity} has no field '{field}'")
         if f.kind == "calc":
             raise ProjectError(f"{entity}.{field} is calculated: set an override with a reason instead")
+        if f.derived:
+            raise ProjectError(f"{entity}.{field} is filled in from other rows and cannot be typed")
+        if f.kind == "ref" and value not in (None, ""):
+            value = str(value).strip()
+            if not self.db.execute("SELECT 1 FROM row WHERE entity=? AND key=?", (f.target, value)).fetchone():
+                raise ProjectError(f"{f.label or field}: {f.target} has no row '{value}'")
         row = self._row(entity, key)
         old = row.get(field)
         if f.kind == "text" and f.choices and value not in (None, ""):
@@ -265,7 +271,8 @@ class Project:
         with _tx(self.db):
             self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
             _audit(self.db, self.author, "input", entity, field, key, old, value, reason)
-        if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS or f.kind == "text":
+        # Text and references can change which rows add up where, so the whole model is rebuilt.
+        if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS or f.kind in ("text", "ref"):
             self._reload()
         else:
             self.model.set_input(entity, key, field, value, self.author, reason)
@@ -520,7 +527,7 @@ def _audit(db, author, action, entity="", field="", key="", old=None, new=None, 
 def _migrate(db: sqlite3.Connection, version: int) -> None:
     """Bring the working copy up to the current format. Saved versions are upgraded when they are read."""
     with _tx(db):
-        if version < 2:
+        if version < SCHEMA_VERSION:
             data: dict[str, list[dict]] = {}
             for ent, d in db.execute("SELECT entity, data FROM row ORDER BY entity, position"):
                 data.setdefault(ent, []).append(json.loads(d))
@@ -538,8 +545,13 @@ def _migrate(db: sqlite3.Connection, version: int) -> None:
                 db.execute("INSERT INTO override VALUES (?, ?, ?, ?, ?, ?, ?)", tuple(o[c] for c in cols))
             for pos, item in enumerate(doc["sor"]):
                 db.execute("INSERT INTO sor_item VALUES (?, ?, ?)", (item["code"], pos, canonical(item)))
-            _audit(db, "Estimator", "migrate", "Labour", "", "", None, None,
-                   "Roles and staff positions merged into one Labour table; review the pay build-up")
+            if version < 2:
+                _audit(db, "Estimator", "migrate", "Labour", "", "", None, None,
+                       "Roles and staff positions merged into one Labour table; review the pay build-up")
+            if version < 3:
+                _audit(db, "Estimator", "migrate", "EquipmentModel", "", "", None, None,
+                       "Maintenance split into minor and major repairs, attachments and oil; tyre rate applied "
+                       "to wear parts and tyres for every weathering; review the equipment rates")
         db.execute("UPDATE meta SET value=? WHERE name='schema_version'", (json.dumps(SCHEMA_VERSION),))
 
 

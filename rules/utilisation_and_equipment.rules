@@ -1,0 +1,87 @@
+# Utilisation, equipment schedule, support equipment, miscellaneous work and dayworks.
+
+# Utilisation -------------------------------------------------------------------------------
+# Scheduled time less mechanical availability and the time lost every shift and every week.
+ShiftLoss.weekly_minutes [min] "Minutes Lost per Week" =
+    if(basis == "Per Week", minutes, minutes / 1 [shift] * OperatingParameters.shifts_per_day * 7 [d])
+OperatingParameters.scheduled_weekly_hours [h] "Scheduled Hours per Week" =
+    hours_per_shift * shifts_per_day * 7 [d]
+OperatingParameters.weekly_losses [min] "Time Lost per Week" = sum(ShiftLoss.weekly_minutes by parameters)
+OperatingParameters.utilisation [%] "Utilisation" =
+    (scheduled_weekly_hours * base_availability - weekly_losses) / scheduled_weekly_hours
+OperatingParameters.production_labour_factor [] "Operator Hours per Machine Hour" = 1 / utilisation
+OperatingParameters.standard_month_hours [h/month] "Standard Operating Hours per Month" =
+    hours_per_shift * shifts_per_day * 365 [d] / 12 [month] * utilisation
+
+# Equipment hours by period, from every kind of work ------------------------------------------
+FleetPeriod.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by fleet_period)
+FleetPeriod.truck_hours [h] "Truck Hours" = sum(BlockQuantity.truck_hours by fleet_period)
+FleetPeriod.volume [bcm] "Volume" = sum(BlockQuantity.volume by fleet_period)
+PatternPeriod.drill_hours [h] "Drill Hours" = sum(BlockQuantity.drill_hours by pattern_period)
+PreSplitPeriod.drill_hours [h] "Drill Hours" = sum(BlockQuantity.presplit_drill_hours by presplit_period)
+
+FleetAncillaryPeriod.hours [h] "Operating Hours" = item.units_per_loader * fleet_period.loader_hours
+
+SupportEquipmentPeriod.active [] "Active" =
+    if_error(period.number >= item.start_period and period.number <= item.end_period, 0)
+SupportEquipmentPeriod.units [] "Units" = active * item.units
+SupportEquipmentPeriod.hours [h] "Operating Hours" =
+    units * if_error(item.hours_per_month, item.equipment.monthly_hours) * period.months
+SupportEquipmentPeriod.cost [AUD] "Support Equipment Cost" = hours * item.equipment.operating_rate
+
+MiscActivityPeriod.quantity [] "Quantity" = sum(MiscQuantity.quantity by activity_period)
+MiscEquipmentPeriod.hours [h] "Operating Hours" = activity_period.quantity / item.productivity
+MiscEquipmentPeriod.cost [AUD] "Equipment Cost" = hours * item.equipment.operating_rate
+MiscActivityPeriod.equipment_cost [AUD] "Equipment Cost" = sum(MiscEquipmentPeriod.cost by activity_period)
+MiscActivityPeriod.other_cost [AUD] "Materials and Other Cost" = quantity * activity.other_cost_per_unit
+MiscActivityPeriod.cost [AUD] "Miscellaneous Cost" = equipment_cost + other_cost
+MiscActivity.quantity [] "Quantity" = sum(MiscActivityPeriod.quantity by activity)
+MiscActivity.cost [AUD] "Cost" = sum(MiscActivityPeriod.cost by activity)
+MiscActivity.cost_per_unit [AUD] "Cost per Unit" = if_error(cost / quantity, 0 [AUD])
+
+# Equipment schedule ---------------------------------------------------------------------------
+EquipmentPeriod.production_hours [h] "Production Hours" =
+    sum(FleetPeriod.loader_hours by loader_period) + sum(FleetPeriod.truck_hours by truck_period)
+    + sum(PatternPeriod.drill_hours by drill_period) + sum(PreSplitPeriod.drill_hours by drill_period)
+EquipmentPeriod.ancillary_hours [h] "Ancillary Hours" = sum(FleetAncillaryPeriod.hours by equipment_period)
+EquipmentPeriod.support_hours [h] "Support Hours" = sum(SupportEquipmentPeriod.hours by equipment_period)
+EquipmentPeriod.misc_hours [h] "Miscellaneous Work Hours" = sum(MiscEquipmentPeriod.hours by equipment_period)
+EquipmentPeriod.operating_hours [h] "Operating Hours" =
+    production_hours + ancillary_hours + support_hours + misc_hours
+EquipmentPeriod.units_required [] "Units Required" =
+    if_error(operating_hours / (equipment.monthly_hours * period.months), 0)
+EquipmentPeriod.units_needed [] "Units Needed, Whole" = round_up(units_required)
+# Machines stay until the end of the project unless the model says to send them away when idle.
+EquipmentPeriod.units_on_site [] "Units on Site" =
+    if(equipment.demobilisation == "When Not Required", units_needed, running_max(units_needed, equipment))
+EquipmentPeriod.mobilisations [] "Units Mobilised" =
+    max(units_on_site - previous(units_on_site, equipment), 0)
+EquipmentPeriod.demobilisations [] "Units Demobilised" =
+    max(previous(units_on_site, equipment) - units_on_site, 0) + if(period.is_last, units_on_site, 0)
+EquipmentPeriod.mobilisation_only_cost [AUD] "Mobilisation Cost" = mobilisations * equipment.mobilisation_cost
+EquipmentPeriod.demobilisation_cost [AUD] "Demobilisation Cost" = demobilisations * equipment.demobilisation_cost
+EquipmentPeriod.mobilisation_cost [AUD] "Mobilisation and Demobilisation Cost" =
+    mobilisation_only_cost + demobilisation_cost
+EquipmentPeriod.fixed_ownership_cost [AUD] "Fixed Ownership Cost" =
+    if(equipment.ownership_basis == "Fixed",
+       units_on_site * equipment.ownership_rate * equipment.monthly_hours * period.months, 0 [AUD])
+# Hours below the minimum paid per machine on site are charged at the ownership rate.
+EquipmentPeriod.minimum_hours_shortfall [h] "Hours below Minimum" =
+    max(units_on_site * equipment.minimum_hours_per_month * period.months - operating_hours, 0 [h])
+EquipmentPeriod.minimum_hours_cost [AUD] "Minimum Hours Cost" =
+    if(equipment.ownership_basis == "Fixed", 0 [AUD], minimum_hours_shortfall * equipment.ownership_rate)
+EquipmentPeriod.fixed_cost [AUD] "Equipment Fixed Cost" = fixed_ownership_cost + minimum_hours_cost
+EquipmentPeriod.capital_expenditure [AUD] "Capital Expenditure" = mobilisations * equipment.capital_cost
+EquipmentPeriod.fuel_litres [L] "Diesel" = operating_hours * equipment.fuel_burn
+EquipmentPeriod.operator_hours [h] "Operator Hours" = operating_hours * equipment.operator_labour_factor
+EquipmentPeriod.maintenance_hours [h] "Maintenance Labour Hours" = operating_hours * equipment.maintenance_labour_factor
+
+EquipmentModel.operating_hours [h] "Operating Hours" = sum(EquipmentPeriod.operating_hours by equipment)
+EquipmentModel.peak_units [] "Peak Units on Site" = maximum(EquipmentPeriod.units_on_site by equipment)
+EquipmentModel.fuel_litres [L] "Diesel" = sum(EquipmentPeriod.fuel_litres by equipment)
+
+# Dayworks -------------------------------------------------------------------------------------
+DayworksItem.dayworks_rate [AUD/h] "Dayworks Rate" =
+    if_error(labour.hourly_sell_rate, equipment.dayworks_rate)
+DayworksItem.standby_rate [AUD/h] "Standby Rate" =
+    if_error(labour.hourly_sell_rate, equipment.standby_rate)

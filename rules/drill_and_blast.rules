@@ -1,16 +1,37 @@
 # Drill and Blast rules.
 
+DrillStringComponent.cost_per_metre [AUD/m] "Cost per Metre" = unit_cost / life
+DrillString.cost_per_metre [AUD/m] "Cost per Metre" = sum(DrillStringComponent.cost_per_metre by drill_string)
+
 BlastPattern.hole_length [m] "Hole Length" = bench_height + subdrill
 BlastPattern.volume_per_hole [bcm] "Volume per Hole" = burden * spacing * bench_height * 1 [bcm/m**3]
-BlastPattern.drill_yield [bcm/m] "Drill Yield" = volume_per_hole / hole_length
-BlastPattern.charge_length [m] "Charge Length" = hole_length - stemming
+BlastPattern.drill_yield [bcm/m] "Drill Yield" = volume_per_hole / (hole_length * (1 + redrill))
+BlastPattern.charge_length [m] "Charge Length" = hole_length - stemming - decking
 BlastPattern.charge_per_hole [kg] "Charge per Hole" =
     charge_length * hole_diameter ^ 2 * 3.14159265358979 / 4 * explosive_density
 BlastPattern.powder_factor [kg/bcm] "Powder Factor" = charge_per_hole / volume_per_hole
 BlastPattern.explosive_cost_rate [AUD/bcm] "Explosive Cost per bcm" = powder_factor * explosive_price
-BlastPattern.accessories_cost_rate [AUD/bcm] "Accessories Cost per bcm" = accessories_per_hole / volume_per_hole
+BlastPattern.accessories_cost_per_hole [AUD] "Accessories per Hole" =
+    detonators_per_hole * detonator_price + boosters_per_hole * booster_price
+    + surface_delays_per_hole * surface_delay_price + accessories_per_hole + stemming * stemming_cost
+BlastPattern.accessories_cost_rate [AUD/bcm] "Accessories Cost per bcm" = accessories_cost_per_hole / volume_per_hole
+BlastPattern.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
+    if_error(drill_string.cost_per_metre, drill_string_cost)
 BlastPattern.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
-    drill.operating_rate / penetration_rate + drill_string_cost
+    drill.operating_rate / penetration_rate + string_cost_per_metre
+
+PreSplitDesign.hole_length [m] "Hole Length" = bench_height + subdrill
+PreSplitDesign.holes_per_square_metre [1/m**2] "Holes per Square Metre of Wall" = 1 / (spacing * bench_height)
+PreSplitDesign.metres_per_square_metre [m/m**2] "Drilling per Square Metre of Wall" =
+    holes_per_square_metre * hole_length * (1 + redrill)
+PreSplitDesign.charge_per_hole [kg] "Charge per Hole" = (hole_length - stemming) * charge_per_metre
+PreSplitDesign.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
+    if_error(drill_string.cost_per_metre, drill_string_cost)
+PreSplitDesign.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
+    drill.operating_rate / penetration_rate + string_cost_per_metre
+PreSplitDesign.cost_per_square_metre [AUD/m**2] "Cost per Square Metre of Wall" =
+    metres_per_square_metre * drill_cost_per_metre
+    + holes_per_square_metre * (charge_per_hole * explosive_price + accessories_per_hole)
 
 Block.blasted_volume [bcm] "Blasted Volume" = volume * blast_share
 Block.drill_metres [m] "Drill Metres" = blasted_volume / blast_pattern.drill_yield
@@ -20,7 +41,14 @@ Block.explosive_mass [kg] "Explosive Mass" = blasted_volume * blast_pattern.powd
 Block.drill_cost [AUD] "Drill Cost" = drill_metres * blast_pattern.drill_cost_per_metre
 Block.blasting_cost [AUD] "Blasting Cost" =
     blasted_volume * (blast_pattern.explosive_cost_rate + blast_pattern.accessories_cost_rate)
-Block.drill_and_blast_cost [AUD] "Drill and Blast Cost" = drill_cost + blasting_cost
+# Pre-split applies only where the block has a wall area; a blank design then means no pre-split.
+Block.presplit_drill_metres [m] "Pre-split Drill Metres" =
+    if(presplit_area > 0 [m**2], presplit_area * presplit_design.metres_per_square_metre, 0 [m])
+Block.presplit_drill_hours [h] "Pre-split Drill Hours" =
+    if(presplit_area > 0 [m**2], presplit_drill_metres / presplit_design.penetration_rate, 0 [h])
+Block.presplit_cost [AUD] "Pre-split Cost" =
+    if(presplit_area > 0 [m**2], presplit_area * presplit_design.cost_per_square_metre, 0 [AUD])
+Block.drill_and_blast_cost [AUD] "Drill and Blast Cost" = drill_cost + blasting_cost + presplit_cost
 Block.drill_and_blast_rate [AUD/bcm] "Drill and Blast Cost per bcm" = drill_and_blast_cost / volume
 
 Block.direct_cost [AUD] "Direct Cost" = load_and_haul_cost + drill_and_blast_cost

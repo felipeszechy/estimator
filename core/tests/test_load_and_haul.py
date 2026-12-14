@@ -69,4 +69,4 @@ def test_client_supplied_diesel_removes_fuel_cost(model):
 def test_trace_of_block_cost_reaches_equipment(model):
     t = model.trace("Block", "truck_cost", "B1", depth=2)
     names = {(i["entity"], i["field"]) for i in t["inputs"]}
-    assert ("EquipmentModel", "operating_rate") in names
+    assert ("EquipmentModel", "base_operating_rate") in names

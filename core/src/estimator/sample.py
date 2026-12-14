@@ -27,7 +27,7 @@ def labour_row(key: str, title: str, department: str, pay_type: str, base_pay: f
     """A Labour row with the usual site defaults: FIFO, camp, 12-hour shifts, and 20 (staff) or 25 (wages) days of annual leave plus 1 long service and 5 sick days."""
     salaried = pay_type == "Salary"
     row = {"key": key, "title": title, "department": department, "pay_type": pay_type,
-           "fifo": "Yes", "camp": "Yes", "scope": scope,
+           "fifo": "Yes", "camp": "Yes", "scope": scope or department,
            "roster_on": roster[0], "roster_off": roster[1], "shift_hours": 12,
            "annual_leave": 20 if salaried else 25, "long_service_leave": 1, "sick_leave": 5,
            "base_pay": base_pay, "pay_basis": "Yearly" if salaried else "Hourly",
@@ -38,6 +38,29 @@ def labour_row(key: str, title: str, department: str, pay_type: str, base_pay: f
     if headcount is not None:
         row.update(headcount=headcount, start_period=start, end_period=end)
     return row
+
+
+def equipment_row(key: str, description: str, group: str, department: str, operator: str,
+                  maintenance_labour: float, capital: float, residual: float, *, minors: float, majors: float,
+                  oil: float, wear: tuple[float, float, float], fuel_burn: float, efficiency: float,
+                  hours: float = 420, depreciation: float = 72, mob: tuple[float, float] = (0.0, 0.0),
+                  operator_factor: float = 1.0, ownership: str = "Variable", demobilise: str = "End of Project",
+                  **extra) -> dict:
+    """An equipment model with its maintenance split into minors, majors and oil, and wear by weathering."""
+    return {"key": key, "description": description, "maker": "Generic", "condition": "New", "group": group,
+            "department": department, "operator_role": operator, "maintainer_role": "FIT",
+            "operator_factor": operator_factor, "maintenance_labour_factor": maintenance_labour,
+            "capital_cost": capital, "residual_value": residual, "depreciation_months": depreciation,
+            "ownership_basis": ownership, "hours_per_month": hours, "minimum_hours_per_month": 0,
+            "mobilisation_cost": mob[0], "demobilisation_cost": mob[1], "demobilisation": demobilise,
+            "minors_rate": minors, "majors_rate": majors, "attachment_rate": 0, "oil_and_lubricants_rate": oil,
+            "wear_oxide": wear[0], "wear_transitional": wear[1], "wear_fresh": wear[2],
+            "indirect_weathering": "Transitional", "fuel_burn": fuel_burn, "efficiency": efficiency, **extra}
+
+
+ACCESSORIES = {"detonators_per_hole": 1, "detonator_price": 14.5, "boosters_per_hole": 1, "booster_price": 9.8,
+               "surface_delays_per_hole": 1, "surface_delay_price": 7.6, "accessories_per_hole": 4,
+               "stemming_cost": 1.1}
 
 
 def sample_project() -> dict:
@@ -61,31 +84,50 @@ def sample_project() -> dict:
         labour_row("TRO", "Dump Truck Operator", "Production", "Wages", 46, hire=(69.4, 11.1), allowance=60.75),
         labour_row("DRO", "Driller", "Drilling and Blasting", "Wages", 60, hire=(90.5, 11.1), allowance=60.75),
         labour_row("FIT", "Fitter", "Maintenance", "Wages", 67, hire=(100.7, 11.1)),
+        labour_row("DZO", "Dozer Operator", "Production", "Wages", 58, hire=(86.0, 11.1), allowance=60.75),
+        labour_row("GRO", "Grader Operator", "Production", "Wages", 52, hire=(78.4, 11.1), allowance=60.75),
         labour_row("NIL", "No Labour", "None", "Wages", 0, roster=(0, 0)),
     ]
+    for row in labour:
+        if row["pay_type"] == "Wages" and row["key"] != "NIL":
+            row["round_headcount"] = "Yes"
     eq = [
-        dict(key="EX250", description="Excavator 250 t", group="Excavator", department="Production",
-             operator_role="EXO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.35,
-             capital_cost=4_900_000, residual_value=900_000, depreciation_months=72, hours_per_month=420,
-             maintenance_rate=165, tyre_rate=0, fuel_burn=118, efficiency=83, bucket_capacity=15, cycle_time=29),
-        dict(key="EX120", description="Excavator 120 t", group="Excavator", department="Production",
-             operator_role="EXO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.30,
-             capital_cost=2_300_000, residual_value=450_000, depreciation_months=72, hours_per_month=420,
-             maintenance_rate=92, tyre_rate=0, fuel_burn=70, efficiency=83, bucket_capacity=7, cycle_time=26),
-        dict(key="RT136", description="Rigid Truck 136 t", group="Truck", department="Production",
-             operator_role="TRO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.25,
-             capital_cost=3_100_000, residual_value=500_000, depreciation_months=72, hours_per_month=440,
-             maintenance_rate=96, tyre_rate=31, fuel_burn=78, efficiency=86, payload=136, heaped_capacity=78,
-             max_bank_volume=60, spot_time=0.7, dump_time=1.0),
-        dict(key="RT90", description="Rigid Truck 90 t", group="Truck", department="Production",
-             operator_role="TRO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.22,
-             capital_cost=1_950_000, residual_value=320_000, depreciation_months=72, hours_per_month=440,
-             maintenance_rate=68, tyre_rate=22, fuel_burn=55, efficiency=86, payload=91, heaped_capacity=60,
-             max_bank_volume=41, spot_time=0.7, dump_time=0.9),
-        dict(key="DR165", description="Blasthole Drill 165 mm", group="Drill", department="Drilling and Blasting",
-             operator_role="DRO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.33,
-             capital_cost=1_600_000, residual_value=250_000, depreciation_months=60, hours_per_month=380,
-             maintenance_rate=74, tyre_rate=0, fuel_burn=42, efficiency=80),
+        equipment_row("EX250", "Excavator 250 t", "Excavator", "Production", "EXO", 0.35, 4_900_000, 900_000,
+                      minors=58, majors=72, oil=21, wear=(9, 14, 22), fuel_burn=118, efficiency=83,
+                      mob=(85_000, 70_000), bucket_capacity=15, cycle_time=29),
+        equipment_row("EX120", "Excavator 120 t", "Excavator", "Production", "EXO", 0.30, 2_300_000, 450_000,
+                      minors=33, majors=40, oil=12, wear=(5, 8, 12), fuel_burn=70, efficiency=83,
+                      mob=(45_000, 38_000), bucket_capacity=7, cycle_time=26),
+        equipment_row("RT136", "Rigid Truck 136 t", "Truck", "Production", "TRO", 0.25, 3_100_000, 500_000,
+                      minors=34, majors=45, oil=12, wear=(24, 31, 40), fuel_burn=78, efficiency=86,
+                      hours=440, mob=(32_000, 28_000), payload=136, heaped_capacity=78, max_bank_volume=60,
+                      spot_time=0.7, dump_time=1.0),
+        equipment_row("RT90", "Rigid Truck 90 t", "Truck", "Production", "TRO", 0.22, 1_950_000, 320_000,
+                      minors=24, majors=32, oil=9, wear=(16, 22, 29), fuel_burn=55, efficiency=86,
+                      hours=440, mob=(26_000, 22_000), payload=91, heaped_capacity=60, max_bank_volume=41,
+                      spot_time=0.7, dump_time=0.9),
+        equipment_row("DR165", "Blasthole Drill 165 mm", "Drill", "Drilling and Blasting", "DRO", 0.33,
+                      1_600_000, 250_000, minors=28, majors=33, oil=9, wear=(0, 0, 0), fuel_burn=42,
+                      efficiency=80, hours=380, depreciation=60, mob=(30_000, 26_000)),
+        equipment_row("DZ65", "Track Dozer 65 t", "Dozer", "Production", "DZO", 0.30, 1_750_000, 300_000,
+                      minors=30, majors=38, oil=10, wear=(10, 15, 21), fuel_burn=62, efficiency=80,
+                      mob=(30_000, 26_000)),
+        equipment_row("GR16", "Motor Grader 16 ft", "Grader", "Production", "GRO", 0.20, 1_050_000, 200_000,
+                      minors=17, majors=20, oil=6, wear=(6, 7, 8), fuel_burn=30, efficiency=80,
+                      mob=(18_000, 15_000)),
+        equipment_row("WC50", "Water Cart 50 kL", "Water Cart", "Production", "TRO", 0.20, 1_400_000, 250_000,
+                      minors=20, majors=24, oil=7, wear=(9, 9, 9), fuel_burn=45, efficiency=85,
+                      mob=(22_000, 18_000)),
+        equipment_row("ST", "Service Truck", "Service", "Maintenance", "FIT", 0.0, 420_000, 80_000,
+                      minors=8, majors=6, oil=2, wear=(3, 3, 3), fuel_burn=14, efficiency=100, hours=300,
+                      mob=(6_000, 5_000), operator_factor=1.0),
+        equipment_row("LV", "Light Vehicle", "Light Vehicle", "Management", "NIL", 0.0, 85_000, 20_000,
+                      minors=3, majors=2, oil=0.5, wear=(1, 1, 1), fuel_burn=4, efficiency=100, hours=250,
+                      depreciation=36, mob=(1_500, 1_500), operator_factor=0.0, ownership="Fixed",
+                      demobilise="When Not Required"),
+        equipment_row("LP", "Lighting Plant", "Lighting", "Production", "NIL", 0.05, 45_000, 8_000,
+                      minors=2, majors=1.5, oil=0.5, wear=(0, 0, 0), fuel_burn=3, efficiency=100, hours=330,
+                      depreciation=48, mob=(800, 800), operator_factor=0.0),
     ]
     materials = []
     for code, cls, w, dry, moist, swell, fill in [
@@ -97,14 +139,26 @@ def sample_project() -> dict:
     patterns = [
         dict(key="BP-OX", description="Oxide 165 mm, 6.0 x 6.9", drill="DR165", hole_diameter=165, burden=6.0,
              spacing=6.9, bench_height=10, subdrill=0.8, stemming=3.6, explosive_density=1.15,
-             explosive_price=1.05, accessories_per_hole=38, penetration_rate=42, drill_string_cost=2.6),
+             explosive_price=1.05, drill_string="DS165", **ACCESSORIES, penetration_rate=42, drill_string_cost=2.6),
         dict(key="BP-TR", description="Transitional 165 mm, 5.0 x 5.8", drill="DR165", hole_diameter=165,
              burden=5.0, spacing=5.8, bench_height=10, subdrill=1.0, stemming=3.4, explosive_density=1.20,
-             explosive_price=1.05, accessories_per_hole=38, penetration_rate=33, drill_string_cost=3.4),
+             explosive_price=1.05, drill_string="DS165", **ACCESSORIES, penetration_rate=33, drill_string_cost=3.4),
         dict(key="BP-FR", description="Fresh 165 mm, 4.4 x 5.1", drill="DR165", hole_diameter=165, burden=4.4,
              spacing=5.1, bench_height=10, subdrill=1.1, stemming=3.2, explosive_density=1.25,
-             explosive_price=1.05, accessories_per_hole=38, penetration_rate=24, drill_string_cost=4.8),
+             explosive_price=1.05, drill_string="DS165", **ACCESSORIES, penetration_rate=24, drill_string_cost=4.8,
+             redrill=3),
     ]
+    drill_strings = [{"key": "DS165", "description": "165 mm rotary string"}]
+    components = [
+        {"key": "DS165-BIT", "drill_string": "DS165", "item": "Tricone Bit 165 mm", "unit_cost": 3_900, "life": 2_400},
+        {"key": "DS165-ROD", "drill_string": "DS165", "item": "Drill Rod", "unit_cost": 6_800, "life": 30_000},
+        {"key": "DS165-SUB", "drill_string": "DS165", "item": "Bit Sub", "unit_cost": 1_150, "life": 9_000},
+        {"key": "DS165-STB", "drill_string": "DS165", "item": "Stabiliser", "unit_cost": 2_700, "life": 12_000},
+    ]
+    presplit = [dict(key="PS-102", description="Pre-split 102 mm at 1.2 m", drill="DR165", drill_string="DS165",
+                     hole_diameter=102, spacing=1.2, bench_height=10, subdrill=0.5, stemming=1.0, redrill=5,
+                     charge_per_metre=0.9, explosive_price=4.20, accessories_per_hole=14, penetration_rate=30,
+                     drill_string_cost=3.0)]
     fleets = [{"key": "F1", "name": "Fleet 1", "loader": "EX250", "truck": "RT136", "min_trucks": 3,
                "max_trucks": 8, "round_trucks": 1},
               {"key": "F2", "name": "Fleet 2", "loader": "EX120", "truck": "RT90", "min_trucks": 2,
@@ -124,7 +178,11 @@ def sample_project() -> dict:
                                    "destination": "ROM Pad" if cls == "O" else f"{pit} Waste Dump",
                                    "material": mat, "fleet": fleet, "blast_pattern": f"BP-{weathering}",
                                    "blast_share": 20 if weathering == "OX" else 100,
-                                   "loaded_travel_time": round(haul * 1.25, 2), "unloaded_travel_time": round(haul, 2)})
+                                   "loaded_travel_time": round(haul * 1.25, 2), "unloaded_travel_time": round(haul, 2),
+                                   "loaded_haul_distance": round(haul * 0.42, 2),
+                                   "unloaded_haul_distance": round(haul * 0.42, 2)})
+                    if weathering == "FR" and cls == "W" and stage == stages:
+                        blocks[-1].update(presplit_design="PS-102", presplit_area=1_800)
                     total = (180_000 if pit == "North" else 140_000) * share * (1 + 0.04 * bench_i)
                     start = min(n_op - 4, (stage - 1) * 6 + bench_i * 2 + (0 if pit == "North" else 3))
                     span = 4
@@ -140,27 +198,95 @@ def sample_project() -> dict:
              monthly_cost=42_000, start_period=-1, end_period=last_op),
         dict(key="I-IT", description="Office, IT and Communications", department="Management",
              scope="Fixed Monthly", monthly_cost=24_000, start_period=-2, end_period=last_op),
-        dict(key="I-SUP", description="Support Equipment (dozers, grader, water cart)", department="Production",
-             scope="Fixed Monthly", monthly_cost=310_000, start_period=first_op, end_period=last_op),
     ]
     establishment = [
-        dict(key="E-MOB", description="Mobilisation of Plant and Personnel", kind="Mobilisation",
-             scope="Mobilisation", cost=3_400_000, period_number=-1),
+        dict(key="E-MOB", description="Mobilisation of Personnel and Facilities", kind="Mobilisation",
+             scope="Mobilisation", cost=1_900_000, period_number=-1),
         dict(key="E-EST", description="Site Establishment and Fit-out", kind="Establishment",
              scope="Mobilisation", cost=1_850_000, period_number=-2),
         dict(key="E-DEM", description="Demobilisation", kind="Demobilisation", scope="Demobilisation",
              cost=1_600_000, period_number=last_op),
+    ]
+    ancillaries = [
+        {"key": "F1-DZ", "fleet": "F1", "equipment": "DZ65", "units_per_loader": 1.0},
+        {"key": "F1-GR", "fleet": "F1", "equipment": "GR16", "units_per_loader": 0.5},
+        {"key": "F1-WC", "fleet": "F1", "equipment": "WC50", "units_per_loader": 0.5},
+        {"key": "F2-DZ", "fleet": "F2", "equipment": "DZ65", "units_per_loader": 0.5},
+        {"key": "F2-WC", "fleet": "F2", "equipment": "WC50", "units_per_loader": 0.25},
+    ]
+    support = [
+        dict(key="S-LV", description="Light Vehicles", equipment="LV", department="Management",
+             scope="Fixed Monthly", units=8, start_period=-1, end_period=last_op),
+        dict(key="S-ST", description="Service Truck", equipment="ST", department="Maintenance",
+             scope="Fixed Monthly", units=2, start_period=first_op, end_period=last_op),
+        dict(key="S-LP", description="Lighting Plants", equipment="LP", department="Production",
+             scope="Fixed Monthly", units=6, start_period=first_op, end_period=last_op),
+    ]
+    misc = [
+        dict(key="M-CLR", description="Clearing and Grubbing", unit="ha", department="Production",
+             scope="Clearing", other_cost_per_unit=350),
+        dict(key="M-TOP", description="Topsoil Stripping and Stockpiling", unit="bcm", department="Production",
+             scope="Topsoil", other_cost_per_unit=0),
+        dict(key="M-RD", description="Haul Road Construction", unit="m", department="Production",
+             scope="Roads", other_cost_per_unit=42),
+    ]
+    misc_equipment = [
+        {"key": "M-CLR-DZ", "activity": "M-CLR", "equipment": "DZ65", "productivity": 0.45},
+        {"key": "M-TOP-DZ", "activity": "M-TOP", "equipment": "DZ65", "productivity": 550},
+        {"key": "M-TOP-GR", "activity": "M-TOP", "equipment": "GR16", "productivity": 1_800},
+        {"key": "M-RD-DZ", "activity": "M-RD", "equipment": "DZ65", "productivity": 22},
+        {"key": "M-RD-GR", "activity": "M-RD", "equipment": "GR16", "productivity": 35},
+        {"key": "M-RD-WC", "activity": "M-RD", "equipment": "WC50", "productivity": 40},
+    ]
+    misc_quantities = []
+    pre = [p for p in periods if p["phase"] == "Pre-project"]
+    for p in pre[-2:]:
+        misc_quantities += [{"key": f"M-CLR|{p['key']}", "activity": "M-CLR", "period": p["key"], "quantity": 18},
+                            {"key": f"M-TOP|{p['key']}", "activity": "M-TOP", "period": p["key"], "quantity": 27_000},
+                            {"key": f"M-RD|{p['key']}", "activity": "M-RD", "period": p["key"], "quantity": 2_400}]
+    for p in op_periods[6:12]:
+        misc_quantities.append({"key": f"M-RD|{p['key']}", "activity": "M-RD", "period": p["key"], "quantity": 450})
+    dayworks = [{"key": f"DW-{e['key']}", "description": e["description"], "equipment": e["key"]} for e in eq] + \
+               [{"key": f"DW-{r['key']}", "description": r["title"], "labour": r["key"]}
+                for r in labour if r["key"] != "NIL"]
+    responsibility = [
+        dict(key="R1", section="Site Establishment", description="Camp and messing", contractor="S/I",
+             principal="", comments="Contractor supplies and operates"),
+        dict(key="R2", section="Site Establishment", description="Power to the workshop", contractor="I",
+             principal="S", comments="Principal supplies power at the site boundary"),
+        dict(key="R3", section="Operations", description="Diesel", contractor="S", principal="",
+             comments="Contractor supplies fuel"),
+        dict(key="R4", section="Operations", description="Survey control", contractor="", principal="S/I",
+             comments=""),
+        dict(key="R5", section="Operations", description="Grade control drilling", contractor="X", principal="S/I",
+             comments="Excluded from this tender"),
+    ]
+    notes = [dict(key="N1", date="2025-09-12", author="Estimator", topic="Basis",
+                  text="Synthetic sample project. Every quantity and rate is invented for demonstration."),
+             dict(key="N2", date="2025-09-15", author="Estimator", topic="Fleet",
+                  text="Ancillary equipment works in proportion to loader hours.")]
+    shift_losses = [
+        dict(key="SL-START", description="Start of shift and pre-start", minutes=20, basis="Per Shift"),
+        dict(key="SL-MEAL", description="Meal break", minutes=30, basis="Per Shift"),
+        dict(key="SL-FUEL", description="Refuelling", minutes=10, basis="Per Shift"),
+        dict(key="SL-BLAST", description="Blasting", minutes=60, basis="Per Week"),
+        dict(key="SL-WEATHER", description="Weather", minutes=120, basis="Per Week"),
     ]
     return {
         "meta": {"name": "Granite Ridge Tender", "client": "Sample Client", "currency": "AUD",
                  "calendar": CALENDAR, "note": "Synthetic sample data for demonstration only."},
         "data": {
             "OperatingParameters": [{"interest_rate": 7.5, "diesel_price": 1.32, "diesel_supplied_by_contractor": 1,
-                                     "dayworks_factor": 1.0, "shifts_per_day": 2, "hours_per_shift": 10.5}],
+                                     "dayworks_factor": 1.0, "shifts_per_day": 2, "hours_per_shift": 10.5,
+                                     "base_availability": 88}],
             "MarkupSet": [{"overhead": 4.0, "insurance": 1.2, "contingency": 2.5, "margin": 8.0}],
             "Period": periods, "Labour": labour, "MaterialType": materials, "EquipmentModel": eq,
             "Fleet": fleets, "BlastPattern": patterns, "Block": blocks, "BlockQuantity": quantities,
             "IndirectItem": indirects, "EstablishmentItem": establishment,
+            "ShiftLoss": shift_losses, "FleetAncillary": ancillaries, "SupportEquipment": support,
+            "DrillString": drill_strings, "DrillStringComponent": components, "PreSplitDesign": presplit,
+            "MiscActivity": misc, "MiscActivityEquipment": misc_equipment, "MiscQuantity": misc_quantities,
+            "DayworksItem": dayworks, "ResponsibilityItem": responsibility, "Note": notes,
         },
         "sor": sample_sor(),
     }
@@ -170,9 +296,11 @@ def sample_sor() -> list[dict]:
     """Client Schedule of Rates template, mapped to cost facts by attributes."""
     return [
         {"code": "A1.1", "description": "Mobilisation of plant and personnel", "unit": "LS",
-         "cost": [{"source": "establishment", "scope": "Mobilisation"}], "quantity": {"source": "lump_sum"}},
+         "cost": [{"source": "establishment", "scope": "Mobilisation"}, {"source": "equipment_mobilisation"}],
+         "quantity": {"source": "lump_sum"}},
         {"code": "A1.2", "description": "Demobilisation", "unit": "LS",
-         "cost": [{"source": "establishment", "scope": "Demobilisation"}], "quantity": {"source": "lump_sum"}},
+         "cost": [{"source": "establishment", "scope": "Demobilisation"}, {"source": "equipment_demobilisation"}],
+         "quantity": {"source": "lump_sum"}},
         {"code": "B1.1", "description": "Drill and blast, all material", "unit": "bcm",
          "cost": [{"source": "drill_and_blast"}, {"source": "labour", "scope": "Drilling and Blasting"}],
          "quantity": {"source": "blasted_volume"}},
@@ -184,6 +312,16 @@ def sample_sor() -> list[dict]:
          "quantity": {"source": "wet_mass", "material_class": "Ore"}},
         {"code": "D1.1", "description": "Fixed monthly site management and overheads", "unit": "month",
          "cost": [{"source": "labour", "scope": "Management"}, {"source": "labour", "scope": "Technical Services"},
-                  {"source": "indirect"}],
+                  {"source": "labour", "scope": "Production, Maintenance, None"},
+                  {"source": "indirect"}, {"source": "support_equipment"}, {"source": "equipment_fixed"}],
          "quantity": {"source": "operating_months"}},
+        {"code": "E1.1", "description": "Clearing and grubbing", "unit": "ha",
+         "cost": [{"source": "miscellaneous", "scope": "Clearing"}],
+         "quantity": {"source": "misc_quantity", "scope": "Clearing"}},
+        {"code": "E1.2", "description": "Strip and stockpile topsoil", "unit": "bcm",
+         "cost": [{"source": "miscellaneous", "scope": "Topsoil"}],
+         "quantity": {"source": "misc_quantity", "scope": "Topsoil"}},
+        {"code": "E1.3", "description": "Construct haul roads", "unit": "m",
+         "cost": [{"source": "miscellaneous", "scope": "Roads"}],
+         "quantity": {"source": "misc_quantity", "scope": "Roads"}},
     ]

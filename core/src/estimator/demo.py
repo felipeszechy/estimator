@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .sample import labour_row, sample_project
+from .sample import equipment_row, labour_row, sample_project
 from .store import Project
 
 
@@ -19,16 +19,15 @@ def demo_document() -> dict:
     doc["meta"].update(name="Granite Ridge Expansion Tender", client="Demonstration Mining Ltd",
                        note="Demonstration project: every figure is invented.")
     d["EquipmentModel"] += [
-        dict(key="EX190", description="Excavator 190 t", group="Excavator", department="Production",
-             operator_role="EXO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.32,
-             capital_cost=3_600_000, residual_value=700_000, depreciation_months=72, hours_per_month=420,
-             maintenance_rate=128, tyre_rate=0, fuel_burn=95, efficiency=83, bucket_capacity=11, cycle_time=28),
-        dict(key="RT100", description="Rigid Truck 100 t", group="Truck", department="Production",
-             operator_role="TRO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.23,
-             capital_cost=2_250_000, residual_value=380_000, depreciation_months=72, hours_per_month=440,
-             maintenance_rate=75, tyre_rate=25, fuel_burn=61, efficiency=86, payload=100, heaped_capacity=64,
-             max_bank_volume=45, spot_time=0.7, dump_time=0.9),
+        equipment_row("EX190", "Excavator 190 t", "Excavator", "Production", "EXO", 0.32, 3_600_000, 700_000,
+                      minors=45, majors=58, oil=16, wear=(7, 11, 17), fuel_burn=95, efficiency=83,
+                      mob=(65_000, 55_000), bucket_capacity=11, cycle_time=28),
+        equipment_row("RT100", "Rigid Truck 100 t", "Truck", "Production", "TRO", 0.23, 2_250_000, 380_000,
+                      minors=27, majors=35, oil=10, wear=(18, 25, 32), fuel_burn=61, efficiency=86, hours=440,
+                      mob=(28_000, 24_000), payload=100, heaped_capacity=64, max_bank_volume=45,
+                      spot_time=0.7, dump_time=0.9),
     ]
+    d["FleetAncillary"].append({"key": "F3-DZ", "fleet": "F3", "equipment": "DZ65", "units_per_loader": 0.5})
     d["Fleet"].append({"key": "F3", "name": "Fleet 3 (East Pit)", "loader": "EX190", "truck": "RT100",
                        "min_trucks": 2, "max_trucks": 7, "round_trucks": 1})
     periods = [p for p in d["Period"] if p["phase"] == "Operations"]
@@ -54,7 +53,6 @@ def demo_document() -> dict:
                    end=last, scope="Management", allowance=60.75),
         labour_row("SURV", "Surveyor", "Technical Services", "Salary", 150_000, headcount=2, start=1, end=last,
                    scope="Technical Services", allowance=60.75),
-        labour_row("GRO", "Grader Operator", "Production", "Wages", 52, hire=(78.4, 11.1), allowance=60.75),
     ]
     d["IndirectItem"].append(dict(key="I-TRAIN", description="Training and Inductions", department="Management",
                                   scope="Fixed Monthly", monthly_cost=18_000, start_period=-1, end_period=last))
@@ -82,7 +80,7 @@ def create_demo(path: str | Path, author: str = "Demonstration") -> Path:
         blocks = p.data()["Block"]
         p.set_value("Block", blocks[4]["key"], "loaded_travel_time", 9.5, "Revised haul road design")
         p.set_override("Block", blocks[0]["key"], "trucks_assigned", 5, "Client limits trucks on the ramp to five")
-        p.set_value("EquipmentModel", "RT136", "maintenance_rate", 101.5, "Dealer maintenance contract")
+        p.set_value("EquipmentModel", "RT136", "minors_rate", 39.5, "Dealer maintenance contract")
         p.set_override("EquipmentModel", "EX250", "ownership_rate", 760, "Machine already owned: client-agreed rate")
         p.save_version("Clarification round 1", "Fuel, margin and haul road changes")
         p.set_version_status(2, "In Review", "Sent for approval")

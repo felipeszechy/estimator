@@ -78,7 +78,7 @@ class Model:
         t = Table(keys, {k: i for i, k in enumerate(keys)})
         for name, f in spec.fields.items():
             if f.kind == "input":
-                vals = np.array([_num(r.get(name)) for r in rows], dtype=float).copy()
+                vals = np.array([_num(r.get(name), f.default) for r in rows], dtype=float).copy()
                 t.numbers[name] = vals
                 t.errors[name] = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0).astype(np.int32)
             elif f.kind == "ref":
@@ -94,7 +94,7 @@ class Model:
         i = t.index[key]
         if spec.kind == "input":
             old = t.numbers[name][i]
-            t.numbers[name][i] = _num(value)
+            t.numbers[name][i] = _num(value, spec.default)
             t.errors[name][i] = 0 if not np.isnan(t.numbers[name][i]) else self._eid(f"Missing value for {entity}.{name}", entity, name)
         elif spec.kind == "ref":
             old = t.ref_keys[name][i]
@@ -207,6 +207,10 @@ class Model:
         key = key if key is not None else t.keys[0]
         spec = self.schema[entity].fields[name]
         i = t.index[key]
+        if spec.kind in ("text", "ref"):
+            texts = t.texts if spec.kind == "text" else t.ref_keys
+            return {"entity": entity, "field": name, "key": key, "label": spec.label or name, "unit": "",
+                    "value": None, "text": texts[name][i], "error": None, "kind": spec.kind, "inputs": []}
         v = self.value(entity, name, key)
         node = {
             "entity": entity, "field": name, "key": key, "label": spec.label or name,
@@ -448,6 +452,28 @@ class Model:
                 elif op == "or": v = ((a != 0) | (b != 0)).astype(float)
                 else: raise ValueError(op)
             return v, e.astype(np.int32)
+        if k == "window":
+            fn, group = c.payload
+            v, e = self._eval(c.children[0], entity)
+            groups = self.tables[entity].refs[group]
+            out_v = np.zeros(n)
+            out_e = np.zeros(n, dtype=np.int32)
+            order = np.argsort(groups, kind="stable")  # rows of a group keep their order
+            run_v, run_e, last_g = 0.0, 0, None
+            prev_v, prev_e = 0.0, 0
+            for i in order:
+                g = groups[i]
+                if g != last_g:
+                    run_v, run_e, prev_v, prev_e, last_g = (0.0 if fn == "running_sum" else -np.inf), 0, 0.0, 0, g
+                if fn == "previous":
+                    out_v[i], out_e[i] = prev_v, prev_e
+                    prev_v, prev_e = v[i], e[i]
+                    continue
+                if e[i] and not run_e:
+                    run_e = e[i]
+                run_v = run_v + v[i] if fn == "running_sum" else max(run_v, v[i])
+                out_v[i], out_e[i] = run_v, run_e
+            return out_v, out_e
         if k == "fn":
             name = c.payload
             args = [self._eval(x, entity) for x in c.children]
@@ -541,9 +567,9 @@ def _fields_in(c: C):
             yield from _fields_in(ch)
 
 
-def _num(x) -> float:
+def _num(x, default: float | None = None) -> float:
     if x is None or x == "":
-        return float("nan")
+        return float("nan") if default is None else float(default)
     try:
         return float(x)
     except (TypeError, ValueError):

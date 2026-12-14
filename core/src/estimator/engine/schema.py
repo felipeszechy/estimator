@@ -15,6 +15,8 @@ class FieldSpec:
     target: str = ""         # for ref: target entity
     label: str = ""
     choices: tuple[str, ...] = ()  # for text: the allowed values, offered as a list
+    default: float | None = None   # for input: the value used when the cell is blank (optional inputs)
+    derived: bool = False          # for ref: filled in from other rows, never typed
 
     @property
     def u(self):
@@ -27,8 +29,16 @@ class EntitySpec:
     singleton: bool = False
     fields: dict[str, FieldSpec] = field(default_factory=dict)
 
-    def input(self, name: str, unit: str = "", label: str = "") -> EntitySpec:
-        self.fields[name] = FieldSpec(name, unit, "input", label=label)
+    def input(self, name: str, unit: str = "", label: str = "", default: float | None = None) -> EntitySpec:
+        self.fields[name] = FieldSpec(name, unit, "input", label=label, default=default)
+        return self
+
+    def optional(self, name: str, unit: str = "", label: str = "") -> EntitySpec:
+        """An input that counts as zero when left blank, such as an allowance or a mobilisation cost."""
+        return self.input(name, unit, label, default=0.0)
+
+    def derived_ref(self, name: str, target: str, label: str = "") -> EntitySpec:
+        self.fields[name] = FieldSpec(name, "", "ref", target, label, derived=True)
         return self
 
     def ref(self, name: str, target: str, label: str = "") -> EntitySpec:

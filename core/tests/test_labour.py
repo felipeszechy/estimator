@@ -54,7 +54,8 @@ def test_fixed_manning_counts_only_positions_with_headcount():
     months = m.value("Period", "months", "P1")
     assert m.value("LabourPeriod", "headcount", "SUP|P1") == 2
     assert m.value("LabourPeriod", "headcount", "SUP|P3") == 0
-    assert m.value("LabourPeriod", "headcount", "OP|P1") == 0  # wages without fixed manning
+    assert m.value("LabourPeriod", "fixed_headcount", "OP|P1") == 0  # operators come from equipment hours
+    assert m.value("LabourPeriod", "equipment_headcount", "OP|P1") > 0
     assert m.value("LabourPeriod", "cost", "SUP|P1") == pytest.approx(2 * cost * months)
     assert m.verify_against_full_recalculation() == []
 

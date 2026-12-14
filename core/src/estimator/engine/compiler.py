@@ -43,7 +43,10 @@ class CompiledRule:
 
 
 FUNCTIONS = {"min", "max", "if", "abs", "round_up", "round_down", "round", "is_error", "if_error",
-             "annuity_payment"}
+             "annuity_payment", "running_sum", "running_max", "previous"}
+# Window functions read earlier rows of the same entity that share a reference, in row order
+# (generated rows such as EquipmentPeriod are in period order): running_sum(x, equipment).
+WINDOW_FUNCTIONS = {"running_sum", "running_max", "previous"}
 
 
 class Compiler:
@@ -223,6 +226,15 @@ class Compiler:
         name = n.name
         if name not in FUNCTIONS:
             self._err(f"Unknown function '{name}'")
+        if name in WINDOW_FUNCTIONS:
+            if len(n.args) != 2 or not isinstance(n.args[1], Path_) or len(n.args[1].parts) != 1:
+                self._err(f"{name} needs a value and the reference that groups the rows, for example {name}(hours, equipment)")
+            group = n.args[1].parts[0]
+            if self._field(entity, group).kind != "ref":
+                self._err(f"'{group}' must be a reference field of {entity}")
+            reads.add((entity, group))
+            value = self._expr(n.args[0], entity, reads)
+            return C("window", value.unit, (name, group), [value])
         args = [self._expr(a, entity, reads) for a in n.args]
         if name in ("min", "max"):
             if len(args) < 2:

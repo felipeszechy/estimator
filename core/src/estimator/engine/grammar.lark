@@ -34,7 +34,7 @@ aggregate: AGG_FN "(" path "by" NAME ")"
 call: NAME "(" [expr ("," expr)*] ")"
 path: NAME ("." NAME)*
 
-AGG_FN.2: "sum" | "average" | "minimum" | "maximum" | "count"
+AGG_FN.2: /(sum|average|minimum|maximum|count)(?=\s*\()/
 COMP_OP: "<=" | ">=" | "==" | "!=" | "<" | ">"
 ADD_OP: "+" | "-"
 MUL_OP: "*" | "/"
