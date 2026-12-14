@@ -49,12 +49,13 @@ While you type a reference (a fleet, a labour position, an equipment model), the
 
 Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the others ending "by Period") combine items with periods; they are rebuilt automatically whenever items or periods change. Their grey reference columns, such as Operator Period, are filled in from other rows and cannot be typed.
 
+- A cell with a list shows a **▾** when it is selected or under the mouse, as in Excel: click it, press Alt+↓, double-click or start typing to open the list. Category columns such as Department, Scope or Group list the values already in use; a new one is accepted after you confirm it.
 - A cell that refers to another table (a position, fleet, material, pattern...) or has a fixed list opens a list of every allowed value, with its code and name; type part of the code or name to narrow it, then use the arrows and Enter or click. A value that is not in the list is never accepted. For a reference you can create the missing row where it belongs: Estimator asks for its key and name, adds it to its table and chooses it; fill in its inputs there.
 - Hover over any column heading, in any table of the app, to see what the column is, its unit and kind, the formula of a calculated column and what uses it. The text comes from docs/domain/field_help.csv, which can be edited.
 
 ## How equipment, labour and utilisation work together
 
-- **Utilisation** is the scheduled hours less mechanical availability and the time lost every shift or every week (Shift Losses). An equipment model with no operating hours per month uses the project's standard hours at this utilisation.
+- **Utilisation** is the scheduled hours less mechanical availability and the time lost every shift or every week (Shift Losses). Each equipment model can have its own **Mechanical Availability**; a blank uses the project's Default Mechanical Availability. An equipment model with no operating hours per month uses the scheduled hours at its own utilisation, and a blank operator factor is 1 ÷ its utilisation.
 - **Equipment hours by period** add up every kind of work: production (loaders, trucks, drills, pre-split drilling), ancillary equipment that works with each loader (dozers, graders, water carts, charged per loader hour), support equipment on site (light vehicles, service trucks, lighting plants) and miscellaneous work (clearing, topsoil, roads).
 - **Units on site** are the whole machines needed for those hours. Machines stay until the end of the project unless the model is set to demobilise them when not required. Each machine mobilised or demobilised is charged its mobilisation and demobilisation cost in that period.
 - **Ownership** is charged per hour worked (Variable) or per machine on site per month (Fixed). Hours below a machine's minimum paid hours are charged at the ownership rate.

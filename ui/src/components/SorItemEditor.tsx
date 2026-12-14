@@ -12,6 +12,9 @@ interface Preview {
   coverage: Record<string, { total: number; unrecovered: number; recovered_twice: number }>
 }
 
+// Units a Schedule of Rates item is usually paid in; any other unit can still be typed.
+const SOR_UNITS = ['bcm', 'lcm', 't', 'wmt', 'dmt', 'm', 'm²', 'm³', 'km', 'ha', 'h', 'month', 'week', 'day', 'each', 'LS']
+
 const split = (v?: string) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 
 // Filters of one source: each filter is a set of values; a row matches when its attribute is any of them.
@@ -112,7 +115,8 @@ export function SorItemEditor({ item: initial, index, options, currency, onClose
       <div className="line" style={{ display: 'grid', gridTemplateColumns: '120px 1fr 100px', gap: 8 }}>
         <label className="field">Item<input className="input mono" value={item.code} onChange={(e) => setItem({ ...item, code: e.target.value })} /></label>
         <label className="field">Description<input className="input" value={item.description ?? ''} onChange={(e) => setItem({ ...item, description: e.target.value })} /></label>
-        <label className="field">Unit<input className="input" value={item.unit ?? ''} onChange={(e) => setItem({ ...item, unit: e.target.value })} /></label>
+        <label className="field">Unit<input className="input" list="sor-units" value={item.unit ?? ''} onChange={(e) => setItem({ ...item, unit: e.target.value })} />
+          <datalist id="sor-units">{SOR_UNITS.map((u) => <option key={u} value={u} />)}</datalist></label>
       </div>
 
       {asText === null ? (

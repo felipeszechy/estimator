@@ -92,7 +92,7 @@ def schema() -> Schema:
         .input("dayworks_factor", "", "Dayworks Factor") \
         .input("shifts_per_day", "shift/d", "Shifts per Day") \
         .input("hours_per_shift", "h/shift", "Hours per Shift") \
-        .input("base_availability", "%", "Mechanical Availability", default=100.0)
+        .input("base_availability", "%", "Default Mechanical Availability", default=100.0)
     # Time lost from every shift or every week (start of shift, meals, blasting, weather...).
     s.entity("ShiftLoss") \
         .ref("parameters", "OperatingParameters") \
@@ -162,6 +162,7 @@ def schema() -> Schema:
         .text("department", "Department") \
         .ref("operator_role", "Labour", "Operator Position") \
         .ref("maintainer_role", "Labour", "Maintainer Position") \
+        .input("mechanical_availability", "%", "Mechanical Availability") \
         .input("operator_factor", "", "Operator Hours per Machine Hour") \
         .optional("maintenance_labour_factor", "", "Maintenance Hours per Machine Hour") \
         .input("capital_cost", "AUD", "Capital Cost") \

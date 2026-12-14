@@ -23,6 +23,8 @@ const GROUPS: [string, string[]][] = [
 ]
 // A cell the user can type into: inputs, text and references that are not filled in from other rows.
 const typed = (f: FieldInfo) => f.kind !== 'calc' && !f.derived
+// A typed cell that offers a list (choices, rows of another table or values in use) shows a ▼ like Excel.
+const hasList = (f: FieldInfo) => typed(f) && !!(f.choices ?? f.options ?? f.suggestions)
 const ROW_H = 29
 const BLAST = 'blast_period'
 type Show = 'all' | 'input' | 'calc'
@@ -37,6 +39,8 @@ export function ModelGrid() {
   const [editing, setEditing] = useState<string | null>(null)
   const [hi, setHi] = useState(0)
   const editCell = useRef<HTMLTableCellElement | null>(null)
+  // The cell being edited, as state so the list opens on the first render of the editor.
+  const [editEl, setEditEl] = useState<HTMLTableCellElement | null>(null)
   const table = useData<TableData>(`/api/table/${entity}?limit=20000`)
   const prompt = usePrompt()
   const wrap = useRef<HTMLDivElement>(null)
@@ -244,7 +248,10 @@ export function ModelGrid() {
         return n
       })
     }
-    if (e.key === 'ArrowDown') move(1, 0)
+    if (e.key === 'ArrowDown' && e.altKey && !readOnly && selField && hasList(selField)) {
+      e.preventDefault()
+      setEditing(String(cell(sel.row, selField).v ?? ''))
+    } else if (e.key === 'ArrowDown') move(1, 0)
     else if (e.key === 'ArrowUp') move(-1, 0)
     else if (e.key === 'ArrowRight' || e.key === 'Tab') move(0, e.shiftKey ? -1 : 1)
     else if (e.key === 'ArrowLeft') move(0, -1)
@@ -378,13 +385,13 @@ export function ModelGrid() {
                       {fields.map((f, ci) => {
                         const c = cell(r, f)
                         const isSel = r === sel.row && ci === sel.col
-                        const cls = [f.kind === 'calc' || f.derived ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
+                        const cls = [hasList(f) && !readOnly ? 'haslist' : '', f.kind === 'calc' || f.derived ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
                         if (isSel && editing !== null) {
                           const picks = pickList(f, editing, String(c.v ?? ''))
                           const done = (value: string) => { settled.current = true; void commit(value); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
                           return (
-                            <td key={f.name} className="sel" style={{ padding: 0 }} ref={(el) => { editCell.current = el }}>
-                              <input className="edit" autoFocus value={editing} onChange={(e) => { setEditing(e.target.value); setHi(0) }}
+                            <td key={f.name} className="sel" style={{ padding: 0 }} ref={(el) => { editCell.current = el; if (el) setEditEl(el) }}>
+                              <input className={'edit' + (f.kind === 'text' || f.kind === 'ref' ? ' text' : '')} autoFocus value={editing} onChange={(e) => { setEditing(e.target.value); setHi(0) }}
                                 onFocus={() => { settled.current = false }}
                                 onKeyDown={(e) => {
                                   if (picks && e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(picks.length - 1, h + 1)) }
@@ -393,8 +400,8 @@ export function ModelGrid() {
                                   if (e.key === 'Escape') { e.preventDefault(); settled.current = true; setEditing(null); wrap.current?.focus({ preventScroll: true }) }
                                 }}
                                 onBlur={() => { if (!settled.current && editing !== null) void commit(editing) }} />
-                              {picks && editCell.current && (
-                                <Picker anchor={editCell.current} items={picks} hi={hi} current={String(c.v ?? '')} target={f.target} onPick={done} />
+                              {picks && editEl && editEl.isConnected && (
+                                <Picker anchor={editEl} items={picks} hi={hi} current={String(c.v ?? '')} target={f.target} fixed={!!f.choices} onPick={done} />
                               )}
                             </td>
                           )
@@ -404,6 +411,11 @@ export function ModelGrid() {
                             onClick={() => { setSel({ row: r, col: ci }); wrap.current?.focus({ preventScroll: true }) }}
                             onDoubleClick={() => { setSel({ row: r, col: ci }); if (readOnly) return; if (f.kind === 'calc') void override(f, r); else if (typed(f)) setEditing(String(c.v ?? '')) }}>
                             {c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
+                            {!readOnly && hasList(f) && (
+                              <span className={'dd' + (isSel ? ' on' : '')} title="Choose from the list (Alt+↓)"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => { e.stopPropagation(); setSel({ row: r, col: ci }); setEditing(String(c.v ?? '')) }}>▾</span>
+                            )}
                           </td>
                         )
                       })}
@@ -585,14 +597,14 @@ function pickList(f: FieldInfo, text: string, original: string): PickItem[] | nu
   return found
 }
 
-function Picker({ anchor, items, hi, current, target, onPick }: { anchor: HTMLElement; items: PickItem[]; hi: number; current: string; target: string | null; onPick: (key: string) => void }) {
+function Picker({ anchor, items, hi, current, target, fixed, onPick }: { anchor: HTMLElement; items: PickItem[]; hi: number; current: string; target: string | null; fixed?: boolean; onPick: (key: string) => void }) {
   const r = anchor.getBoundingClientRect()
   const below = window.innerHeight - r.bottom > 260
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => { list.current?.querySelector('.hi')?.scrollIntoView({ block: 'nearest' }) }, [hi])
   return createPortal(
     <div className="picker" ref={list} style={{ left: r.left, minWidth: Math.max(r.width, 240), ...(below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 }) }}>
-      {<div className="picker-head">{items.filter((x) => !x.create).length ? `${items.filter((x) => !x.create).length} ${target ? `in ${target}` : 'in use'}` : 'No matches'}</div>}
+      {<div className="picker-head">{items.filter((x) => !x.create).length ? `${items.filter((x) => !x.create).length} ${target ? `in ${target}` : fixed ? 'allowed' : 'in use'}` : 'No matches'}</div>}
       {items.map((x, i) => (
         <div key={(x.create ? '+' : '') + x.key} className={'picker-item' + (i === hi ? ' hi' : '') + (x.key === current ? ' cur' : '') + (x.create ? ' create' : '')}
           onMouseDown={(e) => { e.preventDefault(); onPick(x.key) }}>

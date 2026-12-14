@@ -10,8 +10,17 @@ OperatingParameters.weekly_losses [min] "Time Lost per Week" = sum(ShiftLoss.wee
 OperatingParameters.utilisation [%] "Utilisation" =
     (scheduled_weekly_hours * base_availability - weekly_losses) / scheduled_weekly_hours
 OperatingParameters.production_labour_factor [] "Operator Hours per Machine Hour" = 1 / utilisation
+OperatingParameters.scheduled_month_hours [h/month] "Scheduled Hours per Month" =
+    hours_per_shift * shifts_per_day * 365 [d] / 12 [month]
 OperatingParameters.standard_month_hours [h/month] "Standard Operating Hours per Month" =
-    hours_per_shift * shifts_per_day * 365 [d] / 12 [month] * utilisation
+    scheduled_month_hours * utilisation
+
+# Each equipment model may have its own mechanical availability; blank uses the project's.
+EquipmentModel.availability_used [%] "Mechanical Availability Used" =
+    if_error(mechanical_availability, OperatingParameters.base_availability)
+EquipmentModel.utilisation [%] "Utilisation" =
+    (OperatingParameters.scheduled_weekly_hours * availability_used - OperatingParameters.weekly_losses)
+    / OperatingParameters.scheduled_weekly_hours
 
 # Equipment hours by period, from every kind of work ------------------------------------------
 FleetPeriod.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by fleet_period)

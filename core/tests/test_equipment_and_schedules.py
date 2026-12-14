@@ -300,3 +300,22 @@ def test_logic_review_fixes(doc):
     lab["fifo"] = "No"
     m = load_project(build_model(), d)
     assert m.value("Labour", "trips_per_month", lab["key"]) == 0
+
+
+def test_availability_by_equipment_model(doc):
+    d = copy.deepcopy(doc["data"])
+    for r in d["EquipmentModel"]:
+        if r["key"] == "EX250":
+            r["mechanical_availability"] = 80
+            r.pop("operator_factor", None)
+            r.pop("hours_per_month", None)
+        if r["key"] == "EX120":
+            r.pop("mechanical_availability", None)
+    m = load_project(build_model(), d)
+    base = m.value("OperatingParameters", "utilisation")
+    own = m.value("EquipmentModel", "utilisation", "EX250")
+    assert m.value("EquipmentModel", "utilisation", "EX120") == pytest.approx(base)
+    assert own < base
+    assert m.value("EquipmentModel", "operator_labour_factor", "EX250") == pytest.approx(100 / own)
+    assert m.value("EquipmentModel", "monthly_hours", "EX250") == pytest.approx(
+        m.value("OperatingParameters", "scheduled_month_hours") * own / 100)

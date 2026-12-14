@@ -13,11 +13,12 @@ BlockQuantity.explosive_mass [kg] "Explosive Mass" = block.explosive_mass * shar
 BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = block.load_and_haul_cost * share
 BlockQuantity.drill_and_blast_cost [AUD] "Drill and Blast Cost" = block.drill_and_blast_cost * share
 
-# Operating hours one machine can work in the period at the project's utilisation, so average machines
-# working agree with the units required in the equipment schedule.
-Period.available_hours [h] "Operating Hours per Unit" =
+# Scheduled hours of one machine in the period. Average machines working divide by it at each
+# fleet's loader and truck utilisation, so they agree with units required in the equipment schedule.
+Period.available_hours [h] "Scheduled Hours per Unit" =
     days * OperatingParameters.shifts_per_day * OperatingParameters.hours_per_shift
-    * OperatingParameters.utilisation
+FleetPeriod.average_trucks [] "Average Trucks Operating" = truck_hours / (period.available_hours * fleet.truck.utilisation)
+FleetPeriod.average_loaders [] "Average Loaders Operating" = loader_hours / (period.available_hours * fleet.loader.utilisation)
 Period.volume [bcm] "Volume" = sum(BlockQuantity.volume by period)
 Period.wet_mass [wmt] "Wet Mass" = sum(BlockQuantity.wet_mass by period)
 Period.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by period)
@@ -25,8 +26,8 @@ Period.truck_hours [h] "Truck Hours" = sum(BlockQuantity.truck_hours by period)
 Period.drill_metres [m] "Drill Metres" = sum(BlockQuantity.drill_metres by period)
 Period.drill_hours [h] "Drill Hours" = sum(BlockQuantity.drill_hours by period)
 Period.explosive_mass [kg] "Explosive Mass" = sum(BlockQuantity.explosive_mass by period)
-Period.average_trucks [] "Average Trucks Operating" = truck_hours / available_hours
-Period.average_loaders [] "Average Loaders Operating" = loader_hours / available_hours
+Period.average_trucks [] "Average Trucks Operating" = sum(FleetPeriod.average_trucks by period)
+Period.average_loaders [] "Average Loaders Operating" = sum(FleetPeriod.average_loaders by period)
 Period.is_last [] "Last Period" = number == Totals.last_period
 Period.headcount [] "Headcount" = sum(LabourPeriod.headcount by period)
 Period.labour_hours [h] "Labour Hours" = sum(LabourPeriod.hours by period)

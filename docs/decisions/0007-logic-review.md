@@ -21,6 +21,7 @@ Every rule was read against what it is meant to do and checked on the demonstrat
 | 11 | Indirects were monthly sums only, so camp, messing and per-person items did not follow manning | Each indirect item has a basis: Per Month, Per Manday, Per Camp Manday or Per Person per Month, with a unit rate |
 | 12 | The demonstration project charged light vehicles twice, as an indirect item and as support equipment | The indirect item is removed; check K19 (warning) flags an indirect that names support equipment |
 | 13 | The demonstration project gave the support truck an operator factor of 1.0, below 1 ÷ utilisation, so operators did not cover the hours | Blank operator factor means 1 ÷ utilisation; check K18 (warning) flags a factor below it |
+| 15 | Mechanical availability was one figure for the whole project, though excavators, trucks, drills and support equipment differ | Each equipment model has its own Mechanical Availability (blank uses the project default), which drives its utilisation, operating hours per month, units required and operator factor; average trucks and loaders use each fleet's own utilisation; check K13 covers every model |
 | 14 | The demonstration project's EX250 ownership override (760 per hour) was about four times its calculated rate | Override set to 140 with its reason |
 
 Items 1 to 8 do not change the demonstration project's total. Items 9 to 14 do: see the release notes for the new totals.

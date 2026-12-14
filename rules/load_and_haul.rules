@@ -9,9 +9,9 @@ MaterialType.loose_density [wmt/lcm] "Loose Density" =
     in_situ_density_wet / (1 + swell_factor) * 1 [bcm/lcm]
 
 # Equipment --------------------------------------------------------------
-# Blank operating hours per month or operator factor fall back to the project's utilisation.
+# Blank operating hours per month or operator factor follow the model's own utilisation.
 EquipmentModel.monthly_hours [h/month] "Operating Hours per Month Used" =
-    if_error(hours_per_month, OperatingParameters.standard_month_hours)
+    if_error(hours_per_month, OperatingParameters.scheduled_month_hours * utilisation)
 # From the hour meter when the final reading is above the current one, otherwise the depreciation period typed.
 EquipmentModel.depreciation_period [month] "Depreciation Period Used" =
     if(final_smu > current_smu, (final_smu - current_smu) / monthly_hours, depreciation_months)
@@ -35,7 +35,7 @@ EquipmentModel.fuel_rate [AUD/h] "Fuel Rate" =
        fuel_burn * OperatingParameters.diesel_price, 0 [AUD/h])
 
 EquipmentModel.operator_labour_factor [] "Operator Hours per Machine Hour Used" =
-    if_error(operator_factor, OperatingParameters.production_labour_factor)
+    if_error(operator_factor, 1 / utilisation)
 # A blank operator or maintainer position means no labour of that kind (light plant, pumps, lighting).
 EquipmentModel.operator_rate [AUD/h] "Operator Labour Rate" =
     if(operator_role == "", 0 [AUD/h], operator_labour_factor * operator_role.hourly_cost)

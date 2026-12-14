@@ -101,8 +101,15 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
                            f"{n_over} overrides, each with a reason"))
 
     util, eu = _num(m, "OperatingParameters", "utilisation")
-    out.append(CheckResult("K13", "Utilisation is between 40% and 100%", WARNING, not eu and 40 <= util <= 100,
-                           f"cannot calculate: {eu}" if eu else f"utilisation {util:.1f}%"))
+    eqm = m.tables["EquipmentModel"]
+    mu, emu = m.column("EquipmentModel", "utilisation")
+    bad_u = [eqm.keys[i] for i in range(eqm.n) if emu[i] or not 40 <= mu[i] <= 100]
+    k13_detail = (f"cannot calculate: {eu}" if eu else f"project utilisation {util:.1f}%")
+    if bad_u:
+        k13_detail += f"; {len(bad_u)} equipment models outside 40% to 100%"
+    out.append(CheckResult("K13", "Utilisation is between 40% and 100%", WARNING,
+                           not eu and 40 <= util <= 100 and not bad_u, k13_detail,
+                           [f"EquipmentModel.mechanical_availability[{k}]" for k in bad_u[:20]]))
 
     lab = m.tables["Labour"]
     hours, _ = m.column("Labour", "total_hours")
@@ -152,14 +159,13 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
 
     # Operators are paid for every scheduled hour, not only the hours the machine works: an operator
     # factor below 1 / utilisation leaves part of the crew cost and headcount out.
-    util_f = util / 100 if not eu else 0
-    eqm = m.tables["EquipmentModel"]
     of, eof = m.column("EquipmentModel", "operator_labour_factor")
-    low = [eqm.keys[i] for i in range(eqm.n) if util_f > 0 and not eof[i] and eqm.ref_keys["operator_role"][i]
-           and m.value("EquipmentModel", "operator_rate", eqm.keys[i]) > 0 and of[i] < 1 / util_f - 1e-6]
+    low = [eqm.keys[i] for i in range(eqm.n) if not emu[i] and mu[i] > 0 and not eof[i]
+           and eqm.ref_keys["operator_role"][i]
+           and m.value("EquipmentModel", "operator_rate", eqm.keys[i]) > 0 and of[i] < 100 / mu[i] - 1e-6]
     out.append(CheckResult("K18", "Operators are paid for scheduled hours, not only operating hours", WARNING,
-                           not low, f"{len(low)} models have an operator factor below 1 / utilisation "
-                           f"({1 / util_f:.2f})" if low else "", [f"EquipmentModel.operator_factor[{k}]" for k in low[:20]]))
+                           not low, f"{len(low)} models have an operator factor below 1 / their utilisation"
+                           if low else "", [f"EquipmentModel.operator_factor[{k}]" for k in low[:20]]))
 
     # The same kind of equipment both as support equipment and as an indirect cost is counted twice.
     names = {}
