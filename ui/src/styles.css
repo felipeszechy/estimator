@@ -227,3 +227,13 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
   font: 12px/1.45 'Inter Variable', system-ui, sans-serif; color: #fff;
   background: #101828; padding: 6px 9px; border-radius: 6px; box-shadow: 0 6px 16px rgba(16, 24, 40, .18);
 }
+
+/* Schedules: periods across, the item column stays in view */
+.t.schedule th, .t.schedule td { padding: 6px 10px; }
+.t.schedule .stick { position: sticky; left: 0; background: #fff; z-index: 2; min-width: 220px; box-shadow: 1px 0 0 var(--line); }
+.t.schedule th.stick { background: #f9fafb; z-index: 3; }
+.t.schedule tr.total td.stick { background: #f9fafb; }
+.t.schedule th.pre { color: var(--faint); }
+.t.schedule td.click { cursor: pointer; }
+.t.schedule td.click:hover { background: var(--primary-soft); }
+.faint { color: var(--faint); }

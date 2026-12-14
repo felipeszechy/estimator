@@ -79,6 +79,8 @@ export interface FieldInfo {
   kind: 'input' | 'calc' | 'ref' | 'text'
   target: string | null
   choices: string[] | null
+  derived: boolean
+  options: string[] | null
   rule: string | null
   source: string | null
 }

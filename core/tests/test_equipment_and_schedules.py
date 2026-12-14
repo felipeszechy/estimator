@@ -168,3 +168,19 @@ def test_reference_edits_recalculate_and_are_checked(tmp_path, doc):
             p.set_value("BlockQuantity", p.data()["BlockQuantity"][0]["key"], "fleet_period", "x")
     finally:
         p.close()
+
+
+def test_schedules_read_the_model(m):
+    from estimator.schedules import SCHEDULES, build_schedule, schedules_workbook
+    eq = build_schedule(m, "equipment", "units_on_site")
+    ex = next(r for r in eq["rows"] if r["key"] == "EX250")
+    assert ex["total"] == m.value("EquipmentModel", "peak_units", "EX250")
+    assert eq["grand_total"] == pytest.approx(m.value("Totals", "peak_equipment_units"))
+    fuel = build_schedule(m, "diesel")
+    assert fuel["grand_total"] == pytest.approx(m.value("Totals", "fuel_litres"))
+    man = build_schedule(m, "manning", "cost")
+    assert man["grand_total"] == pytest.approx(m.value("Totals", "manning_cost"))
+    assert [p["number"] for p in eq["periods"]] == sorted(p["number"] for p in eq["periods"])
+    for name in SCHEDULES:
+        assert build_schedule(m, name)["rows"]
+    assert schedules_workbook(m, "Test")[:2] == b"PK"

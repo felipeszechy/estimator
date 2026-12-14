@@ -31,6 +31,7 @@ from .filedialog import choose as choose_file
 from .pricing import build_rates
 from .results import summary
 from .sample import sample_project
+from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
 from .sensitivity import Driver, default_drivers, monte_carlo, spider, tornado
 from .store import LockedError, Project, ProjectError, parse_number
 
@@ -161,6 +162,14 @@ class MetaIn(BaseModel):
     reason: str = ""
 
 
+def _ref_options(m, f) -> list[str] | None:
+    """Keys a reference may point to, offered while typing; long tables are left to the user."""
+    if f.kind != "ref" or f.derived or m.schema[f.target].singleton:
+        return None
+    keys = m.tables[f.target].keys
+    return list(keys) if len(keys) <= 1000 else None
+
+
 def create_app(token: str | None = None, author: str = "Estimator User", ui_dir: Path | None = None,
                project_path: str | None = None) -> FastAPI:
     state = State(token or secrets.token_urlsafe(24), author, ui_dir)
@@ -289,11 +298,39 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 cr = m.compiler.rules.get((name, f.name))
                 fields.append({"name": f.name, "label": f.label or humanise(f.name), "unit": f.unit, "kind": f.kind,
                                "target": f.target or None, "choices": list(f.choices) or None,
+                               "derived": bool(f.derived) or (f.kind == "ref" and m.schema[f.target].singleton),
+                               "options": _ref_options(m, f),
                                "rule": cr.rule.text if cr else None,
                                "source": cr.rule.source if cr else None})
             out.append({"name": name, "label": humanise_entity(name), "singleton": spec.singleton,
                         "generated": name in CROSS, "rows": m.tables[name].n, "fields": fields})
         return out
+
+    @app.get("/api/schedules")
+    def schedules(s: State = Depends(auth)):
+        s.require()
+        return schedule_names()
+
+    @app.get("/api/schedule/{name}")
+    def schedule(name: str, measure: str | None = None, all_rows: bool = False, s: State = Depends(auth)):
+        p = s.require()
+        try:
+            return build_schedule(p.model, name, measure, include_empty=all_rows)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/dayworks")
+    def dayworks(s: State = Depends(auth)):
+        return dayworks_rows(s.require().model)
+
+    @app.get("/api/export/schedules.xlsx")
+    def export_schedules(s: State = Depends(auth)):
+        p = s.require()
+        name = p.meta.get("name", "Estimate")
+        data = schedules_workbook(p.model, name, p.meta.get("currency", "AUD"))
+        fname = f"{name} - Schedules.xlsx".replace("/", "-")
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
     @app.get("/api/table/{entity}")
     def table(entity: str, offset: int = 0, limit: int = 2000, s: State = Depends(auth)):
@@ -589,7 +626,21 @@ def resolve_path(path: str) -> Path:
     return p
 
 
+ENTITY_LABELS = {
+    "PreSplitDesign": "Pre-split Design", "PreSplitPeriod": "Pre-split by Period",
+    "MiscActivity": "Miscellaneous Activity", "MiscActivityEquipment": "Miscellaneous Activity Equipment",
+    "MiscQuantity": "Miscellaneous Quantity", "MiscActivityPeriod": "Miscellaneous Activity by Period",
+    "MiscEquipmentPeriod": "Miscellaneous Equipment by Period", "DayworksItem": "Dayworks Item",
+    "ResponsibilityItem": "Responsibility Matrix", "Note": "Notes", "ShiftLoss": "Shift Losses",
+    "FleetAncillary": "Fleet Ancillary Equipment", "FleetAncillaryPeriod": "Fleet Ancillary by Period",
+}
+
+
 def humanise_entity(name: str) -> str:
+    if name in ENTITY_LABELS:
+        return ENTITY_LABELS[name]
+    if name.endswith("Period") and name != "Period":
+        return humanise_entity(name[:-6]) + " by Period"
     out = ""
     for ch in name:
         out += (" " + ch) if ch.isupper() and out else ch

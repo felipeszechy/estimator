@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { api, ApiError } from './api'
 import type { Session, Summary } from './api'
 
-export type Page = 'settings' | 'overview' | 'grid' | 'fleets' | 'rates' | 'checks' | 'versions' | 'sensitivity' | 'audit'
+export type Page = 'settings' | 'overview' | 'grid' | 'fleets' | 'rates' | 'schedules' | 'checks' | 'versions' | 'sensitivity' | 'audit'
 export interface Target { entity: string; key?: string; field?: string }
 
 interface Ctx {

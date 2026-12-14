@@ -8,12 +8,18 @@ import { smart, unitLabel, when } from '../format'
 import { useApp, useData } from '../state'
 
 const GROUPS: [string, string[]][] = [
-  ['Project Settings', ['OperatingParameters', 'MarkupSet', 'Totals']],
+  ['Project Settings', ['OperatingParameters', 'ShiftLoss', 'MarkupSet', 'Totals']],
   ['Calendar', ['Period']],
-  ['Resources', ['Labour', 'EquipmentModel', 'Fleet', 'MaterialType', 'BlastPattern']],
+  ['Resources', ['Labour', 'EquipmentModel', 'MaterialType']],
+  ['Load and Haul', ['Fleet', 'FleetAncillary']],
+  ['Drill and Blast', ['BlastPattern', 'DrillString', 'DrillStringComponent', 'PreSplitDesign']],
   ['Mining Schedule', ['Block', 'BlockQuantity']],
+  ['Support and Other Work', ['SupportEquipment', 'MiscActivity', 'MiscActivityEquipment', 'MiscQuantity']],
   ['Overheads', ['IndirectItem', 'EstablishmentItem']],
+  ['Tender Schedules', ['DayworksItem', 'ResponsibilityItem', 'Note']],
 ]
+// A cell the user can type into: inputs, text and references that are not filled in from other rows.
+const typed = (f: FieldInfo) => f.kind !== 'calc' && !f.derived
 const ROW_H = 29
 type Show = 'all' | 'input' | 'calc'
 
@@ -35,7 +41,7 @@ export function ModelGrid() {
 
   const info = schema.data?.find((e) => e.name === entity)
   const fields: FieldInfo[] = useMemo(
-    () => (info?.fields ?? []).filter((f) => f.name !== 'totals' && (show === 'all' || (show === 'input' ? f.kind !== 'calc' : f.kind === 'calc'))),
+    () => (info?.fields ?? []).filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && (show === 'all' || (show === 'input' ? typed(f) : !typed(f)))),
     [info, show],
   )
   const rows: number[] = useMemo(() => {
@@ -71,7 +77,10 @@ export function ModelGrid() {
   useEffect(() => {
     if (!reveal.current) return
     reveal.current = false
-    requestAnimationFrame(() => wrap.current?.querySelector('td.sel')?.scrollIntoView({ block: 'center', inline: 'center' }))
+    // Rows are virtual: scroll down to the row first so it is drawn, then bring the cell across into view.
+    const el = wrap.current
+    if (el) el.scrollTop = Math.max(0, sel.row * ROW_H - el.clientHeight / 2)
+    requestAnimationFrame(() => requestAnimationFrame(() => wrap.current?.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'center' })))
   }, [sel])
 
   const selKey = table.data && table.data.entity === entity && rows[sel.row] !== undefined ? table.data.keys[rows[sel.row]] : null
@@ -182,12 +191,12 @@ export function ModelGrid() {
     else if (e.key === 'Enter' || e.key === 'F2') {
       e.preventDefault()
       if (selField.kind === 'calc') void override()
-      else setEditing(String(cell(sel.row, selField).v ?? ''))
+      else if (typed(selField)) setEditing(String(cell(sel.row, selField).v ?? ''))
     } else if (e.key === 'Delete' && selField.kind === 'calc' && cell(sel.row, selField).ov) {
       void removeOverride()
     } else if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
       void navigator.clipboard.writeText(String(cell(sel.row, selField).v ?? ''))
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && selField.kind !== 'calc') {
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && typed(selField)) {
       setEditing(e.key)
       e.preventDefault()
     }
@@ -277,7 +286,7 @@ export function ModelGrid() {
             <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
             <div className="fx">fx</div>
             <div className="formula">
-              {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} terms={trace.data?.rule === selField.rule ? trace.data?.terms : undefined} onGo={traceGo} /> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField?.choices ? <span className="muted">Choose one of: {selField.choices.join(', ')}</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
+              {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} terms={trace.data?.rule === selField.rule ? trace.data?.terms : undefined} onGo={traceGo} /> : selField?.derived ? <span className="muted">Filled in from other rows: points to the {selField.target} row this row adds up into</span> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField?.choices ? <span className="muted">Choose one of: {selField.choices.join(', ')}</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
             </div>
           </div>
           <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
@@ -305,11 +314,11 @@ export function ModelGrid() {
                       {fields.map((f, ci) => {
                         const c = cell(r, f)
                         const isSel = r === sel.row && ci === sel.col
-                        const cls = [f.kind === 'calc' ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
+                        const cls = [f.kind === 'calc' || f.derived ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
                         if (isSel && editing !== null) {
                           return (
                             <td key={f.name} className="sel" style={{ padding: 0 }}>
-                              <input className="edit" autoFocus value={editing} list={f.choices ? `choices-${f.name}` : undefined} onChange={(e) => setEditing(e.target.value)}
+                              <input className="edit" autoFocus value={editing} list={f.choices || f.options ? `choices-${f.name}` : undefined} onChange={(e) => setEditing(e.target.value)}
                                 onFocus={() => { settled.current = false }}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') { settled.current = true; void commit(editing); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
@@ -322,7 +331,7 @@ export function ModelGrid() {
                         return (
                           <td key={f.name} className={cls} title={c.err ?? (c.ov ? `Override: ${(c.ov as { reason: string }).reason}` : undefined)}
                             onClick={() => { setSel({ row: r, col: ci }); wrap.current?.focus({ preventScroll: true }) }}
-                            onDoubleClick={() => { setSel({ row: r, col: ci }); if (readOnly) return; if (f.kind === 'calc') void override(f, r); else setEditing(String(c.v ?? '')) }}>
+                            onDoubleClick={() => { setSel({ row: r, col: ci }); if (readOnly) return; if (f.kind === 'calc') void override(f, r); else if (typed(f)) setEditing(String(c.v ?? '')) }}>
                             {c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
                           </td>
                         )
@@ -333,8 +342,8 @@ export function ModelGrid() {
                 {last < rows.length && <tr style={{ height: (rows.length - last) * ROW_H }} />}
               </tbody>
             </table>
-            {fields.filter((f) => f.choices).map((f) => (
-              <datalist key={f.name} id={`choices-${f.name}`}>{f.choices!.map((c) => <option key={c} value={c} />)}</datalist>
+            {fields.filter((f) => f.choices || f.options).map((f) => (
+              <datalist key={f.name} id={`choices-${f.name}`}>{(f.choices ?? f.options)!.map((c) => <option key={c} value={c} />)}</datalist>
             ))}
           </div>
           <div className="legend">
