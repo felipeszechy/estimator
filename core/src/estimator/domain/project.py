@@ -197,7 +197,8 @@ def schema() -> Schema:
         .ref("truck", "EquipmentModel", "Truck Model") \
         .input("min_trucks", "", "Minimum Trucks") \
         .input("max_trucks", "", "Maximum Trucks") \
-        .input("round_trucks", "", "Round Trucks Up")
+        .input("round_trucks", "", "Round Trucks Up") \
+        .optional("truck_rounding_threshold", "", "Round Up Above Fraction")
     # Ancillary equipment that works with each loader: dozers, graders, water carts...
     s.entity("FleetAncillary") \
         .ref("fleet", "Fleet", "Fleet") \

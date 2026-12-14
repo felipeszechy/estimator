@@ -102,9 +102,13 @@ Block.truck_productivity [bcm/h] "Truck Productivity" =
 # C10: trucks needed to keep the loader busy, with both efficiencies.
 Block.trucks_required [] "Trucks Required" = loader_productivity / truck_productivity
 
-# C2: one rule for every fleet: trucks within the fleet's limits, rounded up when the fleet says so.
+# C2: one rule for every fleet: trucks within the fleet's limits, rounded when the fleet says so.
+# Rounding adds a truck only when the fraction is above the fleet's threshold (0 = always round up).
+Block.trucks_rounded [] "Trucks Required, Rounded" =
+    round_down(trucks_required)
+    + if(trucks_required - round_down(trucks_required) > fleet.truck_rounding_threshold, 1, 0)
 Block.trucks_assigned [] "Trucks Assigned" =
-    max(min(if(fleet.round_trucks, round_up(trucks_required), trucks_required), fleet.max_trucks),
+    max(min(if(fleet.round_trucks, trucks_rounded, trucks_required), fleet.max_trucks),
         fleet.min_trucks)
 
 Block.fleet_productivity [bcm/h] "Fleet Productivity" =

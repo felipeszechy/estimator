@@ -257,3 +257,22 @@ def test_format_3_miscellaneous_teams_keep_their_hours():
     up = upgrade_data(data, 3)
     assert up["MiscActivity"][0]["productivity"] == 1.0
     assert [r["units"] for r in up["MiscActivityEquipment"]] == [0.25, 2.0]
+
+
+def test_truck_rounding_threshold(doc):
+    d = copy.deepcopy(doc["data"])
+    for f in d["Fleet"]:
+        f["round_trucks"], f["truck_rounding_threshold"], f["max_trucks"], f["min_trucks"] = 1, 0.3, 50, 0
+    m = load_project(build_model(), d)
+    keys = m.tables["Block"].keys
+    req = [m.value("Block", "trucks_required", k) for k in keys]
+    got = [m.value("Block", "trucks_assigned", k) for k in keys]
+    for r, g in zip(req, got, strict=True):
+        frac = r - int(r)
+        assert g == (int(r) + 1 if frac > 0.3 else int(r))
+    # Without a threshold every fraction adds a truck.
+    for f in d["Fleet"]:
+        f["truck_rounding_threshold"] = 0
+    m = load_project(build_model(), d)
+    import math
+    assert all(m.value("Block", "trucks_assigned", k) == math.ceil(m.value("Block", "trucks_required", k)) for k in keys)
