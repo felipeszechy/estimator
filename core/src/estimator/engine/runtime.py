@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -234,6 +236,75 @@ class Model:
                     else:
                         node["inputs"].append(self.trace(ent, fld, k, depth - 1))
         return node
+
+    def formula_terms(self, entity: str, name: str, key: str) -> list[dict]:
+        """Each reference in the rule text with what it points at for this row: its value, or the rows it adds up.
+
+        Positions are character offsets in the rule text, so the interface can show the value on hover
+        and go to the cell on click.
+        """
+        cr = self.compiler.rules.get((entity, name))
+        if not cr:
+            return []
+        self._ensure_current()
+        text = cr.rule.text
+        masked = re.sub(r'\[[^\]]*\]|"[^"]*"', lambda m: " " * len(m.group(0)), text)
+        aggs = {m.start(2): (m.group(1), m.group(3))
+                for m in re.finditer(r"\b(sum|average|minimum|maximum|count)\s*\(\s*([A-Za-z_][\w.]*)\s+by\s+(\w+)", masked)}
+        head = masked.find("=")
+        out = []
+        for m in re.finditer(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", masked):
+            parts = m.group(0).split(".")
+            if m.start() < head:
+                if m.group(0) == f"{entity}.{name}":
+                    out.append(self._term(m, entity, name, key))
+                continue
+            try:
+                if m.start() in aggs:
+                    child, by = parts[0], aggs[m.start()][1]
+                    ct = self.tables[child]
+                    i = self.tables[entity].index[key]
+                    rows = np.nonzero(ct.refs[by] == i)[0]
+                    fld = parts[1] if len(parts) > 1 else None
+                    out.append({"start": m.start(), "end": m.end(), "entity": child, "field": fld,
+                                "keys": [ct.keys[r] for r in rows[:200]], "count": int(len(rows)),
+                                "label": (self.schema[child].fields[fld].label or fld) if fld else child,
+                                "aggregate": aggs[m.start()][0]})
+                    continue
+                ent, k = entity, key
+                if parts[0] not in self.schema[ent].fields and parts[0] in self.schema.entities \
+                        and self.schema[parts[0]].singleton:
+                    ent, k, parts = parts[0], parts[0], parts[1:]
+                for j, part in enumerate(parts):
+                    spec = self.schema[ent].fields.get(part)
+                    if spec is None:
+                        break
+                    if spec.kind == "ref" and j < len(parts) - 1:
+                        k = self.tables[ent].ref_keys[part][self.tables[ent].index[k]]
+                        ent = spec.target
+                        if k not in self.tables[ent].index:
+                            out.append({"start": m.start(), "end": m.end(), "entity": ent, "field": parts[-1],
+                                        "key": None, "error": "Reference not found"})
+                            break
+                        continue
+                    if j == len(parts) - 1:
+                        out.append(self._term(m, ent, part, k))
+            except (KeyError, IndexError):
+                continue
+        return out
+
+    def _term(self, m, entity: str, field: str, key: str) -> dict:
+        spec = self.schema[entity].fields[field]
+        t = self.tables[entity]
+        if spec.kind in ("text", "ref"):
+            col = t.texts.get(field) if spec.kind == "text" else t.ref_keys.get(field)
+            v = col[t.index[key]] if col is not None else None
+        else:
+            v = self.value(entity, field, key)
+        err = v.info.message if isinstance(v, CellError) else None
+        return {"start": m.start(), "end": m.end(), "entity": entity, "field": field, "key": key,
+                "label": spec.label or field, "unit": spec.unit, "kind": spec.kind,
+                "value": None if err else (v if isinstance(v, str) else float(v)), "error": err}
 
     def used_by(self, entity: str, name: str) -> list[str]:
         """Rules that read this field directly."""

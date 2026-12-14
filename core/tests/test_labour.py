@@ -105,3 +105,14 @@ def test_format_one_file_is_upgraded(tmp_path):
         assert p.sor()[0]["cost"][0]["source"] == "labour"
         assert p.model.value("Totals", "manning_cost") > 0
         assert any(a["action"] == "migrate" for a in p.audit())
+
+
+def test_formula_terms_point_at_their_cells():
+    m = load_sample()
+    text = m.compiler.rules[("Block", "truck_limit")].rule.text
+    terms = {text[t["start"]:t["end"]]: t for t in m.formula_terms("Block", "truck_limit", "B1")}
+    payload = terms["fleet.truck.payload"]
+    assert (payload["entity"], payload["key"], payload["value"]) == ("EquipmentModel", "RT136", 136.0)
+    assert terms["material.swell_factor"]["key"] == "FRW"
+    agg = {text[t["start"]:t["end"]]: t for t in m.formula_terms("Fleet", "volume", "F1")}
+    assert agg["Block.volume"]["count"] == 2

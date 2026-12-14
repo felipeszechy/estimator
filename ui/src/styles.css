@@ -217,3 +217,13 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
   .inspector { display: none; }
 }
 .t.compact td, .t.compact th { padding: 6px 6px; }
+
+/* Live formula references: value on hover, click to go to the cell */
+.term { position: relative; color: #1d4ed8; border-bottom: 1px dotted #93c5fd; cursor: pointer; border-radius: 3px; }
+.term:hover { background: #eff6ff; }
+.term.bad { color: #b42318; border-bottom-color: #fda29b; }
+.termtip {
+  position: fixed; z-index: 1000; max-width: 330px; white-space: pre-wrap; pointer-events: none;
+  font: 12px/1.45 'Inter Variable', system-ui, sans-serif; color: #fff;
+  background: #101828; padding: 6px 9px; border-radius: 6px; box-shadow: 0 6px 16px rgba(16, 24, 40, .18);
+}

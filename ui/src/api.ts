@@ -145,6 +145,22 @@ export interface TraceNode {
   override?: { value: number; reason: string; author: string; set_at: string; calculated: number }
   used_by?: string[]
   affects?: number
+  terms?: FormulaTerm[]
+}
+export interface FormulaTerm {
+  start: number
+  end: number
+  entity: string
+  field: string | null
+  key?: string | null
+  keys?: string[]
+  count?: number
+  aggregate?: string
+  label?: string
+  unit?: string
+  kind?: string
+  value?: number | string | null
+  error?: string | null
 }
 export interface Version {
   number: number

@@ -331,7 +331,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     def trace(entity: str, field: str, key: str | None = None, depth: int = 2, s: State = Depends(auth)):
         p = s.require()
         node = p.model.trace(entity, field, key, depth=min(max(depth, 0), 4))
-        return {**_clean(node), "used_by": p.model.used_by(entity, field),
+        terms = p.model.formula_terms(entity, field, node["key"])
+        return {**_clean(node), "terms": _clean(terms), "used_by": p.model.used_by(entity, field),
                 "affects": len(p.model.affected_by(entity, field))}
 
     # Changes ---------------------------------------------------------------------------------

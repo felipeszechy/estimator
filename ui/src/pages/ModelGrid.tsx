@@ -1,8 +1,8 @@
 import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { api } from '../api'
-import type { AuditEntry, EntityInfo, FieldInfo, TableData, TraceNode } from '../api'
+import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNode } from '../api'
 import { Modal, usePrompt } from '../components/ui'
 import { smart, unitLabel, when } from '../format'
 import { useApp, useData } from '../state'
@@ -55,12 +55,24 @@ export function ModelGrid() {
     if (!t || !table.data || table.data.entity !== entity || t.entity !== entity) return
     const r = t.key ? rows.indexOf(table.data.keys.indexOf(t.key)) : 0
     const c = t.field ? fields.findIndex((f) => f.name === t.field) : 0
+    if (c < 0 && show !== 'all') {
+      setShow('all') // the column is hidden by the Inputs or Calculated filter; show every column and try again
+      return
+    }
     if (r >= 0) {
       setSel({ row: r, col: Math.max(0, c) })
-      wrap.current?.scrollTo({ top: Math.max(0, r * ROW_H - 120) })
+      reveal.current = true
     }
     pending.current = null
-  }, [table.data, entity, rows, fields])
+  }, [table.data, entity, rows, fields, show])
+
+  // After a jump, bring the selected cell into view, both down and across
+  const reveal = useRef(false)
+  useEffect(() => {
+    if (!reveal.current) return
+    reveal.current = false
+    requestAnimationFrame(() => wrap.current?.querySelector('td.sel')?.scrollIntoView({ block: 'center', inline: 'center' }))
+  }, [sel])
 
   const selKey = table.data && table.data.entity === entity && rows[sel.row] !== undefined ? table.data.keys[rows[sel.row]] : null
   const selField = fields[sel.col] ?? null
@@ -195,9 +207,13 @@ export function ModelGrid() {
       const tgt = pending.current
       const r = tgt.key ? rows.indexOf(table.data!.keys.indexOf(tgt.key)) : 0
       const c = fields.findIndex((f) => f.name === tgt.field)
+      if (c < 0 && show !== 'all') {
+        setShow('all')
+        return
+      }
       if (r >= 0 && c >= 0) {
         setSel({ row: r, col: c })
-        wrap.current?.scrollTo({ top: Math.max(0, r * ROW_H - 120) })
+        reveal.current = true
       }
       pending.current = null
     } else {
@@ -261,7 +277,7 @@ export function ModelGrid() {
             <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
             <div className="fx">fx</div>
             <div className="formula">
-              {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} /> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField?.choices ? <span className="muted">Choose one of: {selField.choices.join(', ')}</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
+              {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} terms={trace.data?.rule === selField.rule ? trace.data?.terms : undefined} onGo={traceGo} /> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField?.choices ? <span className="muted">Choose one of: {selField.choices.join(', ')}</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
             </div>
           </div>
           <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
@@ -353,7 +369,7 @@ export function ModelGrid() {
               {selField.kind === 'calc' && trace.data && (
                 <section>
                   <h3>How it is calculated</h3>
-                  <div className="mono small" style={{ background: '#f9fafb', padding: 8, borderRadius: 6, marginBottom: 8 }}><Formula text={trace.data.rule ?? ''} /></div>
+                  <div className="mono small" style={{ background: '#f9fafb', padding: 8, borderRadius: 6, marginBottom: 8 }}><Formula text={trace.data.rule ?? ''} terms={trace.data.terms} onGo={traceGo} /></div>
                   <TraceTree nodes={trace.data.inputs ?? []} onGo={traceGo} />
                 </section>
               )}
@@ -408,15 +424,46 @@ export function ModelGrid() {
 }
 
 const KW = /\b(sum|average|minimum|maximum|count|by|if|if_error|is_error|min|max|abs|round_up|round_down|round|annuity_payment|and|or|not)\b/g
-function Formula({ text }: { text: string }) {
-  const parts: (string | { k: string })[] = []
+function keywords(text: string, base: number) {
+  const parts: ReactNode[] = []
   let last = 0
   for (const m of text.matchAll(KW)) {
-    parts.push(text.slice(last, m.index), { k: m[0] })
+    parts.push(text.slice(last, m.index), <span key={base + (m.index ?? 0)} className="kw">{m[0]}</span>)
     last = (m.index ?? 0) + m[0].length
   }
   parts.push(text.slice(last))
-  return <>{parts.map((p, i) => (typeof p === 'string' ? p : <span key={i} className="kw">{p.k}</span>))}</>
+  return parts
+}
+
+function termTitle(t: FormulaTerm) {
+  const where = `${t.entity}${t.key ? `[${t.key}]` : ''}${t.field ? `.${t.field}` : ''}`
+  if (t.count !== undefined) return `${t.aggregate ?? 'sum'} of ${t.label} over ${t.count} ${t.entity} rows\n${where}\nClick to open them`
+  if (t.error) return `${t.label ?? t.field}: ${t.error}\n${where}`
+  const v = typeof t.value === 'number' ? smart(t.value) : (t.value ?? '–')
+  return `${t.label ?? t.field} = ${v} ${unitLabel(t.unit ?? '')}\n${where}\nClick to go to this cell`
+}
+
+/** A rule with every reference live: hover shows its value, click goes to the cell it comes from. */
+function Formula({ text, terms, onGo }: { text: string; terms?: FormulaTerm[]; onGo?: (n: TraceNode) => void }) {
+  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
+  if (!terms?.length) return <>{keywords(text, 0)}</>
+  const out: ReactNode[] = []
+  let last = 0
+  for (const t of [...terms].sort((a, b) => a.start - b.start)) {
+    if (t.start < last) continue
+    out.push(...keywords(text.slice(last, t.start), last))
+    out.push(
+      <span key={`t${t.start}`} className={'term' + (t.error ? ' bad' : '')}
+        onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ text: termTitle(t), x: r.left, y: r.bottom + 6 }) }}
+        onMouseLeave={() => setTip(null)}
+        onClick={(e) => { e.stopPropagation(); setTip(null); onGo?.({ entity: t.entity, field: t.field ?? '', key: t.key ?? null, keys: t.keys }) }}>
+        {text.slice(t.start, t.end)}
+      </span>,
+    )
+    last = t.end
+  }
+  out.push(...keywords(text.slice(last), last))
+  return <>{out}{tip && <div className="termtip" style={{ left: Math.min(tip.x, window.innerWidth - 340), top: tip.y }}>{tip.text}</div>}</>
 }
 
 function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) => void }) {
