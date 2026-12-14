@@ -223,9 +223,10 @@ class Model:
             if depth > 0:
                 seen = set()
                 for ent, fld, k in self._reads_for(cr.root, entity, i):
-                    if (ent, fld, k) in seen:
+                    mark = (ent, fld, tuple(k) if isinstance(k, list) else k)
+                    if mark in seen:
                         continue
-                    seen.add((ent, fld, k))
+                    seen.add(mark)
                     if isinstance(k, list):
                         node["inputs"].append({"entity": ent, "field": fld, "keys": k, "count": len(k)})
                     elif k is None:

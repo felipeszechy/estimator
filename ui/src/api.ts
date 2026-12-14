@@ -35,9 +35,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
-  get: <T>(p: string) => call<T>('GET', p),
-  post: <T>(p: string, b?: unknown) => call<T>('POST', p, b ?? {}),
-  put: <T>(p: string, b?: unknown) => call<T>('PUT', p, b ?? {}),
+  get: <T = Record<string, unknown>>(p: string) => call<T>('GET', p),
+  post: <T = Record<string, unknown>>(p: string, b?: unknown) => call<T>('POST', p, b ?? {}),
+  put: <T = Record<string, unknown>>(p: string, b?: unknown) => call<T>('PUT', p, b ?? {}),
   async download(path: string, fallbackName: string) {
     const res = await fetch(path, { headers: { 'x-estimator-token': token() } })
     if (!res.ok) throw new ApiError(res.status, res.statusText)

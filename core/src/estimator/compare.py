@@ -5,8 +5,8 @@ from __future__ import annotations
 from .results import total_labels
 
 
-def _rows_by_key(rows: list[dict]) -> dict[str, dict]:
-    return {str(r.get("key")): r for r in rows}
+def _rows_by_key(rows: list[dict], entity: str) -> dict[str, dict]:
+    return {str(r.get("key", entity)): r for r in rows}
 
 
 def compare_inputs(a: dict, b: dict) -> list[dict]:
@@ -14,7 +14,7 @@ def compare_inputs(a: dict, b: dict) -> list[dict]:
     out = []
     da, db = a.get("data", {}), b.get("data", {})
     for ent in sorted(set(da) | set(db)):
-        ra, rb = _rows_by_key(da.get(ent, [])), _rows_by_key(db.get(ent, []))
+        ra, rb = _rows_by_key(da.get(ent, []), ent), _rows_by_key(db.get(ent, []), ent)
         for k in ra.keys() - rb.keys():
             out.append({"entity": ent, "key": k, "change": "Removed"})
         for k in rb.keys() - ra.keys():

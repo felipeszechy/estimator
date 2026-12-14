@@ -74,7 +74,7 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
     out.append(CheckResult("K07", "Schedule of Rates revenue equals cost plus markup", BLOCKING,
                            not es and abs(revenue - sell) <= max(1.0, 1e-6 * sell),
                            f"cannot compare: {es}" if es else
-                           f"revenue AUD {revenue:,.0f}, cost plus markup AUD {sell:,.0f}, difference AUD {revenue - sell:,.0f}"))
+                           f"revenue AUD {revenue:,.0f}, cost plus markup AUD {sell:,.0f}, difference AUD {abs(round(revenue - sell)):,.0f}"))
     bad_lines = [f"{line.code}: {line.error}" for line in lines if line.error]
     out.append(CheckResult("K08", "Every Schedule of Rates item has a rate", BLOCKING, not bad_lines,
                            "; ".join(bad_lines)))

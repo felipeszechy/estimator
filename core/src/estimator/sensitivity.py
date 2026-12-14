@@ -191,13 +191,21 @@ def monte_carlo(m: Model, drivers: list[Driver], outputs: list[tuple[str, str]] 
             "minimum": float(ok.min()) if ok.size else None, "maximum": float(ok.max()) if ok.size else None,
             "failed_runs": int(n - ok.size),
             "histogram": {"counts": hist.tolist(), "edges": edges.tolist()},
-            "exceedance": [{"value": float(x), "probability": float(1 - (i + 0.5) / ok.size)}
-                           for i, x in enumerate(np.sort(ok)[:: max(1, ok.size // 50)])],
+            "exceedance": _exceedance(ok),
             "drivers": corr,
         }
     return {"runs": n, "seed": seed, "method": "Latin hypercube, triangular distributions", "outputs": out,
             "assumptions": [{"driver": d.name, "low": d.low, "most_likely": d.most_likely, "high": d.high}
                             for d in drivers]}
+
+
+def _exceedance(v: np.ndarray, points: int = 60) -> list[dict]:
+    """Probability that the result exceeds each value, from the sorted runs."""
+    if not v.size:
+        return []
+    s = np.sort(v)
+    idx = np.unique(np.linspace(0, s.size - 1, min(points, s.size)).round().astype(int))
+    return [{"value": float(s[i]), "probability": float(1 - (i + 0.5) / s.size)} for i in idx]
 
 
 def _rank(x: np.ndarray) -> np.ndarray:

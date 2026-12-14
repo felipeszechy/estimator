@@ -135,7 +135,8 @@ class Project:
                 db.execute("INSERT INTO meta VALUES (?, ?)", (k, json.dumps(v)))
             for ent, rows in document.get("data", {}).items():
                 for pos, r in enumerate(rows):
-                    db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (ent, str(r.get("key", ent)), pos, canonical(r)))
+                    r = {**r, "key": str(r.get("key", ent))}
+                    db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (ent, r["key"], pos, canonical(r)))
             for pos, item in enumerate(document.get("sor", [])):
                 db.execute("INSERT INTO sor_item VALUES (?, ?, ?)", (item["code"], pos, canonical(item)))
             for o in document.get("overrides", []):

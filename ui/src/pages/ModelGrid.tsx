@@ -1,0 +1,386 @@
+import { Calculator, Plus, Search, Trash2, Undo2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import { api } from '../api'
+import type { AuditEntry, EntityInfo, FieldInfo, TableData, TraceNode } from '../api'
+import { usePrompt } from '../components/ui'
+import { smart, unitLabel, when } from '../format'
+import { useApp, useData } from '../state'
+
+const GROUPS: [string, string[]][] = [
+  ['Project Settings', ['OperatingParameters', 'MarkupSet', 'Totals']],
+  ['Calendar', ['Period']],
+  ['Resources', ['Role', 'EquipmentModel', 'Fleet', 'MaterialType', 'BlastPattern']],
+  ['Mining Schedule', ['Block', 'BlockQuantity']],
+  ['Overheads', ['StaffPosition', 'IndirectItem', 'EstablishmentItem']],
+]
+const ROW_H = 29
+type Show = 'all' | 'input' | 'calc'
+
+export function ModelGrid() {
+  const { target, mutate, session } = useApp()
+  const schema = useData<EntityInfo[]>('/api/schema')
+  const [entity, setEntity] = useState(target?.entity ?? 'Block')
+  const [sel, setSel] = useState<{ row: number; col: number }>({ row: 0, col: 0 })
+  const [show, setShow] = useState<Show>('all')
+  const [filter, setFilter] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const table = useData<TableData>(`/api/table/${entity}?limit=20000`)
+  const prompt = usePrompt()
+  const wrap = useRef<HTMLDivElement>(null)
+  const [scroll, setScroll] = useState({ top: 0, height: 600 })
+  const readOnly = session?.project?.read_only ?? false
+
+  const info = schema.data?.find((e) => e.name === entity)
+  const fields: FieldInfo[] = useMemo(
+    () => (info?.fields ?? []).filter((f) => f.name !== 'totals' && (show === 'all' || (show === 'input' ? f.kind !== 'calc' : f.kind === 'calc'))),
+    [info, show],
+  )
+  const rows: number[] = useMemo(() => {
+    const keys = table.data?.keys ?? []
+    const q = filter.trim().toLowerCase()
+    return keys.map((_, i) => i).filter((i) => !q || keys[i].toLowerCase().includes(q))
+  }, [table.data, filter])
+
+  // Jump to a target from another page or from the trace
+  const pending = useRef(target)
+  useEffect(() => {
+    pending.current = target
+    if (target?.entity) setEntity(target.entity)
+  }, [target])
+  useEffect(() => {
+    const t = pending.current
+    if (!t || !table.data || table.data.entity !== entity || t.entity !== entity) return
+    const r = t.key ? rows.indexOf(table.data.keys.indexOf(t.key)) : 0
+    const c = t.field ? fields.findIndex((f) => f.name === t.field) : 0
+    if (r >= 0) {
+      setSel({ row: r, col: Math.max(0, c) })
+      wrap.current?.scrollTo({ top: Math.max(0, r * ROW_H - 120) })
+    }
+    pending.current = null
+  }, [table.data, entity, rows, fields])
+
+  const selKey = table.data && table.data.entity === entity && rows[sel.row] !== undefined ? table.data.keys[rows[sel.row]] : null
+  const selField = fields[sel.col] ?? null
+  const trace = useData<TraceNode>(selKey && selField && selField.kind !== 'text' && selField.kind !== 'ref' ? `/api/trace?entity=${entity}&field=${selField.name}&key=${encodeURIComponent(selKey)}&depth=2` : null)
+  const history = useData<{ entries: AuditEntry[] }>(selKey ? `/api/audit?limit=20&entity=${entity}&key=${encodeURIComponent(selKey)}` : null)
+  const precedents = useMemo(() => {
+    const s = new Set<string>()
+    for (const n of trace.data?.inputs ?? []) if (n.entity === entity && n.key === selKey) s.add(n.field)
+    return s
+  }, [trace.data, entity, selKey])
+
+  const cell = (ri: number, f: FieldInfo) => {
+    const col = table.data?.columns[f.name]
+    if (!col || !table.data) return { v: null as number | string | null, err: undefined as string | undefined, ov: undefined as unknown }
+    const i = rows[ri] - table.data.offset
+    const e = col.errors[String(i)]
+    // A blank input is shown as blank; any calculation that needs it shows the error
+    const err = e && f.kind === 'input' && e.startsWith('Missing value') ? undefined : e
+    return { v: col.values[i], err, ov: col.overrides?.[table.data.keys[rows[ri]]] }
+  }
+
+  const commit = useCallback(async (value: string) => {
+    setEditing(null)
+    if (!selKey || !selField) return
+    if (selField.kind === 'calc') return
+    await mutate(() => api.post('/api/cell', { entity, key: selKey, field: selField.name, value: value.trim() === '' ? null : value.trim(), reason: '' }))
+    wrap.current?.focus({ preventScroll: true })
+  }, [selKey, selField, entity, mutate])
+
+  const override = async (fArg?: FieldInfo, rArg?: number) => {
+    const f = fArg ?? selField
+    const r0 = rArg ?? sel.row
+    const k = table.data && rows[r0] !== undefined ? table.data.keys[rows[r0]] : null
+    if (!k || !f || f.kind !== 'calc') return
+    const c = cell(r0, f)
+    const r = await prompt.ask(`Override ${f.label} for ${k}`, [
+      { name: 'value', label: `New value (${unitLabel(f.unit) || 'no unit'}); calculated value ${smart(typeof c.v === 'number' ? c.v : null)}`, value: typeof c.v === 'number' ? String(c.v) : '', required: true },
+      { name: 'reason', label: 'Reason', required: true, multiline: true },
+    ])
+    if (r) await mutate(() => api.post('/api/override', { entity, key: k, field: f.name, value: Number(r.value), reason: r.reason }), 'Override set; everything that depends on it has been recalculated')
+  }
+  const removeOverride = async () => {
+    if (!selKey || !selField) return
+    const r = await prompt.ask(`Remove override of ${selField.label}`, [{ name: 'reason', label: 'Reason', multiline: true }])
+    if (r) await mutate(() => api.post('/api/override/remove', { entity, key: selKey, field: selField.name, reason: r.reason }), 'Override removed')
+  }
+  const addRow = async () => {
+    const r = await prompt.ask(`Add a row to ${info?.label}`, [{ name: 'key', label: 'Key (unique code)', required: true }, { name: 'reason', label: 'Reason' }])
+    if (r) {
+      const ok = await mutate(() => api.post('/api/row', { entity, row: { key: r.key }, reason: r.reason }), `Row ${r.key} added. Fill in its inputs; missing values show as errors until then.`)
+      if (ok) pending.current = { entity, key: r.key }
+    }
+  }
+  const deleteRow = async () => {
+    if (!selKey) return
+    const r = await prompt.ask(`Delete ${info?.label} ${selKey}`, [{ name: 'reason', label: 'Reason', required: true, multiline: true }])
+    if (r) await mutate(() => api.post('/api/row/delete', { entity, key: selKey, field: '', reason: r.reason }), `Row ${selKey} deleted`)
+  }
+
+  const onKey = (e: KeyboardEvent) => {
+    if (editing !== null) return
+    const max = { r: rows.length - 1, c: fields.length - 1 }
+    const move = (dr: number, dc: number) => {
+      e.preventDefault()
+      setSel((s) => {
+        const n = { row: Math.min(max.r, Math.max(0, s.row + dr)), col: Math.min(max.c, Math.max(0, s.col + dc)) }
+        const el = wrap.current
+        if (el) {
+          const y = n.row * ROW_H
+          if (y < el.scrollTop) el.scrollTop = y
+          if (y + ROW_H * 2 > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H * 2 - el.clientHeight
+        }
+        return n
+      })
+    }
+    if (e.key === 'ArrowDown') move(1, 0)
+    else if (e.key === 'ArrowUp') move(-1, 0)
+    else if (e.key === 'ArrowRight' || e.key === 'Tab') move(0, e.shiftKey ? -1 : 1)
+    else if (e.key === 'ArrowLeft') move(0, -1)
+    else if (e.key === 'PageDown') move(20, 0)
+    else if (e.key === 'PageUp') move(-20, 0)
+    else if (readOnly || !selField) return
+    else if (e.key === 'Enter' || e.key === 'F2') {
+      e.preventDefault()
+      if (selField.kind === 'calc') void override()
+      else setEditing(String(cell(sel.row, selField).v ?? ''))
+    } else if (e.key === 'Delete' && selField.kind === 'calc' && cell(sel.row, selField).ov) {
+      void removeOverride()
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+      void navigator.clipboard.writeText(String(cell(sel.row, selField).v ?? ''))
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && selField.kind !== 'calc') {
+      setEditing(e.key)
+      e.preventDefault()
+    }
+  }
+
+  // Virtual rows
+  const first = Math.max(0, Math.floor(scroll.top / ROW_H) - 10)
+  const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.height) / ROW_H) + 10)
+  useEffect(() => {
+    const el = wrap.current
+    if (el) setScroll({ top: el.scrollTop, height: el.clientHeight })
+  }, [entity, table.data])
+
+  const traceGo = (n: TraceNode) => {
+    pending.current = { entity: n.entity, key: n.key ?? n.keys?.[0], field: n.field }
+    if (n.entity === entity) {
+      const tgt = pending.current
+      const r = tgt.key ? rows.indexOf(table.data!.keys.indexOf(tgt.key)) : 0
+      const c = fields.findIndex((f) => f.name === tgt.field)
+      if (r >= 0 && c >= 0) {
+        setSel({ row: r, col: c })
+        wrap.current?.scrollTo({ top: Math.max(0, r * ROW_H - 120) })
+      }
+      pending.current = null
+    } else {
+      setEntity(n.entity)
+    }
+  }
+
+  const selCell = selField ? cell(sel.row, selField) : null
+  return (
+    <div className="page fill">
+      <div className="mg">
+        <aside className="mg-tables" aria-label="Tables">
+          {GROUPS.map(([g, names]) => (
+            <div key={g}>
+              <div className="grp">{g}</div>
+              {names.map((n) => {
+                const e = schema.data?.find((x) => x.name === n)
+                return e ? (
+                  <button key={n} className={entity === n ? 'active' : ''} onClick={() => { setEntity(n); setSel({ row: 0, col: 0 }); setFilter('') }}>
+                    {e.label}<span className="n">{e.singleton ? '' : e.rows}</span>
+                  </button>
+                ) : null
+              })}
+            </div>
+          ))}
+          <div className="grp">Generated</div>
+          {(schema.data ?? []).filter((e) => e.generated).map((e) => (
+            <button key={e.name} className={entity === e.name ? 'active' : ''} onClick={() => { setEntity(e.name); setSel({ row: 0, col: 0 }) }}>
+              {e.label}<span className="n">{e.rows}</span>
+            </button>
+          ))}
+        </aside>
+        <div className="mg-centre">
+          <div className="row" style={{ padding: '8px 12px', background: '#fff', borderBottom: '1px solid var(--line)' }}>
+            <strong>{info?.label}</strong>
+            <span className="muted small">{table.data?.total_rows ?? 0} rows · {fields.length} columns</span>
+            <span className="grow" />
+            <div className="row" style={{ gap: 4 }}>
+              {(['all', 'input', 'calc'] as Show[]).map((s) => (
+                <button key={s} className={'btn small' + (show === s ? ' primary' : '')} onClick={() => setShow(s)}>
+                  {s === 'all' ? 'All columns' : s === 'input' ? 'Inputs' : 'Calculated'}
+                </button>
+              ))}
+            </div>
+            {!info?.singleton && (
+              <label className="row" style={{ gap: 4 }}><Search size={14} className="muted" />
+                <input className="input" style={{ width: 160, padding: '4px 8px' }} placeholder="Find a key" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              </label>
+            )}
+            {!readOnly && info && !info.singleton && !info.generated && (
+              <>
+                <button className="btn small" onClick={addRow}><Plus size={14} />Add row</button>
+                <button className="btn small danger" onClick={deleteRow} disabled={!selKey}><Trash2 size={14} />Delete row</button>
+              </>
+            )}
+          </div>
+          <div className="fbar">
+            <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
+            <div className="fx">fx</div>
+            <div className="formula">
+              {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} /> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
+            </div>
+          </div>
+          <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
+            {table.error && <div className="error-box" style={{ margin: 12 }}>{table.error}</div>}
+            <table className="gtable">
+              <thead>
+                <tr>
+                  <th className="keycol"><div className="kind" /><div className="h"><div className="l">Key</div><div className="u">&nbsp;</div></div></th>
+                  {fields.map((f, ci) => (
+                    <th key={f.name} className={'k' + f.kind} style={{ minWidth: f.kind === 'text' ? 140 : 104 }} title={f.rule ?? f.label} onClick={() => setSel((s) => ({ ...s, col: ci }))}>
+                      <div className="kind" />
+                      <div className="h"><div className="l">{f.label}</div><div className="u">{unitLabel(f.unit) || (f.kind === 'ref' ? `→ ${f.target}` : ' ')}</div></div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {first > 0 && <tr style={{ height: first * ROW_H }} />}
+                {rows.slice(first, last).map((ri, j) => {
+                  const r = first + j
+                  const key = table.data!.keys[ri]
+                  return (
+                    <tr key={key}>
+                      <td className="keycol" title={key}>{key}</td>
+                      {fields.map((f, ci) => {
+                        const c = cell(r, f)
+                        const isSel = r === sel.row && ci === sel.col
+                        const cls = [f.kind === 'calc' ? 'calc' : '', c.ov ? 'ov' : '', c.err ? 'err' : '', isSel ? 'sel' : '', r === sel.row && precedents.has(f.name) ? 'prec' : '', typeof c.v === 'number' ? 'num' : ''].join(' ')
+                        if (isSel && editing !== null) {
+                          return (
+                            <td key={f.name} className="sel" style={{ padding: 0 }}>
+                              <input className="edit" autoFocus value={editing} onChange={(e) => setEditing(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { void commit(editing); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
+                                  if (e.key === 'Escape') { setEditing(null); wrap.current?.focus({ preventScroll: true }) }
+                                }}
+                                onBlur={() => editing !== null && void commit(editing)} />
+                            </td>
+                          )
+                        }
+                        return (
+                          <td key={f.name} className={cls} title={c.err ?? (c.ov ? `Override: ${(c.ov as { reason: string }).reason}` : undefined)}
+                            onClick={() => { setSel({ row: r, col: ci }); wrap.current?.focus({ preventScroll: true }) }}
+                            onDoubleClick={() => { setSel({ row: r, col: ci }); if (readOnly) return; if (f.kind === 'calc') void override(f, r); else setEditing(String(c.v ?? '')) }}>
+                            {c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  )
+                })}
+                {last < rows.length && <tr style={{ height: (rows.length - last) * ROW_H }} />}
+              </tbody>
+            </table>
+          </div>
+          <div className="legend">
+            <span><i style={{ background: '#fff' }} />Input</span>
+            <span><i style={{ background: 'var(--calc)' }} />Calculated</span>
+            <span><i style={{ background: 'var(--override)' }} />Override</span>
+            <span><i style={{ background: 'var(--bad-soft)' }} />Error</span>
+            <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 2px #12b76a' }} />Feeds the selected cell</span>
+            <span className="grow" />
+            <span>Enter edits · Enter on a calculated cell overrides it · Delete removes an override</span>
+          </div>
+        </div>
+        <aside className="inspector" aria-label="Inspector">
+          {selField && selKey !== null && selCell ? (
+            <>
+              <section>
+                <h3>{selField.kind === 'calc' ? 'Calculated value' : selField.kind === 'input' ? 'Input' : selField.kind === 'ref' ? 'Reference' : 'Text'}</h3>
+                <div className="muted small">{info?.label} · {selKey}</div>
+                <div style={{ fontWeight: 600, marginTop: 4 }}>{selField.label}</div>
+                <div className="big">{selCell.err ? <span className="up">#ERROR</span> : typeof selCell.v === 'number' ? smart(selCell.v) : String(selCell.v ?? '–')} <span className="muted small">{unitLabel(selField.unit)}</span></div>
+                {selCell.err && <div className="error-box" style={{ marginTop: 8 }}>{selCell.err}</div>}
+                {trace.data?.override && (
+                  <div className="card" style={{ marginTop: 10, padding: 10, background: 'var(--override)', boxShadow: 'none' }}>
+                    <div className="small"><b>Override</b> by {trace.data.override.author}, {when(trace.data.override.set_at)}</div>
+                    <div className="small">Calculated value {smart(trace.data.override.calculated)}</div>
+                    <div className="small">Reason: {trace.data.override.reason}</div>
+                    {!readOnly && <button className="btn small" style={{ marginTop: 6 }} onClick={removeOverride}><Undo2 size={13} />Remove override</button>}
+                  </div>
+                )}
+                {!readOnly && selField.kind === 'calc' && !trace.data?.override && <button className="btn small" style={{ marginTop: 10 }} onClick={() => override()}><Calculator size={13} />Override with a reason</button>}
+              </section>
+              {selField.kind === 'calc' && trace.data && (
+                <section>
+                  <h3>How it is calculated</h3>
+                  <div className="mono small" style={{ background: '#f9fafb', padding: 8, borderRadius: 6, marginBottom: 8 }}><Formula text={trace.data.rule ?? ''} /></div>
+                  <TraceTree nodes={trace.data.inputs ?? []} onGo={traceGo} />
+                </section>
+              )}
+              {trace.data && (
+                <section>
+                  <h3>Used by</h3>
+                  {(trace.data.used_by ?? []).length === 0 ? <div className="muted small">No rule reads this field.</div> : (trace.data.used_by ?? []).map((u) => {
+                    const [e, f] = u.split('.')
+                    return <span key={u} className="chip" onClick={() => traceGo({ entity: e, field: f, key: e === entity ? selKey : null })}>{u}</span>
+                  })}
+                  <div className="muted small" style={{ marginTop: 6 }}>A change here recalculates {trace.data.affects ?? 0} fields.</div>
+                </section>
+              )}
+              <section>
+                <h3>History of this row</h3>
+                {(history.data?.entries ?? []).length === 0 && <div className="muted small">No changes since the project was created.</div>}
+                {(history.data?.entries ?? []).map((a) => (
+                  <div key={a.id} className="small" style={{ marginBottom: 8 }}>
+                    <div><b>{a.field || a.action.replace(/_/g, ' ')}</b> {a.old !== null && <>from {a.old} </>}{a.new !== null && <>to {a.new}</>}</div>
+                    <div className="muted">{a.author}, {when(a.at)}{a.reason && ` · ${a.reason}`}</div>
+                  </div>
+                ))}
+              </section>
+            </>
+          ) : (
+            <div className="empty">Select a cell to see how it is calculated.</div>
+          )}
+        </aside>
+      </div>
+      {prompt.node}
+    </div>
+  )
+}
+
+const KW = /\b(sum|average|minimum|maximum|count|by|if|if_error|is_error|min|max|abs|round_up|round_down|round|annuity_payment|and|or|not)\b/g
+function Formula({ text }: { text: string }) {
+  const parts: (string | { k: string })[] = []
+  let last = 0
+  for (const m of text.matchAll(KW)) {
+    parts.push(text.slice(last, m.index), { k: m[0] })
+    last = (m.index ?? 0) + m[0].length
+  }
+  parts.push(text.slice(last))
+  return <>{parts.map((p, i) => (typeof p === 'string' ? p : <span key={i} className="kw">{p.k}</span>))}</>
+}
+
+function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) => void }) {
+  if (!nodes.length) return <div className="muted small">Reads no other values.</div>
+  return (
+    <ul className="trace">
+      {nodes.map((n, i) => (
+        <li key={i}>
+          <div className="node" onClick={() => onGo(n)} title={n.rule ?? 'Input'}>
+            <span className="nm">{n.label ?? n.field}</span>
+            <span className="muted small">{n.entity}{n.key ? `[${n.key}]` : n.count !== undefined ? ` · ${n.count} rows` : ''}</span>
+            <span className="vl">{n.error?.startsWith('Missing value') ? <span className="muted">blank</span> : n.error ? <span className="up">#ERROR</span> : n.value !== undefined ? smart(n.value) : ''}</span>
+          </div>
+          {n.inputs && n.inputs.length > 0 && <TraceTree nodes={n.inputs} onGo={onGo} />}
+        </li>
+      ))}
+    </ul>
+  )
+}

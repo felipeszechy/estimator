@@ -162,6 +162,10 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     async def _override_error(_req, exc):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
+    @app.exception_handler(KeyError)
+    async def _key_error(_req, exc):
+        return JSONResponse({"detail": f"Not found: {exc.args[0] if exc.args else ''}"}, status_code=404)
+
     @app.exception_handler(ValueError)
     async def _value_error(_req, exc):
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -176,14 +180,14 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     @app.post("/api/project/open")
     def open_project(body: OpenIn, s: State = Depends(auth)):
         _close(s)
-        s.project = Project.open(body.path, author=s.author, read_only=body.read_only)
+        s.project = Project.open(resolve_path(body.path), author=s.author, read_only=body.read_only)
         return _project_info(s.project)
 
     @app.post("/api/project/new")
     def new_project(body: NewIn, s: State = Depends(auth)):
         _close(s)
-        path = body.path if body.path.endswith(".estimator") else body.path + ".estimator"
-        doc = sample_project() if body.sample else _empty_document(body.name or Path(path).stem)
+        path = resolve_path(body.path if body.path.strip().endswith(".estimator") else body.path.strip() + ".estimator")
+        doc = sample_project() if body.sample else _empty_document(body.name or path.stem)
         if body.name:
             doc["meta"]["name"] = body.name
         s.project = Project.create(path, doc, author=s.author)
@@ -347,7 +351,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 if spec.kind in ("input", "calc"):
                     row[f] = _f(m.value("Fleet", f, k))
             idx = np.nonzero(bt.refs["fleet"] == i)[0]
-            row["blocks"] = [bt.keys[j] for j in idx]
+            row["block_keys"] = [bt.keys[j] for j in idx]
             req, _ = m.column("Block", "trucks_required")
             asg, _ = m.column("Block", "trucks_assigned")
             row["trucks_required"] = [_f(req[j]) for j in idx]
@@ -456,6 +460,22 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             return FileResponse(ui_dir / "index.html", headers={"Cache-Control": "no-store"})
 
     return app
+
+
+def projects_folder() -> Path:
+    home = Path.home()
+    docs = home / "Documents"
+    return (docs if docs.exists() else home) / "Estimator"
+
+
+def resolve_path(path: str) -> Path:
+    """A bare file name goes to Documents/Estimator; a full path is used as given."""
+    p = Path(path.strip().strip('"')).expanduser()
+    if not p.is_absolute():
+        folder = projects_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        p = folder / p
+    return p
 
 
 def humanise_entity(name: str) -> str:

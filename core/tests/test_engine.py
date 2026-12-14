@@ -155,3 +155,11 @@ def test_percentages_are_plain_numbers_inside_functions():
     assert m.value("E", "pay", "x") == pytest.approx(1_000_000 * r / (1 - (1 + r) ** -60))
     assert m.value("E", "pick", "x") == 0
     assert m.value("E", "grow", "x") == pytest.approx(1.06 ** 2)
+
+
+def test_trace_through_aggregates_does_not_fail():
+    from tests.fixtures import load_sample
+    m = load_sample()
+    for e, f in [("Totals", "total_cost"), ("Period", "total_cost"), ("Fleet", "cost")]:
+        node = m.trace(e, f, depth=3)
+        assert node["inputs"]

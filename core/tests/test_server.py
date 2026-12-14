@@ -62,7 +62,7 @@ def test_trace_checks_rates_periods_fleets(client):
     per = client.get("/api/periods").json()
     assert len(per["keys"]) == 31 and "total_cost" in per["series"]
     fl = client.get("/api/fleets").json()
-    assert len(fl["fleets"]) == 2 and fl["fleets"][0]["blocks"]
+    assert len(fl["fleets"]) == 2 and fl["fleets"][0]["block_keys"]
 
 
 def test_versions_compare_and_export(client):
