@@ -1,6 +1,8 @@
 """Fail if user-facing text uses American spellings listed in spelling_en_GB.csv.
 
-Checks the domain catalogue, rule files and all files under ui/src.
+Checks the domain catalogue, rule files and the interface. In interface code only the text a
+person can read is checked: string literals and JSX text that contain a space or a capital
+letter. Code identifiers and CSS keywords (for example a `color` property) are not text.
 """
 
 from __future__ import annotations
@@ -41,10 +43,34 @@ def texts():
             yield f"{p.relative_to(ROOT)}:{i}", line
     ui = ROOT / "ui" / "src"
     if ui.exists():
-        for p in ui.rglob("*"):
-            if p.suffix in {".ts", ".tsx", ".json", ".md"}:
+        for p in sorted(ui.rglob("*")):
+            if p.suffix in {".ts", ".tsx"}:
+                for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
+                    for t in visible_text(line):
+                        yield f"{p.relative_to(ROOT)}:{i}", t
+            elif p.suffix in {".json", ".md", ".html"}:
                 for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
                     yield f"{p.relative_to(ROOT)}:{i}", line
+    index = ROOT / "ui" / "index.html"
+    if index.exists():
+        for i, line in enumerate(index.read_text(encoding="utf-8").splitlines(), start=1):
+            for t in re.findall(r">([^<>]+)<", line):
+                yield f"ui/index.html:{i}", t
+
+
+STRING = re.compile(r"""'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`""")
+JSX_TEXT = re.compile(r">([^<>{}]*[A-Za-z][^<>{}]*)<")
+
+
+def visible_text(line: str):
+    if line.lstrip().startswith(("import ", "//")):
+        return
+    for m in STRING.finditer(line):
+        t = next(g for g in m.groups() if g is not None)
+        if " " in t.strip() or any(c.isupper() for c in t):
+            yield t
+    for m in JSX_TEXT.finditer(line):
+        yield m.group(1)
 
 
 def main() -> int:
