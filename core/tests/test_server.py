@@ -1,0 +1,84 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from estimator.server import create_app
+
+TOKEN = "test-token"
+
+
+@pytest.fixture
+def client(tmp_path):
+    app = create_app(token=TOKEN, author="tester")
+    c = TestClient(app)
+    c.headers.update({"x-estimator-token": TOKEN})
+    r = c.post("/api/project/new", json={"path": str(tmp_path / "sample"), "sample": True})
+    assert r.status_code == 200, r.text
+    yield c
+    c.post("/api/project/close")
+
+
+def test_token_and_host_are_required(tmp_path):
+    c = TestClient(create_app(token=TOKEN))
+    assert c.get("/api/session").status_code == 401
+    assert c.get("/api/session", headers={"x-estimator-token": TOKEN, "host": "evil.example"}).status_code == 403
+
+
+def test_session_schema_and_tables(client):
+    s = client.get("/api/session").json()
+    assert s["project"]["name"] == "Granite Ridge Tender"
+    schema = client.get("/api/schema").json()
+    block = next(e for e in schema if e["name"] == "Block")
+    passes = next(f for f in block["fields"] if f["name"] == "passes")
+    assert passes["kind"] == "calc" and passes["rule"] and passes["label"] == "Passes per Truck"
+    t = client.get("/api/table/Block?limit=10").json()
+    assert len(t["keys"]) == 10 and t["total_rows"] == 100 and t["current"]
+    assert len(t["columns"]["passes"]["values"]) == 10
+
+
+def test_change_returns_current_totals(client):
+    before = client.get("/api/summary").json()["totals"]["total_cost"]
+    r = client.post("/api/cell", json={"entity": "OperatingParameters", "key": "OperatingParameters",
+                                       "field": "diesel_price", "value": 2.0, "reason": "Test"}).json()
+    assert r["current"] and r["totals"]["total_cost"] > before and "elapsed_ms" in r
+    assert client.get("/api/summary").json()["totals"]["total_cost"] == r["totals"]["total_cost"]
+    assert client.get("/api/audit?limit=1").json()["entries"][0]["field"] == "diesel_price"
+
+
+def test_errors_are_explained(client):
+    r = client.post("/api/cell", json={"entity": "Totals", "key": "Totals", "field": "total_cost", "value": 1})
+    assert r.status_code == 400 and "override" in r.json()["detail"]
+    r = client.post("/api/override", json={"entity": "Block", "key": "B001", "field": "passes", "value": 4})
+    assert r.status_code == 400 and "reason" in r.json()["detail"]
+
+
+def test_trace_checks_rates_periods_fleets(client):
+    key = client.get("/api/table/Block?limit=1").json()["keys"][0]
+    tr = client.get(f"/api/trace?entity=Block&field=load_and_haul_cost&key={key}").json()
+    assert tr["rule"] and tr["inputs"] and tr["affects"] > 0
+    ch = client.get("/api/checks").json()
+    assert ch["can_issue"] and len(ch["checks"]) == 12
+    rates = client.get("/api/rates").json()
+    assert len(rates["lines"]) == 6
+    per = client.get("/api/periods").json()
+    assert len(per["keys"]) == 31 and "total_cost" in per["series"]
+    fl = client.get("/api/fleets").json()
+    assert len(fl["fleets"]) == 2 and fl["fleets"][0]["blocks"]
+
+
+def test_versions_compare_and_export(client):
+    assert client.post("/api/versions", json={"label": "Base"}).status_code == 200
+    client.post("/api/cell", json={"entity": "MarkupSet", "key": "MarkupSet", "field": "margin", "value": 10,
+                                   "reason": "Review"})
+    c = client.get("/api/compare?a=1&b=working").json()
+    assert c["input_changes"] == 1
+    assert client.post("/api/versions/1/status", json={"status": "Issued"}).json()["status"] == "Issued"
+    x = client.get("/api/export/rates.xlsx")
+    assert x.status_code == 200 and x.content[:2] == b"PK"
+
+
+def test_sensitivity_endpoints(client):
+    t = client.post("/api/sensitivity/tornado", json={}).json()
+    assert t["bars"] and t["base"] > 0
+    mc = client.post("/api/sensitivity/monte-carlo", json={"runs": 100}).json()
+    assert mc["outputs"]["Totals.sell_value"]["p90"] > mc["outputs"]["Totals.sell_value"]["p10"]
+    assert client.get("/api/sensitivity/drivers").json()["outputs"]

@@ -23,6 +23,7 @@ import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from . import __version__ as APP_VERSION
 from .checks import run_checks
 from .domain.project import CROSS, build_model, load_project
 from .engine import Model
@@ -30,7 +31,7 @@ from .engine.runtime import Override
 from .results import summary
 
 SCHEMA_VERSION = 1
-APP_VERSION = "0.1.0"
+
 STATUSES = ("Draft", "In Review", "Issued")
 LOCK_STALE_AFTER = timedelta(hours=12)
 
@@ -124,7 +125,7 @@ class Project:
         if path.exists():
             raise ProjectError(f"{path.name} already exists")
         author = author or _user()
-        db = sqlite3.connect(path, isolation_level=None)
+        db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         db.executescript(DDL)
         with _tx(db):
             meta = dict(document.get("meta", {}))
@@ -154,7 +155,7 @@ class Project:
             _take_lock(path, author)
         try:
             db = sqlite3.connect(path if not read_only else f"file:{path}?mode=ro", isolation_level=None,
-                                 uri=read_only)
+                                 uri=read_only, check_same_thread=False)
             if not read_only:
                 db.executescript(DDL)
             version = json.loads(db.execute("SELECT value FROM meta WHERE name='schema_version'").fetchone()[0])
