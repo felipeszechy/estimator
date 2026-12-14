@@ -51,16 +51,19 @@ function FilterMenu({ label, values, chosen, onChange }: { label: string; values
   )
 }
 
-export function MinePlan() {
+export interface PlanView { title: string; hint: string; measure: string; fields: string[]; groupBy: string; filters?: Record<string, string[]> }
+const MINE_PLAN: PlanView = { title: 'Mine Plan', hint: 'blocks and their physical results, with the mining schedule by period, in one table', measure: 'volume', fields: DEFAULT_FIELDS, groupBy: '' }
+
+export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
   const { session, go, mutate, toast } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
   const ro = session?.project?.read_only
-  const [measure, setMeasure] = useState('volume')
-  const [fields, setFields] = useState<string[]>(DEFAULT_FIELDS)
+  const [measure, setMeasure] = useState(preset.measure)
+  const [fields, setFields] = useState<string[]>(preset.fields)
   const { data, error } = useData<Plan>(`/api/mine-plan?measure=${measure}&fields=${fields.join(',')}`)
-  const [filters, setFilters] = useState<Record<string, string[]>>({})
+  const [filters, setFilters] = useState<Record<string, string[]>>(preset.filters ?? {})
   const [find, setFind] = useState('')
-  const [groupBy, setGroupBy] = useState('')
+  const [groupBy, setGroupBy] = useState(preset.groupBy)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [range, setRange] = useState<[number, number] | null>(null)
   const [editing, setEditing] = useState<{ row: string; col: number; text: string } | null>(null)
@@ -155,10 +158,10 @@ export function MinePlan() {
   const nCols = 1 + data.block_fields.length + view.cols.length + 1
 
   return (
-    <div className="page">
+    <div className={preset === MINE_PLAN ? 'page' : ''}>
       <div className="stack">
-        <Card title={<span className="row"><Layers size={16} />Mine Plan</span>}
-          hint="blocks and their physical results, with the mining schedule by period, in one table"
+        <Card title={<span className="row"><Layers size={16} />{preset.title}</span>}
+          hint={preset.hint}
           actions={<div className="row"><button className="btn small" onClick={copy} title="Copy the blocks shown to paste into Excel"><Copy size={14} />Copy</button></div>}>
           <div className="row wrap" style={{ gap: 10, marginBottom: 10 }}>
             <label className="row small">Show

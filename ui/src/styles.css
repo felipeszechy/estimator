@@ -267,3 +267,4 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .t.mineplan .cell-input { width: 100%; min-width: 70px; box-sizing: border-box; border: 2px solid var(--accent); padding: 4px 8px; font: inherit; text-align: right; outline: none; }
 .t.mineplan tbody.timebased tr.section td { background: #eef2f7; border-top: 2px solid var(--line); }
 .t.mineplan tbody.timebased td.stick { background: #fff; }
+.t tr.chosen td { background: var(--primary-soft); }

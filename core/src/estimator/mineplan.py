@@ -21,6 +21,7 @@ ATTRIBUTES: dict[str, tuple[str, str]] = {
     "material": ("Material", "Block.material"), "material_class": ("Material Class", "MaterialType.material_class"),
     "weathering": ("Weathering", "MaterialType.weathering"), "destination": ("Destination", "Block.destination"),
     "fleet": ("Fleet", "Block.fleet"), "blast_pattern": ("Blast Pattern", "Block.blast_pattern"),
+    "presplit_design": ("Pre-split Design", "Block.presplit_design"),
 }
 # Period results that do not depend on blocks: shown by period beside the block schedule.
 TIME_BASED = ("equipment_units", "headcount", "equipment_fixed_cost", "equipment_mobilisation_cost",

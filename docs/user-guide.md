@@ -74,6 +74,10 @@ The Mine Plan joins the two halves of the estimate in one table: the blocks, wit
 - **Time-based results** under the blocks show by period what follows time rather than blocks: equipment on site and its fixed cost, manning, support equipment, miscellaneous work, indirects and establishment. Block filters do not apply to them; the period range does.
 - **Copy** puts the blocks shown on the clipboard to paste into Excel.
 
+## Drill and Blast
+
+One page for drilling and blasting: the blast patterns and pre-split designs with their main inputs and results (powder factor, drill yield, explosive and accessories cost per bcm, drill cost per metre, cost per square metre of wall), and below them the blocks that use them with drilling and blasting by period. Click a pattern or design to show only its blocks; double-click to edit it in the Model Grid. The table below works as the Mine Plan, grouped by blast pattern, and can show blasted volume, drill metres, drill and pre-split hours, explosives or drill and blast cost by period.
+
 ## Schedules
 
 Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Model Grid. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.
