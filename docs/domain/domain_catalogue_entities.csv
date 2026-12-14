@@ -1,0 +1,34 @@
+module,entity_id,display_name,cardinality,description,field_count
+Project,project,Project,one per file,The tender or contract being estimated.,9
+Project,calendar_segment,Calendar Segment,1..n per project,"A run of periods with one granularity. Mixed calendars use several segments (e.g. monthly to year 2, then quarterly).",6
+Project,period,Period,derived,"One time bucket, generated from calendar segments. Never typed.",7
+Parameters,operating_parameters,Operating Parameters,one per scenario,"Shift pattern, time losses and utilisation. Replaces tblSetup key-value rows.",12
+Material,material_type,Material Type,1..n,Combination of weathering and destination class with its physical properties.,9
+Material,block,Mining Block,1..n (no limit),"Smallest scheduled unit: pit, stage, bench (RL), material and destination. Replaces the 104 Input rows.",9
+Material,destination,Destination,1..n,Where material is hauled to.,3
+Material,block_quantity,Block Quantity,block x period,"Scheduled volume of each block in each period, imported from the mine schedule.",5
+Material,haul_profile,Haul Profile,block x fleet,"Haul simulator output per block: distances, times and fuel. Imported by key.",10
+Equipment,equipment_model,Equipment Model,reference library,A make and model with its costs. Replaces tblPlantRates (75 rows).,28
+Equipment,fleet,Load and Haul Fleet,0..n (no limit),"A loader with its trucks, instantiated from a template. Replaces six copied 37-column blocks.",9
+Equipment,drill_fleet,Drill Fleet,0..n (no limit),Production or presplit drill rigs.,4
+Equipment,support_equipment,Support Equipment,0..n,"Ancillary and indirect equipment with a scaling rule (per fleet, per shift, fixed).",5
+Drill and Blast,blast_pattern,Blast Pattern,1..n,"Pattern design by material: burden, spacing, subdrill, stemming, explosive.",14
+Drill and Blast,presplit_pattern,Presplit Pattern,0..n,"Wall control drilling and charging, quantified per metre of wall.",4
+Drill and Blast,consumable,Consumable,reference library,"Explosives, accessories and drill string items with price and life.",7
+Labour,role,Role,reference library,Position with roster and pay build-up. Replaces tblLabour (45 roles).,11
+Labour,roster,Roster,reference library,Swing pattern and its factors.,6
+Labour,manning_rule,Manning Rule,0..n,"How headcount is derived: per machine, per shift, per fleet or fixed.",5
+Other Costs,special_works_item,Special Works Item,0..n,"Clearing, topsoil, roads, batters, TSF lifts and other quantity-based activities.",6
+Other Costs,establishment_item,Establishment Item,0..n (no limit of 50),"Site set-up, fit-out and demobilisation items.",6
+Other Costs,indirect_item,Indirect Cost Item,0..n,"Overheads: camp, flights, light vehicles, IT, office, with a scaling rule.",5
+Other Costs,department,Department,reference list,Cost department. Default list from the models; extendable.,2
+Pricing,markup_set,Markup Set,one per scenario,Margins and markups. Replaces scattered Setup percentages.,9
+Pricing,currency_rate,Exchange Rate,currency x period,"Exchange rate to the base currency, by period.",3
+Pricing,client_sor_template,Client Schedule of Rates Template,one per client tender,"The client's own pricing schedule layout, mapped to Estimator cost lines.",7
+Pricing,submission_pack,Submission Pack,0..n per version,Frozen set of client schedules generated from an Issued version.,3
+Results,cost_fact,Cost Fact,single grain,Every calculated cost at one grain. All reports aggregate from here.,12
+Control,version,Version,1..n per project,"Immutable snapshot with lifecycle Draft, In Review, Issued.",5
+Control,override,Override,0..n,"A manual value replacing a calculated one, always visible and justified.",6
+Control,check,Check,rule set,Assertion that warns or blocks issue.,4
+Control,scenario,Scenario,1..n per version,Set of parameter changes over the base case.,2
+Control,sensitivity_driver,Sensitivity Driver,0..n,"Parameter varied in tornado, spider or Monte Carlo analysis.",5

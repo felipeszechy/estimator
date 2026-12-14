@@ -1,0 +1,239 @@
+module,entity_id,field_id,display_name,type,unit,description,legacy_source
+Project,project,code,Project Code,text,,"Short unique code, e.g. WOL-2025.",Setup!D4
+Project,project,name,Project Name,text,,Display name.,Setup (tblSetup Project)
+Project,project,client,Client,ref:client,,Client organisation.,Setup
+Project,project,commodity,Commodity,enum,,"Gold, iron ore, nickel, lithium, rare earths, etc.",Setup
+Project,project,site_location,Site Location,text,,Region or mine site.,Setup
+Project,project,scope_types,Scope Types,set:enum,,"Load and haul, drill and blast, special works, dayworks.",Schedule Scope column
+Project,project,base_currency,Base Currency,ref:currency,,Currency of the estimate (e.g. AUD).,implicit $
+Project,project,estimate_date,Estimate Date,date,,Date the prices are valid at.,Setup
+Project,project,rule_set_version,Rule Set Version,text,,Version of the calculation rules used.,new
+Project,calendar_segment,sequence,Sequence,integer,,Order of the segment.,new
+Project,calendar_segment,granularity,Granularity,enum,,"Week, month, quarter or year.",Setup Period (1/3/12)
+Project,calendar_segment,start_date,Start Date,date,,First day of the segment.,Setup StartDate
+Project,calendar_segment,period_count,Number of Periods,integer,periods,How many periods the segment has.,120 fixed columns
+Project,calendar_segment,first_period_number,First Period Number,integer,,Negative for pre-project periods (e.g. -3).,new
+Project,calendar_segment,phase,Phase,enum,,"Pre-project, establishment, operations, closure.",new
+Project,period,number,Period Number,integer,,Negative before project start; 1 is the first operating period.,Schedule P1..P120
+Project,period,label,Period Label,text,,"e.g. Jan 2025, Q3 2027, Wk 14.",Schedule header
+Project,period,start_date,Start Date,date,,,Schedule header
+Project,period,end_date,End Date,date,,,derived
+Project,period,calendar_days,Calendar Days,number,d,Days in the period.,DAYS/EDATE
+Project,period,months_equivalent,Months Equivalent,number,month,"Period length in months, for monthly costs.",Setup Period
+Project,period,available_shifts,Available Shifts,number,shift,Shifts after roster and public holidays.,Setup
+Parameters,operating_parameters,shifts_per_day,Shifts per Day,integer,shift/d,,Setup
+Parameters,operating_parameters,shift_length,Standard Shift Length,number,h,,StandardShiftHours
+Parameters,operating_parameters,standard_month_hours,Standard Hours per Month,number,h/month,,StandardMonthHours
+Parameters,operating_parameters,loss_per_shift,Losses per Shift,number,min/shift,"Pre-start, crib, refuelling, shift change.",Setup mins/shift
+Parameters,operating_parameters,loss_per_week,Losses per Week,number,min/week,Weekly stoppages.,Setup mins/week
+Parameters,operating_parameters,weather_loss,Weather Loss,percentage,%,"Time lost to rain, heat, dust.",Setup (Weatheting)
+Parameters,operating_parameters,utilisation,Calculated Utilisation,percentage,%,Derived from losses; can be overridden.,CalcUtilisation
+Parameters,operating_parameters,production_labour_factor,Production Labour Factor,number,h/h,Operator hours per machine hour.,ProductionLabourFactor
+Parameters,operating_parameters,interest_rate,Interest Rate,percentage,%/year,Used for equipment ownership (annuity).,Plant!W1
+Parameters,operating_parameters,diesel_supply,Diesel Supplied By,enum,,Contractor or client. Replaces the hidden '*0' switch.,FuelCost *0
+Parameters,operating_parameters,diesel_price,Diesel Price,money,AUD/L,Net of rebate when contractor supplies.,FuelCost
+Parameters,operating_parameters,diesel_rebate,Diesel Rebate,money,AUD/L,Fuel tax credit.,FuelCost (0.46)
+Material,material_type,code,Material Code,text,,e.g. OXW (oxide waste).,Setup material table
+Material,material_type,weathering,Weathering,enum,,"Oxide, transitional or fresh (extendable).",Oxide/Trans/Fresh
+Material,material_type,class,Material Class,enum,,"Ore, waste, topsoil, mineralised waste, etc.",Ore/Waste
+Material,material_type,in_situ_density_dry,In-situ Dry Density,number,t/bcm,,SGDry
+Material,material_type,moisture_content,Moisture Content,percentage,%,,Moisture Content (%)
+Material,material_type,in_situ_density_wet,In-situ Wet Density,number,t/bcm,Derived: dry density x (1 + moisture).,SGWet
+Material,material_type,swell_factor,Swell Factor,percentage,%,,Swell
+Material,material_type,loose_density,Loose Density,number,t/lcm,,LooseDensity
+Material,material_type,fill_factor,Fill Factor,percentage,%,Bucket fill factor by material.,Fill Factor (%)
+Material,block,key,Block Key,text,,Unique key: pit + stage + bench + material + destination.,Input key columns
+Material,block,pit,Pit,text,,,Source.Mine
+Material,block,stage,Stage,text,,,Source.Stage
+Material,block,bench_rl,Bench RL,number,m,Reduced level of the bench.,Source.Bench
+Material,block,material_type,Material Type,ref:material_type,,,Input
+Material,block,destination,Destination,ref:destination,,"Waste dump, ROM pad, stockpile, TSF.",Input WD/ROM
+Material,block,weathering_override,Weathering Override,enum,,Explicit weathering; replaces density-band inference (correction C5).,new
+Material,block,fleet,Load and Haul Fleet,ref:fleet,,Fleet assigned to the block (can be split by share).,Input Fleet columns
+Material,block,blast_pattern,Blast Pattern,ref:blast_pattern,,Up to n patterns with shares (no limit of 3).,Input pattern columns
+Material,destination,code,Destination Code,text,,,"WD, ROM"
+Material,destination,name,Destination Name,text,,,Input
+Material,destination,type,Destination Type,enum,,"Waste dump, ROM pad, stockpile, TSF, in-pit dump.",Input
+Material,block_quantity,block,Block,ref:block,,,Input rows 13-116
+Material,block_quantity,period,Period,ref:period,,"Matched by date, never by column offset (correction C6).",Input P1..P120
+Material,block_quantity,volume,Volume,number,bcm,,Input volumes
+Material,block_quantity,mass_wet,Wet Mass,number,wmt,Derived.,Input
+Material,block_quantity,mass_dry,Dry Mass,number,dmt,Derived.,Input
+Material,haul_profile,block,Block,ref:block,,,Physicals key RL+stage+material
+Material,haul_profile,truck_model,Truck Model,ref:equipment_model,,,Physicals
+Material,haul_profile,haul_distance,One-way Haul Distance,number,m,,HaulDist / OWD
+Material,haul_profile,equivalent_flat_haul,Equivalent Flat Haul,number,m,,EFH
+Material,haul_profile,loaded_travel_time,Loaded Travel Time,number,min,,LTT1
+Material,haul_profile,unloaded_travel_time,Unloaded Travel Time,number,min,,UTT1
+Material,haul_profile,loaded_speed,Average Loaded Speed,number,km/h,,Loaded Speed
+Material,haul_profile,fuel_burn_running,"Fuel Burn, Running",number,L/h,,Running time
+Material,haul_profile,fuel_burn_idle,"Fuel Burn, Idle",number,L/h,,Idle Burn
+Material,haul_profile,source_file,Source File,text,,Name and date of the imported simulator file.,new
+Equipment,equipment_model,code,Model Code,text,,"e.g. CAT 785D, PC1250-8.",Plant Code
+Equipment,equipment_model,description,Description,text,,,Plant Description
+Equipment,equipment_model,group,Equipment Group,enum,,"Truck, excavator, loader, drill, dozer, grader, water cart, ancillary, light vehicle.",Group
+Equipment,equipment_model,department,Department,ref:department,,,Department
+Equipment,equipment_model,condition,Condition,enum,,"New, used, rebuilt. Kept out of the model name.",New (in names)
+Equipment,equipment_model,ownership_type,Ownership Type,enum,,"Owned, dry hire, wet hire, client supplied.",UCType
+Equipment,equipment_model,capital_cost,Capital Cost,money,AUD,,Capex
+Equipment,equipment_model,residual_value,Residual Value,money,AUD,,Residual
+Equipment,equipment_model,depreciation_months,Depreciation Period,integer,month,,DepMonths
+Equipment,equipment_model,ownership_rate,Ownership Rate,money,AUD/h,Annuity of capital less residual (correction C1).,cOwnership
+Equipment,equipment_model,mobilisation_cost,Mobilisation Cost,money,AUD,,Mob
+Equipment,equipment_model,demobilisation_cost,Demobilisation Cost,money,AUD,,Demob
+Equipment,equipment_model,maintenance_rate,Maintenance Rate,money,AUD/h,Parts and services excluding labour.,Maintenance
+Equipment,equipment_model,major_components_rate,Major Components Rate,money,AUD/h,By weathering.,Majors
+Equipment,equipment_model,get_rate,Ground Engaging Tools Rate,money,AUD/h,By weathering.,GET
+Equipment,equipment_model,tyre_rate,Tyre Rate,money,AUD/h,By weathering.,Tyres
+Equipment,equipment_model,fuel_burn,Fuel Burn,number,L/h,Average consumption when not from the haul profile.,l/h
+Equipment,equipment_model,operator_factor,Operator Labour Factor,number,h/h,,ProdLabourFactor / OpLabour
+Equipment,equipment_model,maintenance_labour_factor,Maintenance Labour Factor,number,h/h,,MechLabour
+Equipment,equipment_model,payload,Rated Payload,number,t,Trucks only.,Truck Payload
+Equipment,equipment_model,heaped_capacity,Heaped Capacity,number,lcm,Trucks only.,MaxBCM
+Equipment,equipment_model,bucket_capacity,Bucket Capacity,number,lcm,Loaders only.,Bucket
+Equipment,equipment_model,cycle_time,Loader Cycle Time,number,s,Swing cycle per pass.,SwingTime
+Equipment,equipment_model,spot_time,Spot Time,number,min,,SpotTime
+Equipment,equipment_model,dump_time,Dump Time,number,min,,Dump Time
+Equipment,equipment_model,dayworks_factor,Dayworks Factor,ratio,,One parameter (correction H2).,DW Ratio
+Equipment,equipment_model,source,Source,text,,"Quote, OEM, history.",Updated (empty)
+Equipment,equipment_model,valid_from,Valid From,date,,,new
+Equipment,fleet,name,Fleet Name,text,,e.g. Fleet 1 - R9150 / 785.,Fleet 1..6
+Equipment,fleet,loader_model,Loader Model,ref:equipment_model,,,Setup tblLoaders
+Equipment,fleet,truck_model,Truck Model,ref:equipment_model,,,Setup tblTrucks
+Equipment,fleet,productivity_override,Productivity Override,number,bcm/h,,PROverride
+Equipment,fleet,min_trucks,Minimum Trucks,integer,,,Truck Infl min
+Equipment,fleet,max_trucks,Maximum Trucks,integer,,,Truck Infl max
+Equipment,fleet,production_limit_rule,Production Limit Rule,enum,,"One rule for every fleet: min(loader, trucks) (correction C2).",Input
+Equipment,fleet,minimum_hours,Minimum Ownership Hours,number,h/month,,Schedule min hours
+Equipment,fleet,fleet_smoothing,Fleet Smoothing,boolean,,Smooths unit count across periods.,SmoothOwn
+Equipment,drill_fleet,name,Drill Fleet Name,text,,,Fleet 1..3 Drill
+Equipment,drill_fleet,drill_model,Drill Model,ref:equipment_model,,,Drilling
+Equipment,drill_fleet,penetration_rate,Penetration Rate,number,m/h,"By weathering, overridable.",EstimatedPenRate / DROverride
+Equipment,drill_fleet,drill_string,Drill String,ref:consumable_set,,,DrillString
+Equipment,support_equipment,model,Equipment Model,ref:equipment_model,,,"Indirect Equipment 1..40, Misc Equipment 1..10"
+Equipment,support_equipment,scaling_rule,Scaling Rule,enum,,"Fixed count, per loader, per dig shift, per kbcm/month, per k hours.","Anc1..6, Indirects"
+Equipment,support_equipment,quantity,Quantity,number,,,Schedule
+Equipment,support_equipment,start_period,Start Period,ref:period,,,Schedule
+Equipment,support_equipment,end_period,End Period,ref:period,,,Schedule
+Drill and Blast,blast_pattern,code,Pattern Code,text,,,Blast Code
+Drill and Blast,blast_pattern,hole_diameter,Hole Diameter,number,mm,,Blast
+Drill and Blast,blast_pattern,burden,Burden,number,m,,SB
+Drill and Blast,blast_pattern,spacing,Spacing,number,m,,SR
+Drill and Blast,blast_pattern,bench_height,Bench Height,number,m,,Blast
+Drill and Blast,blast_pattern,subdrill,Subdrill,number,m,,SD
+Drill and Blast,blast_pattern,stemming,Stemming,number,m,,ST
+Drill and Blast,blast_pattern,charge_length,Charge Length,number,m,,Charge
+Drill and Blast,blast_pattern,explosive,Explosive Product,ref:consumable,,,ExplosiveClass
+Drill and Blast,blast_pattern,explosive_density,Explosive Density,number,g/cm3,,ExpSG
+Drill and Blast,blast_pattern,charge_mass,Charge Mass per Hole,number,kg,,ChargeWeight
+Drill and Blast,blast_pattern,drill_yield,Drill Yield,number,bcm/m,,DY
+Drill and Blast,blast_pattern,powder_factor,Powder Factor,number,kg/bcm,,PowderFactor
+Drill and Blast,blast_pattern,accessories,Accessories per Hole,list:consumable,,"Boosters, detonators, downlines.",AccesCostHole
+Drill and Blast,presplit_pattern,hole_length,Hole Length,number,m,,HoleLenght
+Drill and Blast,presplit_pattern,hole_spacing,Hole Spacing,number,m,,PreSplit
+Drill and Blast,presplit_pattern,presplit_yield,Presplit Yield,number,m2/m,,PS Yield / HY
+Drill and Blast,presplit_pattern,charge_per_metre,Charge per Metre,number,kg/m,,Charge
+Drill and Blast,consumable,code,Item Code,text,,,Materials Code
+Drill and Blast,consumable,description,Description,text,,,Materials Description
+Drill and Blast,consumable,category,Category,enum,,"Bulk explosive, packaged, initiation, drill string, other.",Materials
+Drill and Blast,consumable,unit,Unit of Measure,unit,,"t, kg, each, m.",Materials
+Drill and Blast,consumable,unit_cost,Unit Cost,money,AUD/unit,,Cost / UnitCost
+Drill and Blast,consumable,life,Service Life,number,m,Drill string life by weathering.,DrillString
+Drill and Blast,consumable,quote,Supplier Quote,ref:quote,,,new
+Labour,role,title,Role Title,text,,e.g. Excavator Operator.,Labour Role
+Labour,role,department,Department,ref:department,,,1-Management..9
+Labour,role,employment_type,Employment Type,enum,,Salary or wages; staff or award.,Salary/Yearly
+Labour,role,roster,Roster,ref:roster,,"e.g. 2/1 FIFO, 8/6.",RosterFactor
+Labour,role,base_salary,Base Salary,money,AUD/month,,BaseSalaryMon
+Labour,role,leave_loading,Leave Loading,percentage,%,,LeaveLoad
+Labour,role,on_costs,On-costs,percentage,%,"Superannuation, payroll tax, workers compensation.",OnCostRatio
+Labour,role,travel_trips,Return Trips per Month,number,trip/month,,nTravels
+Labour,role,monthly_cost,Monthly Cost,money,AUD/month,,MonthlyCost
+Labour,role,hourly_cost,Hourly Cost,money,AUD/h,,HourlyCost
+Labour,role,dayworks_rate,Dayworks Rate,money,AUD/h,,HourlyDWCost
+Labour,roster,name,Roster Name,text,,,Labour
+Labour,roster,days_on,Days On,integer,d,,Labour
+Labour,roster,days_off,Days Off,integer,d,,Labour
+Labour,roster,roster_factor,Roster Factor,ratio,,People per position.,RosterFactor
+Labour,roster,workday_factor,Workday Factor,ratio,,,WorkdayFactor
+Labour,roster,annual_leave_basis,Annual Leave Basis,number,d/year,Replaces (5/(5+2))*365 constant.,Labour constant
+Labour,manning_rule,role,Role,ref:role,,,Manning
+Labour,manning_rule,driver,Driver,enum,,"Machine hours, machine count, shifts, fixed, percentage of another role.",Manning
+Labour,manning_rule,ratio,Ratio,number,,,Manning
+Labour,manning_rule,start_period,Start Period,ref:period,,,Manning
+Labour,manning_rule,end_period,End Period,ref:period,,,Manning
+Other Costs,special_works_item,code,Activity Code,text,,,Misc
+Other Costs,special_works_item,description,Description,text,,,Misc (Acivity)
+Other Costs,special_works_item,unit,Unit of Measure,unit,,"ha, bcm, m, m2.",Misc
+Other Costs,special_works_item,equipment,Equipment,ref:equipment_model,,,Misc
+Other Costs,special_works_item,production_rate,Production Rate,number,unit/h,,Misc Rate
+Other Costs,special_works_item,unit_cost,Unit Cost,money,AUD/unit,,Misc Cost
+Other Costs,establishment_item,description,Description,text,,,Establishment
+Other Costs,establishment_item,total_cost,Total Cost,money,AUD,,TotalCost
+Other Costs,establishment_item,sunk_cost,Sunk Cost,money,AUD,,SunkCost
+Other Costs,establishment_item,start_period,Start Period,ref:period,,,cStartPeriod
+Other Costs,establishment_item,end_period,End Period,ref:period,,,cEndPeriod
+Other Costs,establishment_item,recovery_method,Recovery Method,enum,,"Lump sum, spread over periods, annuity.",Establishment PMT
+Other Costs,indirect_item,description,Description,text,,,Indirects
+Other Costs,indirect_item,department,Department,ref:department,,,Indirects
+Other Costs,indirect_item,scaling_rule,Scaling Rule,enum,,"Fixed, per dig shift (1-18), per kbcm/month, per k hours/month.",Indirects
+Other Costs,indirect_item,unit_cost,Unit Cost,money,AUD,,Unit Cost
+Other Costs,indirect_item,monthly_cost,Monthly Cost,money,AUD/month,,MonthlyCost
+Other Costs,department,code,Department Code,text,,1 Management to 9 Miscellaneous.,Department
+Other Costs,department,name,Department Name,text,,"Management, Drilling, Blasting, Production, Support, Maintenance...",Department
+Pricing,markup_set,overhead,Overhead,percentage,%,,Setup
+Pricing,markup_set,insurance,Insurance,percentage,%,,Setup
+Pricing,markup_set,contingency,Contingency,percentage,%,,Setup (Contigency)
+Pricing,markup_set,margin,Margin,percentage,%,,Setup
+Pricing,markup_set,labour_markup,Labour Markup,percentage,%,,LabourMarkUp
+Pricing,markup_set,plant_hire_markup,Plant Hire Markup,percentage,%,,PlantHireMarkUp
+Pricing,markup_set,fixed_markup,Fixed Cost Markup,percentage,%,,FixMarkup
+Pricing,markup_set,variable_markup,Variable Cost Markup,percentage,%,,VarMarkup
+Pricing,markup_set,establishment_markup,Establishment Markup,percentage,%,,EstablishmentMarkup
+Pricing,currency_rate,currency,Currency,text,,"ISO code, e.g. USD.",new
+Pricing,currency_rate,period,Period,ref:period,,,new
+Pricing,currency_rate,rate,Rate to Base,number,,,new
+Pricing,client_sor_template,client,Client,ref:client,,,SoR sheets
+Pricing,client_sor_template,item_code,Item Code,text,,"e.g. A1.1, B15.9.",SoR code
+Pricing,client_sor_template,item_description,Item Description,text,,,SoR
+Pricing,client_sor_template,unit,Unit of Measure,unit,,,SoR
+Pricing,client_sor_template,rate_basis,Rate Basis,enum,,"Per bcm, per t, per m, per month, lump sum, per hour.",SoR
+Pricing,client_sor_template,cost_mapping,Cost Mapping,expression,,"Which cost facts roll into this item (by attributes, never cell references).",Schedule!M1138 refs
+Pricing,client_sor_template,quantity_source,Quantity Source,expression,,,Mine Schedule
+Pricing,submission_pack,version,Version,ref:version,,,new
+Pricing,submission_pack,issued_at,Issued At,datetime,,,new
+Pricing,submission_pack,hash,Content Hash,text,,Proves the pack matches the version.,new
+Results,cost_fact,period,Period,ref:period,,,Schedule columns
+Results,cost_fact,block,Block,ref:block,,Blank for time-based costs.,Input rows
+Results,cost_fact,resource,Resource,ref,,"Equipment model, role, consumable or item.",Schedule rows
+Results,cost_fact,cost_element,Cost Element,enum,,"Ownership, maintenance, fuel, tyres, GET, labour, consumables, establishment, indirect.",Schedule
+Results,cost_fact,department,Department,ref:department,,,Schedule
+Results,cost_fact,behaviour,Cost Behaviour,enum,,Fixed or variable.,Fix/Var
+Results,cost_fact,scope,Scope,enum,,"Load and haul, drill and blast, special works.",L&H / D&B
+Results,cost_fact,sor_item,Schedule of Rates Item,text,,,Schedule item code
+Results,cost_fact,currency,Currency,text,,,new
+Results,cost_fact,quantity,Quantity,number,,"Driver quantity (hours, m, kg).",Schedule
+Results,cost_fact,cost,Cost,money,AUD,,Schedule
+Results,cost_fact,sell,Sell Value,money,AUD,,Schedule
+Control,version,number,Version Number,text,,,file name v08
+Control,version,status,Status,enum,,"Draft, In Review, Issued, Superseded.",new
+Control,version,author,Author,text,,,new
+Control,version,created_at,Created At,datetime,,,new
+Control,version,parent,Based On,ref:version,,,new
+Control,override,target,Target,text,,"Entity, field and key.","PROverride, DROverride, Ownership"
+Control,override,calculated_value,Calculated Value,number,,Kept alongside.,new
+Control,override,override_value,Override Value,number,,,Ownership typed values
+Control,override,reason,Reason,text,,Mandatory.,new
+Control,override,author,Author,text,,,new
+Control,override,set_at,Set At,datetime,,,new
+Control,check,code,Check Code,text,,,"VolCheck, Summary Q63"
+Control,check,description,Description,text,,,Summary
+Control,check,severity,Severity,enum,,"Information, warning, blocking.",new
+Control,check,expression,Expression,expression,,,new
+Control,scenario,name,Scenario Name,text,,,new
+Control,scenario,changes,Changes,list,,"Parameter, value, reason.",new
+Control,sensitivity_driver,parameter,Parameter,text,,,new
+Control,sensitivity_driver,low,Low Value,number,,,new
+Control,sensitivity_driver,most_likely,Most Likely Value,number,,,new
+Control,sensitivity_driver,high,High Value,number,,,new
+Control,sensitivity_driver,distribution,Distribution,enum,,"Triangular, PERT, uniform, normal.",new

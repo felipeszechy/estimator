@@ -1,0 +1,17 @@
+id,where,current_behaviour,estimator_rule,catalogue_field,status
+C1,"Plant, cOwnership","Ownership annuity adds the residual value as debt: -PMT(rate, months, Capex, Residual).",Ownership Rate = annuity of (Capital Cost - present value of Residual Value).,equipment_model.ownership_rate,Correct
+C2,"Input, production hours per fleet",Fleet 1 uses loader only; Fleet 2 uses minimum trucks; Fleets 3-6 use trucks after inflection.,"One rule for every fleet: production = min(loader productivity, truck productivity at assigned trucks).",fleet.production_limit_rule,Correct
+C3,"Input, truck limit","MIN(MaxBCM, Payload) compares bcm with tonnes.",Compare like units: loose volume limit vs mass limit converted with loose density.,"equipment_model.payload, heaped_capacity",Correct
+C4,"Input, cFillFactor",Test reads loader loss column (EZ) instead of wet SG (EY); fill factor looked up by dry density.,"Fill factor looked up by material type, wet basis.",material_type.fill_factor,Correct
+C5,"Input, weathering",Weathering inferred from wet SG bands; blasting uses schedule split. Two classifications.,"Weathering is an explicit attribute of the block, imported with the schedule.",block.weathering_override,Correct
+C6,Input rows 122-126 and Mine Schedule,Blast split by weathering comes from the old Mine Schedule with a manual column offset; start dates differ (2024-01 vs 2025-01).,Import schedules by block key and date; one schedule source per version.,block_quantity.period,Correct
+C7,"Input, presplit yield","Periods 1-2 divide by typed volume (row 119), others by actual volume (row 4); split reads only to period 30-32.",One rule for all periods; no fixed range.,presplit_pattern.presplit_yield,Correct
+C8,"Schedule row 2165, period 1",Period 1 range ends at row 1812; periods 2-120 end at 1822.,"Aggregation by attributes, never by range.",cost_fact,Correct
+H1,"Setup, FuelCost",Diesel zeroed inside the formula: (1.7548 - 0.46) * 0.,"Diesel Supplied By parameter (Contractor or Client), visible on the Parameters screen.",operating_parameters.diesel_supply,Correct
+H2,"Labour, Misc, Blast, PreSplit, Plant",Dayworks ratio typed in five places (1.0 and 1.64); calculated 1.697 unused.,"One Dayworks Factor parameter, with optional override by resource type.",equipment_model.dayworks_factor,Correct (value to confirm)
+H3,"Misc, haul costs, Labour","Constants inside formulas: 0.245*0.86, 0.1005, 0.1, (5/(5+2))*365.",Named parameters with unit and source.,operating_parameters,Correct
+H4,Input,Schedule pasted as values; boxcut physicals typed.,Import by key; typed values become overrides with reason.,"block_quantity, override",Correct
+H5,"Plant, Ownership",75 of 75 ownership rates typed over the formula.,Override object with calculated value kept alongside.,override,Correct
+L1,Summary,"'Total Material Mined' in Mwmt shows 13,183,641 (tonnes, not Mt).",Units checked and formatted by the engine.,summary_report,Correct
+L2,Several sheets,"Misspellings: Contigency, Weatheting, Acivity, HoleLenght, AccesCost.",British English glossary and spelling list enforced in the UI.,glossary,Correct
+L3,Physicals,"IFERROR(VLOOKUP(...), value of the row above): missing key inherits previous block.",Missing key is an error shown on the import report.,haul_profile,Correct

@@ -1,0 +1,73 @@
+abbreviation,term,definition,pt_BR_reference_only
+bcm,Bank Cubic Metre,"Volume of material in place, before blasting or digging.",metro cúbico in situ
+lcm,Loose Cubic Metre,"Volume after swell, as carried in a bucket or tray.",metro cúbico solto
+wmt,Wet Metric Tonne,Mass including moisture.,tonelada úmida
+dmt,Dry Metric Tonne,Mass excluding moisture.,tonelada seca
+,Swell Factor,Increase in volume from bank to loose state.,empolamento
+,Fill Factor,Share of rated bucket capacity actually filled.,fator de enchimento
+,Moisture Content,Water mass as a percentage of dry mass.,umidade
+,Weathering,"Oxide, transitional or fresh rock profile.",intemperismo
+RL,Reduced Level,Elevation of a bench relative to datum.,cota
+,Bench,Horizontal mining slice at a given RL.,bancada
+,Stage,Pit cutback or phase.,estágio / fase de cava
+,Mining Block,"Pit, stage, bench, material and destination combination.",bloco de lavra
+ROM,Run of Mine,Pad or stockpile receiving ore for processing.,pátio ROM
+TSF,Tailings Storage Facility,Dam for process tailings.,barragem de rejeitos
+,Strip Ratio,Waste tonnes per ore tonne.,relação estéril/minério
+,Load and Haul,Excavation and transport of material.,carga e transporte
+,Drill and Blast,Drilling and blasting of rock.,perfuração e desmonte
+,Fleet,A loader with the trucks assigned to it.,frota
+,Truck Match,Number of trucks needed to keep the loader busy.,dimensionamento de caminhões
+EFH,Equivalent Flat Haul,Haul distance adjusted for grade and rolling resistance.,distância equivalente plana
+OWD,One-way Distance,Haul distance from loading point to destination.,distância de ida
+,Cycle Time,"Load, haul, dump and return time of a truck.",tempo de ciclo
+,Spot Time,Time for a truck to position under the loader.,tempo de posicionamento
+,Pass,One bucket load into a truck.,passe
+,Payload,Mass carried per truck load.,carga útil
+,Utilisation,Share of available time a machine works.,utilização
+,Availability,Share of time a machine is mechanically fit.,disponibilidade
+SMU,Service Meter Unit,Machine hour meter reading.,horímetro
+,Ownership Rate,Hourly recovery of capital less residual value.,taxa de propriedade
+,Residual Value,Expected value of equipment at the end of depreciation.,valor residual
+GET,Ground Engaging Tools,"Teeth, adaptors and cutting edges.",ferramentas de penetração
+,Major Components,"Engines, transmissions and final drives rebuild cost.",componentes maiores
+,Mobilisation,Moving equipment and people to site.,mobilização
+,Demobilisation,Removing equipment and people from site.,desmobilização
+,Establishment,Site set-up and fit-out.,implantação do canteiro
+,Burden,"Distance between hole rows, towards the free face.",afastamento
+,Spacing,Distance between holes in a row.,espaçamento
+,Subdrill,Drilling below bench floor.,subfuração
+,Stemming,Inert material at the top of the hole.,tampão
+,Powder Factor,Explosive mass per volume blasted.,razão de carga
+,Drill Yield,Volume blasted per metre drilled.,rendimento de perfuração
+,Penetration Rate,Metres drilled per hour.,taxa de penetração
+,Presplit,Line of closely spaced holes to protect the final wall.,pré-corte
+,Drill String,"Bits, rods and shanks consumed by drilling.",coluna de perfuração
+,Roster,Days on and days off pattern.,escala
+FIFO,Fly-in Fly-out,Workforce flown to site for each swing.,escala com voo
+,On-costs,Employer costs on top of wages.,encargos
+,Leave Loading,Extra pay during annual leave.,adicional de férias
+,Dayworks,Work paid per hour outside scheduled rates.,serviços por administração
+,Standby Rate,Rate paid while equipment waits at client's request.,taxa de standby
+,Indirect Costs,Costs not driven by a physical quantity.,custos indiretos
+,Fixed Cost,Cost that does not vary with production.,custo fixo
+,Variable Cost,Cost that varies with production.,custo variável
+,Markup,Percentage added to cost to reach the sell price.,markup
+,Margin,Profit as a share of the sell price.,margem
+,Contingency,Allowance for risk not otherwise priced.,contingência
+SoR,Schedule of Rates,"Client's priced list of items, units and rates.",planilha de preços
+,Rate Builder,Tool that turns cost facts into rates per item.,construtor de taxas
+,Submission Pack,Frozen client schedules issued with a version.,pacote de submissão
+,Cost Fact,One cost at the single grain of the model.,fato de custo
+,Cost Element,"Kind of cost: ownership, fuel, labour, etc.",elemento de custo
+,Calendar Segment,Run of periods with one granularity.,segmento de calendário
+,Pre-project Period,"Period before operations start, numbered below one.",período pré-projeto
+,Override,"Manual value replacing a calculated one, with a reason.",sobrescrita
+,Check,Rule that warns or blocks issue.,checagem
+,Trace,Path from a result back to its inputs.,rastreio
+,Scenario,Set of parameter changes over the base case.,cenário
+,Tornado Chart,Bar chart ranking drivers by effect on the result.,gráfico tornado
+,Monte Carlo,Simulation drawing inputs at random many times.,Monte Carlo
+P10 / P50 / P90,Percentiles,"Values with 10, 50 and 90 per cent chance of not being exceeded.",percentis
+,Golden Test,Test that the engine reproduces a known workbook result.,teste de gabarito
+,Check Out / Check In,Lock and return a project file in the shared folder.,retirar / devolver

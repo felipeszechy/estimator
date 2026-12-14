@@ -1,0 +1,21 @@
+# Real project data never enters the repository
+*.xlsb
+*.xlsx
+*.xlsm
+*.xls
+*.estimator
+*.sqlite
+*.db
+reference/
+data/
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+# Node
+node_modules/
+ui/dist/
