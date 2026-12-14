@@ -276,3 +276,27 @@ def test_truck_rounding_threshold(doc):
     m = load_project(build_model(), d)
     import math
     assert all(m.value("Block", "trucks_assigned", k) == math.ceil(m.value("Block", "trucks_required", k)) for k in keys)
+
+
+def test_logic_review_fixes(doc):
+    d = copy.deepcopy(doc["data"])
+    # Support units are on site whatever hours each works.
+    d["SupportEquipment"][0]["hours_per_month"] = 50
+    m = load_project(build_model(), d)
+    s = d["SupportEquipment"][0]
+    eq = s["equipment"]
+    active = [k for k in m.tables["SupportEquipmentPeriod"].keys if k.startswith(s["key"] + "|")
+              and m.value("SupportEquipmentPeriod", "units", k) > 0]
+    period = active[0].split("|")[1]
+    assert m.value("EquipmentPeriod", "units_on_site", f"{eq}|{period}") >= s["units"]
+    # Capital is spent once per machine, however often it is mobilised.
+    keys = sorted([k for k in m.tables["EquipmentPeriod"].keys if k.startswith(eq + "|")],
+                  key=lambda k: m.value("Period", "number", k.split("|")[1]))
+    capex = sum(m.value("EquipmentPeriod", "capital_expenditure", k) for k in keys)
+    peak = max(m.value("EquipmentPeriod", "units_on_site", k) for k in keys)
+    assert capex == pytest.approx(peak * m.value("EquipmentModel", "capital_cost", eq))
+    # Residential people do not travel.
+    lab = d["Labour"][0]
+    lab["fifo"] = "No"
+    m = load_project(build_model(), d)
+    assert m.value("Labour", "trips_per_month", lab["key"]) == 0

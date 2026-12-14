@@ -49,8 +49,11 @@ EquipmentPeriod.support_hours [h] "Support Hours" = sum(SupportEquipmentPeriod.h
 EquipmentPeriod.misc_hours [h] "Miscellaneous Work Hours" = sum(MiscEquipmentPeriod.hours by equipment_period)
 EquipmentPeriod.operating_hours [h] "Operating Hours" =
     production_hours + ancillary_hours + support_hours + misc_hours
+# Support equipment is on site in the number of units given, whatever hours each works; every other
+# kind of work needs as many machines as its hours take at the model's monthly hours.
+EquipmentPeriod.support_units [] "Support Units" = sum(SupportEquipmentPeriod.units by equipment_period)
 EquipmentPeriod.units_required [] "Units Required" =
-    if_error(operating_hours / (equipment.monthly_hours * period.months), 0)
+    if_error((operating_hours - support_hours) / (equipment.monthly_hours * period.months), 0) + support_units
 EquipmentPeriod.units_needed [] "Units Needed, Whole" = round_up(units_required)
 # Machines stay until the end of the project unless the model says to send them away when idle.
 EquipmentPeriod.units_on_site [] "Units on Site" =
@@ -72,7 +75,10 @@ EquipmentPeriod.minimum_hours_shortfall [h] "Hours below Minimum" =
 EquipmentPeriod.minimum_hours_cost [AUD] "Minimum Hours Cost" =
     if(equipment.ownership_basis == "Fixed", 0 [AUD], minimum_hours_shortfall * equipment.ownership_rate)
 EquipmentPeriod.fixed_cost [AUD] "Equipment Fixed Cost" = fixed_ownership_cost + minimum_hours_cost
-EquipmentPeriod.capital_expenditure [AUD] "Capital Expenditure" = mobilisations * equipment.capital_cost
+# A machine is bought once: capital follows the most units ever on site, not each mobilisation.
+EquipmentPeriod.units_owned [] "Units Owned" = running_max(units_on_site, equipment)
+EquipmentPeriod.capital_expenditure [AUD] "Capital Expenditure" =
+    max(units_owned - previous(units_owned, equipment), 0) * equipment.capital_cost
 EquipmentPeriod.fuel_litres [L] "Diesel" = operating_hours * equipment.fuel_burn
 EquipmentPeriod.operator_hours [h] "Operator Hours" = operating_hours * equipment.operator_labour_factor
 EquipmentPeriod.maintenance_hours [h] "Maintenance Labour Hours" = operating_hours * equipment.maintenance_labour_factor

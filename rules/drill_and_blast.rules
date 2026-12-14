@@ -26,8 +26,12 @@ BlastPattern.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
     if(drill_string == "", drill_string_cost,
     if(weathering == "Oxide", drill_string.cost_oxide,
     if(weathering == "Transitional", drill_string.cost_transitional, drill_string.cost_fresh)))
+# The drill's wear parts follow the rock being drilled, as loader and truck wear follow the block.
+BlastPattern.drill_wear_rate [AUD/h] "Drill Wear Parts" =
+    if(weathering == "Oxide", drill.wear_oxide,
+    if(weathering == "Transitional", drill.wear_transitional, drill.wear_fresh))
 BlastPattern.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
-    drill.operating_rate / penetration_rate + string_cost_per_metre
+    (drill.base_operating_rate + drill_wear_rate) / penetration_rate + string_cost_per_metre
 
 PreSplitDesign.hole_length [m] "Hole Length" = (bench_height + subdrill) / sin(hole_angle)
 PreSplitDesign.holes_per_square_metre [1/m**2] "Holes per Square Metre of Wall" = 1 / (spacing * bench_height)
@@ -38,8 +42,11 @@ PreSplitDesign.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
     if(drill_string == "", drill_string_cost,
     if(weathering == "Oxide", drill_string.cost_oxide,
     if(weathering == "Transitional", drill_string.cost_transitional, drill_string.cost_fresh)))
+PreSplitDesign.drill_wear_rate [AUD/h] "Drill Wear Parts" =
+    if(weathering == "Oxide", drill.wear_oxide,
+    if(weathering == "Transitional", drill.wear_transitional, drill.wear_fresh))
 PreSplitDesign.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
-    drill.operating_rate / penetration_rate + string_cost_per_metre
+    (drill.base_operating_rate + drill_wear_rate) / penetration_rate + string_cost_per_metre
 PreSplitDesign.cost_per_square_metre [AUD/m**2] "Cost per Square Metre of Wall" =
     metres_per_square_metre * drill_cost_per_metre
     + holes_per_square_metre * (charge_per_hole * explosive_price + accessories_per_hole)

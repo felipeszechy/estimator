@@ -125,6 +125,30 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
     out.append(CheckResult("K16", "Every responsibility item names who supplies it", WARNING, not blank,
                            f"{len(blank)} items without a contractor or principal entry" if blank else "",
                            [f"ResponsibilityItem.contractor[{k}]" for k in blank[:20]]))
+
+    # A cost tied to period numbers that the calendar does not have is silently left out: after a
+    # calendar change an establishment cost or a whole indirect item can fall outside it.
+    numbers = {int(x) for x in m.column("Period", "number")[0]}
+    lo, hi = (min(numbers), max(numbers)) if numbers else (0, 0)
+    outside = []
+    est = m.tables["EstablishmentItem"]
+    pn, epn = m.column("EstablishmentItem", "period_number")
+    outside += [f"EstablishmentItem.period_number[{est.keys[i]}]" for i in range(est.n)
+                if not epn[i] and int(pn[i]) not in numbers]
+    for ent in ("IndirectItem", "SupportEquipment", "Labour"):
+        t = m.tables[ent]
+        if t.n == 0:
+            continue
+        s_, es = m.column(ent, "start_period")
+        e_, ee = m.column(ent, "end_period")
+        for i in range(t.n):
+            if es[i] or ee[i]:
+                continue
+            if s_[i] > hi or e_[i] < lo or s_[i] > e_[i]:
+                outside.append(f"{ent}.start_period[{t.keys[i]}]")
+    out.append(CheckResult("K17", "Every timed cost falls within the calendar", BLOCKING, not outside,
+                           f"{len(outside)} items fall outside periods {lo} to {hi}, so their cost is left out"
+                           if outside else "", outside[:20]))
     return out
 
 

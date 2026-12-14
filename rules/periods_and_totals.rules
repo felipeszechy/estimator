@@ -13,8 +13,11 @@ BlockQuantity.explosive_mass [kg] "Explosive Mass" = block.explosive_mass * shar
 BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = block.load_and_haul_cost * share
 BlockQuantity.drill_and_blast_cost [AUD] "Drill and Blast Cost" = block.drill_and_blast_cost * share
 
-Period.available_hours [h] "Available Hours per Unit" =
+# Operating hours one machine can work in the period at the project's utilisation, so average machines
+# working agree with the units required in the equipment schedule.
+Period.available_hours [h] "Operating Hours per Unit" =
     days * OperatingParameters.shifts_per_day * OperatingParameters.hours_per_shift
+    * OperatingParameters.utilisation
 Period.volume [bcm] "Volume" = sum(BlockQuantity.volume by period)
 Period.wet_mass [wmt] "Wet Mass" = sum(BlockQuantity.wet_mass by period)
 Period.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by period)
@@ -29,6 +32,7 @@ Period.headcount [] "Headcount" = sum(LabourPeriod.headcount by period)
 Period.labour_hours [h] "Labour Hours" = sum(LabourPeriod.hours by period)
 Period.mandays [d] "Mandays" = sum(LabourPeriod.mandays by period)
 Period.round_trips [trip] "Round Trips" = sum(LabourPeriod.round_trips by period)
+Period.camp_mandays [d] "Camp Mandays" = sum(LabourPeriod.camp_mandays by period)
 Period.equipment_units [] "Equipment Units on Site" = sum(EquipmentPeriod.units_on_site by period)
 Period.equipment_hours [h] "Equipment Operating Hours" = sum(EquipmentPeriod.operating_hours by period)
 Period.fuel_litres [L] "Diesel" = sum(EquipmentPeriod.fuel_litres by period)

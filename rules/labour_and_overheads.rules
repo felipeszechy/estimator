@@ -8,8 +8,9 @@
 Labour.roster_factor [] "Roster Factor" =
     if_error(roster_on / (roster_on + roster_off) * shift_hours / 24 [h/shift], 0)
 Labour.workday_factor [] "Workday Factor" = if_error(roster_on / (roster_on + roster_off), 0)
+# Only people who fly in and out travel each roster swing; residential people have no trips.
 Labour.trips_per_month [trip/month] "Round Trips per Month" =
-    if_error(365 [d] / (roster_on + roster_off) / 12 [month/trip], 0 [trip/month])
+    if(fifo == "Yes", if_error(365 [d] / (roster_on + roster_off) / 12 [month/trip], 0 [trip/month]), 0 [trip/month])
 Labour.working_shifts [shift/month] "Shifts Worked per Month" =
     365 [shift] * workday_factor / 12 [month]
 Labour.leave_days [d] "Leave Days per Year" = annual_leave + long_service_leave + sick_leave
@@ -62,6 +63,8 @@ LabourPeriod.headcount [] "Headcount" = fixed_headcount + equipment_headcount
 LabourPeriod.hours [h] "Labour Hours" = fixed_hours + equipment_hours
 LabourPeriod.mandays [d] "Mandays" = headcount * position.working_shifts * period.months * 1 [d/shift]
 LabourPeriod.round_trips [trip] "Round Trips" = headcount * position.trips_per_month * period.months
+# Nights in the camp, to size the camp and check its indirect cost.
+LabourPeriod.camp_mandays [d] "Camp Mandays" = if(position.camp == "Yes", mandays, 0 [d])
 # Fixed manning is a cost of its own; equipment labour is already in the equipment rates, so only the
 # people added by rounding up are charged here.
 LabourPeriod.rounding_cost [AUD] "Cost of Rounding Up" =
