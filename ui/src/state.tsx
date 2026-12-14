@@ -84,6 +84,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void refresh()
   }, [refresh])
 
+  // Tell Estimator this window is still open; it stops itself when the window closes
+  useEffect(() => {
+    const beat = () => void api.post('/api/heartbeat').catch(() => undefined)
+    beat()
+    const id = window.setInterval(beat, 10_000)
+    return () => window.clearInterval(id)
+  }, [])
+
   return (
     <AppCtx.Provider value={{ session, summary, revision, busy, page, target, go, refresh, mutate, toast }}>
       {children}

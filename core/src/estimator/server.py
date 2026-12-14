@@ -51,6 +51,7 @@ class State:
         self.author = author
         self.ui_dir = ui_dir
         self.project: Project | None = None
+        self.last_seen = time.monotonic()
 
     def require(self) -> Project:
         if self.project is None:
@@ -166,7 +167,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         host = (request.headers.get("host") or "").split(":")[0]
         if host not in ("127.0.0.1", "localhost", "testserver"):
             return JSONResponse({"detail": "Estimator only answers on this computer"}, status_code=403)
-        if not request.url.path.startswith("/api/"):
+        if not request.url.path.startswith("/api/") or request.url.path == "/api/heartbeat":
             return await call_next(request)
         # One request at a time: a change and a read can never interleave
         async with one_at_a_time:
@@ -192,6 +193,11 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     @app.exception_handler(ValueError)
     async def _value_error(_req, exc):
         return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    @app.post("/api/heartbeat")
+    def heartbeat(s: State = Depends(auth)):
+        s.last_seen = time.monotonic()
+        return {"ok": True}
 
     # Session and files -------------------------------------------------------------------
     @app.get("/api/session")

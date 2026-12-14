@@ -19,6 +19,24 @@ All user-facing text is in British English (see `docs/domain/glossary_en_GB.csv`
 
 Real project files (`.xlsb`, `.xlsx`, `.estimator`, client schedules, quotes) never enter this repository. Golden tests read reference workbooks from a local folder outside the repository, set by the `ESTIMATOR_REFERENCE_DIR` environment variable.
 
+## Running it
+
+From the repository root, for development:
+
+```
+pip install -e "core[dev]"
+cd ui && npm ci && npm run build && cd ..
+estimator            # opens Estimator in Edge or Chrome app mode
+```
+
+`npm run dev` in `ui/` serves the interface with live reload; start the core with `estimator --no-browser --port 8765` and open the address it prints, replacing the port with Vite's.
+
+The Windows executable is built by the **Windows executable** workflow (`core/packaging/estimator.spec`) and attached to each run as `Estimator-windows.zip`. See the [User Guide](docs/user-guide.md).
+
+## Checks that run on every change
+
+`ruff check core tools`, `pytest core/tests` (engine, never-stale guarantee with randomised edits, golden reference, pricing, checks, project file, API, sensitivity, performance), `python tools/check_spelling.py` and `npm run build` (type check).
+
 ## Status
 
-Phase 0, Foundation: domain catalogue, rule inventory, glossary and prototypes under review.
+Initial product, version 0.1.0: every module of the plan is in place for review. Decisions taken while building it are in `docs/decisions/0004-initial-product.md`.

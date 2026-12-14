@@ -21,3 +21,19 @@ jobs:
         run: pytest core/tests
       - name: British English spelling
         run: python tools/check_spelling.py
+
+  interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install
+        run: npm ci
+        working-directory: ui
+      - name: Type check and build
+        run: npm run build
+        working-directory: ui

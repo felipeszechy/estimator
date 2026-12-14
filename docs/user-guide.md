@@ -1,0 +1,100 @@
+# Estimator User Guide
+
+Estimator prices open-pit mining work (load and haul, drill and blast, labour, overheads, mobilisation) against a client's Schedule of Rates. Every value is recalculated the moment anything changes, every number can be traced back to its inputs, and every change is recorded.
+
+## Starting
+
+1. Unzip `Estimator-windows.zip` anywhere, for example `C:\Estimator`.
+2. Double-click `Estimator.exe`. Nothing needs to be installed: Python, the calculation engine and the interface are inside the file.
+3. Estimator opens in its own window (Microsoft Edge or Google Chrome in app mode). It runs only on your computer and never sends data anywhere.
+4. Close the window to stop Estimator. It stops by itself within a minute.
+
+On the start page you can open a project, create an empty project or create the **Granite Ridge** sample, which has invented data for exploring every feature. A file name without a folder is saved in `Documents\Estimator`.
+
+## Projects and the shared folder
+
+A project is one `.estimator` file. Keep it in the company's shared folder. When someone opens a project, Estimator writes a small `.lock` file next to it; anyone else who opens it then gets a message saying who has it open, and can open it read-only. A lock older than twelve hours, or left by a closed session on the same computer, is ignored.
+
+## The screens
+
+| Screen | What it is for |
+|---|---|
+| **Overview** | Totals, cost by period with scheduled volume, cost breakdown, checks and the Schedule of Rates at a glance. |
+| **Project and Calendar** | Name, client, currency and the calendar. |
+| **Model Grid** | Every table of the model, like a spreadsheet: inputs are white, calculated values blue, overrides amber, errors red. |
+| **Fleets** | Each fleet's loader and truck, hours, cost, and trucks required against trucks assigned for every block. Equipment hourly rates. |
+| **Rate Builder** | The client's Schedule of Rates priced from the estimate, cost recovery and Excel export. |
+| **Checks** | The checks that must pass before an estimate is issued. |
+| **Sensitivity** | Tornado, spider and Monte Carlo analysis on any input. |
+| **Versions** | Saved versions, review and issue, comparison and restoring. |
+| **Audit Trail** | Every change, who made it, when and why. |
+
+The top bar always shows whether every value is current, the time the last recalculation took, the sell value and whether the estimate is ready to issue.
+
+## Working in the Model Grid
+
+- Choose a table on the left. Use **Inputs** or **Calculated** to show only those columns, and **Find a key** to filter rows.
+- Select a cell and type to change an input; press Enter to confirm or Escape to cancel. Arrow keys, Tab and Page Up/Down move around. Ctrl+C copies a value.
+- The bar above the grid shows the cell's reference and, for a calculated cell, its rule.
+- The panel on the right shows how the selected value is calculated, with every value it reads. Select any of them to go to it. Cells in the same row that feed the selected cell have a green outline. **Used by** lists the rules that read this field, and how many fields a change here recalculates.
+- **History of this row** lists every change to the row.
+- A calculated value can be replaced by an **override**: press Enter on it (or double-click), give the new value and a reason. The calculated value is kept and shown next to it. Press Delete on the cell, or use **Remove override**, to go back.
+- **Add row** and **Delete row** work on tables you fill in yourself. A row that is still used elsewhere (a fleet with blocks, for example) cannot be deleted.
+- **Import** reads rows from Excel or CSV. The first row names the columns, by field name or label, and must include **Key**. You can update matching rows and add new ones, or replace the table. A preview shows what will change before anything does. **Export** saves any table to Excel.
+
+Generated tables (Staff Period, Indirect Period, Establishment Period) combine items with periods; they are rebuilt automatically whenever items or periods change.
+
+## Calendar
+
+The calendar is any sequence of segments: weeks, months, quarters or years, each with a number of periods and a phase (Pre-project, Operations, Closure). Set the first period number below one to have pre-project periods (−3, −2, −1, then 1, 2, …; there is no period zero). A month, quarter or year that starts part-way through a month begins with a part period, labelled "(part)".
+
+The preview shows every period before you apply the calendar. When you apply it, scheduled quantities are shared onto the new periods by the days they overlap, so total volume does not change. Staff, indirect and establishment items keep their period numbers: review them after a change.
+
+## Pricing
+
+Each Schedule of Rates item names the costs it recovers and the quantity it is paid on, for example load and haul cost of waste material per bank cubic metre of waste. Costs can be narrowed by attributes such as material class, scope or fleet. Every cost must be recovered by exactly one item: the cost recovery table and the checks show anything missed or counted twice. The sell rate is the cost rate with overheads, insurance, contingency and margin applied.
+
+## Checks
+
+| Code | Check | Severity |
+|---|---|---|
+| K01 | Every value is current (a full recalculation gives the same values) | Blocking |
+| K02 | No calculation errors | Blocking |
+| K03 | Scheduled volume equals block volume | Blocking |
+| K04 | Every scheduled quantity falls in a project period | Blocking |
+| K05 | Every cost is recovered by a Schedule of Rates item | Blocking |
+| K06 | No cost is recovered twice | Blocking |
+| K07 | Schedule of Rates revenue equals cost plus markup | Blocking |
+| K08 | Every Schedule of Rates item has a rate | Blocking |
+| K09 | No production in pre-project periods | Warning |
+| K10 | No block limited by its fleet's maximum trucks | Warning |
+| K11 | Overrides reviewed in the last 30 days | Warning |
+| K12 | Overrides in this version | Information |
+
+Select a listed item in a check to go to it in the Model Grid.
+
+## Versions
+
+**Save version** freezes the inputs, overrides, results and checks, with a fingerprint of the content. A version moves from Draft to In Review to Issued. A version can be issued only when every blocking check passed when it was saved. An issued version can never change, and versions cannot be deleted.
+
+**Compare** any version with another or with the working copy: totals, a sell value bridge showing what moved the price, every rate and every input change. **Restore** makes an old version the working copy again; the current work is saved as a version first.
+
+## Sensitivity
+
+- **Tornado**: each driver at its low and high end, sorted by how much it moves the chosen result.
+- **Spider**: the result's change as each driver moves from −20% to +20%.
+- **Monte Carlo**: every driver varies at once, with a triangular distribution (low, most likely, high), sampled by Latin hypercube. The same seed always gives the same result. Shows P10, P50 and P90, the chance of exceeding the base estimate and which drivers explain the spread.
+
+Any input can be added as a driver. The analysis works on a copy of the model, so the project never changes. If anything changes after a run, the chart says so and asks you to run it again.
+
+## Audit trail
+
+Every input change, override, row added or deleted, import, calendar change and version event is recorded with the user, time, old and new values and the reason. The audit trail is protected by the database: it cannot be changed or deleted.
+
+## Files Estimator keeps
+
+| Where | What |
+|---|---|
+| Your `.estimator` files | Projects (a SQLite database) |
+| `%LOCALAPPDATA%\Estimator\estimator.log` | Messages from the last sessions, useful when reporting a problem |
+| `%LOCALAPPDATA%\Estimator\Browser` | The window's own browser profile |

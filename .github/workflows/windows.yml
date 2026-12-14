@@ -1,0 +1,52 @@
+name: Windows executable
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the interface
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - name: Install
+        run: pip install -e "core[dev]" pyinstaller
+      - name: Test
+        run: pytest core/tests
+      - name: Build Estimator.exe
+        run: pyinstaller core/packaging/estimator.spec --noconfirm
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\Estimator.exe -ArgumentList "--no-browser","--port","8799" -PassThru
+          Start-Sleep -Seconds 15
+          $r = Invoke-WebRequest -Uri http://127.0.0.1:8799/ -UseBasicParsing
+          if ($r.StatusCode -ne 200) { throw "Interface not served" }
+          Stop-Process -Id $p.Id
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist\Estimator.exe release\
+          Copy-Item docs\user-guide.md "release\User Guide.md"
+          Compress-Archive -Path release\* -DestinationPath Estimator-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Estimator-windows
+          path: Estimator-windows.zip

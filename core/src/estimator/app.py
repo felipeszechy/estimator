@@ -27,6 +27,8 @@ import uvicorn
 
 from .server import create_app
 
+WINDOW_GONE_AFTER = 45  # seconds without a heartbeat from the window
+
 
 def ui_directory() -> Path | None:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
@@ -65,7 +67,7 @@ def browser_command() -> list[str] | None:
 def open_window(url: str) -> None:
     cmd = browser_command()
     if cmd:
-        profile = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".estimator")) / "Estimator" / "Browser"
+        profile = app_data() / "Browser"
         profile.mkdir(parents=True, exist_ok=True)
         subprocess.Popen([*cmd, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,900",
                           "--no-first-run", "--no-default-browser-check"])
@@ -73,7 +75,18 @@ def open_window(url: str) -> None:
         webbrowser.open(url)
 
 
+def app_data() -> Path:
+    d = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".estimator")) / "Estimator"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def main(argv: list[str] | None = None) -> int:
+    # The Windows executable has no console: write output to a log file instead
+    if sys.stdout is None or sys.stderr is None:
+        log = open(app_data() / "estimator.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
     ap = argparse.ArgumentParser(prog="estimator", description="Estimator: mining estimating application")
     ap.add_argument("project", nargs="?", help="project file to open (.estimator)")
     ap.add_argument("--port", type=int, default=0)
@@ -95,17 +108,21 @@ def main(argv: list[str] | None = None) -> int:
     thread.start()
     while not server.started:
         time.sleep(0.05)
-    print(f"Estimator is running at {url}")
-    print("Close this window to stop Estimator.")
+    print(f"Estimator is running at {url}", flush=True)
+    print("Close the Estimator window to stop it.", flush=True)
     if not args.no_browser:
         open_window(url)
+    state = app.state.estimator
+    state.last_seen = time.monotonic() + 60  # time for the window to open
     try:
         while thread.is_alive():
             thread.join(0.5)
+            # The window sends a heartbeat; when it has been closed, Estimator stops
+            if not args.no_browser and time.monotonic() - state.last_seen > WINDOW_GONE_AFTER:
+                server.should_exit = True
     except KeyboardInterrupt:
         server.should_exit = True
         thread.join(5)
-    state = app.state.estimator
     if state.project is not None:
         state.project.close()
     return 0
