@@ -48,11 +48,15 @@ Block.load_time [min] "Load Time" =
 Block.truck_cycle_time [min] "Truck Cycle Time" =
     fleet.truck.spot_time + load_time + loaded_travel_time + fleet.truck.dump_time + unloaded_travel_time
 
+# Efficiency comes from the equipment model unless the block gives its own (for example a wet season).
+Block.loader_efficiency [%] "Loader Efficiency" = if_error(loader_efficiency_override, fleet.loader.efficiency)
+Block.truck_efficiency [%] "Truck Efficiency" = if_error(truck_efficiency_override, fleet.truck.efficiency)
+
 Block.loader_productivity [bcm/h] "Loader Productivity" =
-    truck_load / (load_time + fleet.truck.spot_time) * fleet.loader.efficiency
+    truck_load / (load_time + fleet.truck.spot_time) * loader_efficiency
 
 Block.truck_productivity [bcm/h] "Truck Productivity" =
-    truck_load / truck_cycle_time * fleet.truck.efficiency
+    truck_load / truck_cycle_time * truck_efficiency
 
 # C10: trucks needed to keep the loader busy, with both efficiencies.
 Block.trucks_required [] "Trucks Required" = loader_productivity / truck_productivity

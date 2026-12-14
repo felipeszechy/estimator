@@ -49,7 +49,9 @@ def schema() -> Schema:
         .ref("fleet", "Fleet", "Load and Haul Fleet") \
         .input("volume", "bcm", "Volume") \
         .input("loaded_travel_time", "min", "Loaded Travel Time") \
-        .input("unloaded_travel_time", "min", "Unloaded Travel Time")
+        .input("unloaded_travel_time", "min", "Unloaded Travel Time") \
+        .input("loader_efficiency_override", "%", "Loader Efficiency Override") \
+        .input("truck_efficiency_override", "%", "Truck Efficiency Override")
     return s
 
 

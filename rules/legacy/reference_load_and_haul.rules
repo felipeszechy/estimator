@@ -1,0 +1,49 @@
+# Emulation of the reference spreadsheet's load and haul calculation for one fleet.
+# Used only by the golden tests: it must reproduce the stored spreadsheet values exactly,
+# which proves every number is understood before the corrected Estimator rules replace it.
+# Each correction can be switched on alone (fix_c3, fix_c9, fix_c10) to measure its effect.
+
+LegacyBlock.truck_volume [lcm] =
+    min(Legacy.max_lcm, Legacy.max_bcm * swell, swell * Legacy.payload / sg_wet)
+
+LegacyBlock.passes [] = truck_volume / (Legacy.bucket * fill)
+
+# Reference: load time counts rounded-down passes while the truck carries the full volume.
+LegacyBlock.passes_timed [] = if(Legacy.fix_c9, round_up(passes), round_down(passes))
+
+LegacyBlock.truck_load [bcm] =
+    if(Legacy.fix_c9, min(passes_timed * Legacy.bucket * fill, truck_volume), truck_volume) / swell
+
+LegacyBlock.load_time [min] = passes_timed * Legacy.swing
+
+LegacyBlock.truck_cycle [min] =
+    (ltt + utt + Legacy.spot + Legacy.dump + load_time) * 60 [min/h] / truck_efficiency
+
+LegacyBlock.loads_per_hour [1/h] = 1 / truck_cycle
+
+# Reference: trucks per loader ignore the loader's efficiency.
+LegacyBlock.truck_number [] =
+    truck_cycle / (load_time + Legacy.spot) * if(Legacy.fix_c10, loader_efficiency / 60 [min/h], 1)
+
+LegacyBlock.truck_number_limited [] =
+    if(truck_number == 0, 0,
+       max(min(Legacy.max_trucks,
+               if(Legacy.inflection == 0, truck_number, round(truck_number + (0.5 - Legacy.inflection)))),
+           Legacy.min_trucks))
+
+# Reference: the loader's efficiency is applied to the trucks too when the truck limit binds.
+LegacyBlock.loader_productivity [bcm/h] =
+    if(Legacy.fix_c10,
+       min(truck_load / (load_time + Legacy.spot) * loader_efficiency / 60 [min/h],
+           truck_number_limited * truck_load * loads_per_hour),
+       min(truck_number, truck_number_limited) * loads_per_hour * truck_load * loader_efficiency / 60 [min/h])
+
+# Reference: the truck limit takes MIN(Max BCM, Payload), a bank volume against tonnes.
+LegacyBlock.truck_capacity [bcm] =
+    if(Legacy.fix_c3, truck_load, min(Legacy.max_bcm / 1 [bcm], Legacy.payload / 1 [wmt]) * 1 [bcm])
+
+LegacyBlock.production_hours [h] =
+    loader_volume / min(loader_productivity, truck_capacity * loads_per_hour * truck_number)
+
+LegacyBlock.loader_hours [h] = production_hours * (1 + loader_waste)
+LegacyBlock.truck_hours [h] = production_hours * truck_number_limited
