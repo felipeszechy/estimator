@@ -16,14 +16,18 @@ LegacyBlock.truck_load [bcm] =
 
 LegacyBlock.load_time [min] = passes_timed * Legacy.swing
 
+# Reference: a block may carry its own spot and dump time (SpotTime<n>, DumpTime<n>); blank uses the fleet's.
+LegacyBlock.spot_time [min] = if(spot > 0 [min], spot, Legacy.spot)
+LegacyBlock.dump_time [min] = if(dump > 0 [min], dump, Legacy.dump)
+
 LegacyBlock.truck_cycle [min] =
-    (ltt + utt + Legacy.spot + Legacy.dump + load_time) * 60 [min/h] / truck_efficiency
+    (ltt + utt + spot_time + dump_time + load_time) * 60 [min/h] / truck_efficiency
 
 LegacyBlock.loads_per_hour [1/h] = 1 / truck_cycle
 
 # Reference: trucks per loader ignore the loader's efficiency.
 LegacyBlock.truck_number [] =
-    truck_cycle / (load_time + Legacy.spot) * if(Legacy.fix_c10, loader_efficiency / 60 [min/h], 1)
+    truck_cycle / (load_time + spot_time) * if(Legacy.fix_c10, loader_efficiency / 60 [min/h], 1)
 
 LegacyBlock.truck_number_limited [] =
     if(truck_number == 0, 0,
@@ -34,7 +38,7 @@ LegacyBlock.truck_number_limited [] =
 # Reference: the loader's efficiency is applied to the trucks too when the truck limit binds.
 LegacyBlock.loader_productivity [bcm/h] =
     if(Legacy.fix_c10,
-       min(truck_load / (load_time + Legacy.spot) * loader_efficiency / 60 [min/h],
+       min(truck_load / (load_time + spot_time) * loader_efficiency / 60 [min/h],
            truck_number_limited * truck_load * loads_per_hour),
        min(truck_number, truck_number_limited) * loads_per_hour * truck_load * loader_efficiency / 60 [min/h])
 

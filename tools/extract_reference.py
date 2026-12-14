@@ -77,6 +77,9 @@ def main() -> int:
         b["volume"] = cells.get((r, labels["Volume"]))
         for res, off in FLEET_RESULTS.items():
             b[res] = cells.get((r, start + off))
+        # A block's own spot and dump time, where the reference model has the column (blank = fleet value).
+        for lab, key in ((f"SpotTime{n}", "spot"), (f"DumpTime{n}", "dump")):
+            b[key] = cells.get((r, labels[lab])) if lab in labels else None
         b["LoaderProductivity"] = cells.get((r, labels[f"BCMProd{n}"]))
         blocks.append(b)
         r += 1

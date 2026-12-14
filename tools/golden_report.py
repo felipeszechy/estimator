@@ -56,7 +56,10 @@ def estimator_totals(data):
         "Block": [{"key": f"row{b['row']}", "material": f"row{b['row']}", "fleet": "F2", "blast_pattern": "none",
                    "blast_share": 0, "loaded_travel_time": b["ltt"], "unloaded_travel_time": b["utt"],
                    "loader_efficiency_override": b["loader_eff"] / 60 * 100,
-                   "truck_efficiency_override": b["truck_eff"] / 60 * 100} for b in blocks],
+                   "truck_efficiency_override": b["truck_eff"] / 60 * 100,
+                   # A block's own dump (or spot) time is the extra over the fleet's, as other cycle time.
+                   "other_cycle_time": ((b.get("dump") or p["dump"]) - p["dump"])
+                   + ((b.get("spot") or p["spot"]) - p["spot"])} for b in blocks],
         "BlockQuantity": [{"key": f"q{b['row']}", "block": f"row{b['row']}", "period": "P1",
                            "volume": b["LoaderBcm"]} for b in blocks],
     }

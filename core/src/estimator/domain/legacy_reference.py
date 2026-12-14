@@ -16,7 +16,8 @@ def schema() -> Schema:
     s.entity("LegacyBlock") \
         .input("loader_volume", "bcm").input("swell", "lcm/bcm").input("fill", "") \
         .input("sg_wet", "wmt/bcm").input("ltt", "min").input("utt", "min") \
-        .input("loader_efficiency", "min/h").input("truck_efficiency", "min/h").input("loader_waste", "")
+        .input("loader_efficiency", "min/h").input("truck_efficiency", "min/h").input("loader_waste", "") \
+        .optional("spot", "min").optional("dump", "min")
     return s
 
 
@@ -39,5 +40,6 @@ def load_reference(m: Model, data: dict, fixes: tuple[str, ...] = ()) -> list[di
         "key": f"row{b['row']}", "loader_volume": b["LoaderBcm"], "swell": b["swell"], "fill": b["fill"],
         "sg_wet": b["sg_wet"], "ltt": b["ltt"], "utt": b["utt"], "loader_efficiency": b["loader_eff"],
         "truck_efficiency": b["truck_eff"], "loader_waste": b.get("loader_waste") or 0,
+        "spot": b.get("spot") or 0, "dump": b.get("dump") or 0,
     } for b in blocks])
     return blocks
