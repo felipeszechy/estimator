@@ -26,11 +26,14 @@ RULE_FILES = ["load_and_haul.rules", "drill_and_blast.rules", "labour_and_overhe
 
 # Entities generated from others: entity -> (left ref, left entity, right ref, right entity)
 CROSS = {
-    "StaffPeriod": ("position", "StaffPosition", "period", "Period"),
+    "LabourPeriod": ("position", "Labour", "period", "Period"),
     "IndirectPeriod": ("item", "IndirectItem", "period", "Period"),
     "EstablishmentPeriod": ("item", "EstablishmentItem", "period", "Period"),
 }
 SINGLETONS = ("OperatingParameters", "MarkupSet", "Totals")
+PAY_TYPES = ("Salary", "Wages")
+PAY_BASES = ("Yearly", "Monthly", "Weekly", "Daily", "Hourly")
+YES_NO = ("Yes", "No")
 
 
 def schema() -> Schema:
@@ -57,14 +60,37 @@ def schema() -> Schema:
         .text("granularity", "Granularity") \
         .text("phase", "Phase") \
         .text("start_date", "Start Date")
-    s.entity("Role") \
-        .text("title", "Role Title") \
+    # One table for every position, staff and wages alike, as in the estimating spreadsheets.
+    # Pay Type separates salaried staff from hourly wages; the build-up is the same for both.
+    s.entity("Labour") \
+        .text("title", "Position") \
         .text("department", "Department") \
-        .input("annual_salary", "AUD/year", "Annual Salary") \
-        .input("on_costs", "%", "On-costs") \
-        .input("paid_hours", "h/year", "Paid Hours per Year") \
-        .input("roster_factor", "", "Roster Factor") \
-        .input("travel_and_accommodation", "AUD/month", "Travel and Accommodation")
+        .text("pay_type", "Pay Type", PAY_TYPES) \
+        .text("fifo", "FIFO", YES_NO) \
+        .text("camp", "Camp", YES_NO) \
+        .text("scope", "Scope") \
+        .input("roster_on", "d", "Roster Days On") \
+        .input("roster_off", "d", "Roster Days Off") \
+        .input("shift_hours", "h/shift", "Hours per Shift") \
+        .input("annual_leave", "d", "Annual Leave") \
+        .input("long_service_leave", "d", "Long Service Leave") \
+        .input("sick_leave", "d", "Sick Leave") \
+        .input("base_pay", "AUD", "Base Pay") \
+        .text("pay_basis", "Pay Basis", PAY_BASES) \
+        .input("bonus", "%", "Bonus") \
+        .input("superannuation", "%", "Superannuation") \
+        .input("training", "%", "Training") \
+        .input("workers_compensation", "%", "Workers Compensation") \
+        .input("payroll_tax", "%", "Payroll Tax") \
+        .input("hourly_allowance", "AUD/h", "Hourly Allowance") \
+        .input("daily_allowance", "AUD/shift", "Daily Allowance") \
+        .input("monthly_allowance", "AUD/month", "Monthly Allowance") \
+        .input("travel_per_trip", "AUD/trip", "Travel per Round Trip") \
+        .input("hire_hourly_rate", "AUD/h", "Labour Hire Hourly Rate") \
+        .input("hire_share", "%", "Labour Hire Share") \
+        .input("headcount", "", "Fixed Headcount") \
+        .input("start_period", "", "Start Period") \
+        .input("end_period", "", "End Period")
     s.entity("MaterialType") \
         .text("material_class", "Material Class") \
         .text("weathering", "Weathering") \
@@ -76,8 +102,8 @@ def schema() -> Schema:
         .text("description", "Description") \
         .text("group", "Equipment Group") \
         .text("department", "Department") \
-        .ref("operator_role", "Role", "Operator Role") \
-        .ref("maintainer_role", "Role", "Maintainer Role") \
+        .ref("operator_role", "Labour", "Operator Position") \
+        .ref("maintainer_role", "Labour", "Maintainer Position") \
         .input("operator_factor", "", "Operator Labour Factor") \
         .input("maintenance_labour_factor", "", "Maintenance Labour Factor") \
         .input("capital_cost", "AUD", "Capital Cost") \
@@ -134,13 +160,6 @@ def schema() -> Schema:
         .ref("block", "Block", "Block") \
         .ref("period", "Period", "Period") \
         .input("volume", "bcm", "Scheduled Volume")
-    s.entity("StaffPosition") \
-        .text("description", "Description") \
-        .text("scope", "Scope") \
-        .ref("role", "Role", "Role") \
-        .input("count", "", "Positions") \
-        .input("start_period", "", "Start Period") \
-        .input("end_period", "", "End Period")
     s.entity("IndirectItem") \
         .text("description", "Description") \
         .text("department", "Department") \

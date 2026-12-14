@@ -24,6 +24,7 @@ label: ESCAPED_STRING
       | atom
 
 ?atom: NUMBER unit_spec?          -> number
+     | ESCAPED_STRING             -> string
      | aggregate
      | call
      | path

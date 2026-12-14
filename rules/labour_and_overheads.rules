@@ -1,15 +1,58 @@
 # Labour, indirect costs and establishment.
 
-Role.annual_cost [AUD/year] "Annual Cost per Person" = annual_salary * (1 + on_costs)
-Role.hourly_cost [AUD/h] "Hourly Cost" = annual_cost / paid_hours
-Role.position_cost [AUD/month] "Monthly Cost per Position" =
-    (annual_cost + travel_and_accommodation) * roster_factor
-Role.dayworks_rate [AUD/h] "Dayworks Rate" =
-    hourly_cost * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
+# Labour: one table for every position, salaried staff and hourly wages alike.
+# The build-up follows the estimating spreadsheets: roster, leave loading, on-costs,
+# allowances and travel, an optional labour-hire blend, then dayworks and sell rates.
+# 365-day years and 12 equal months, as in the spreadsheets.
 
-StaffPeriod.active [] "Active" = period.number >= position.start_period and period.number <= position.end_period
-StaffPeriod.headcount [] "Headcount" = active * position.count * position.role.roster_factor
-StaffPeriod.cost [AUD] "Staff Cost" = active * position.count * position.role.position_cost * period.months
+Labour.roster_factor [] "Roster Factor" =
+    if_error(roster_on / (roster_on + roster_off) * shift_hours / 24 [h/shift], 0)
+Labour.workday_factor [] "Workday Factor" = if_error(roster_on / (roster_on + roster_off), 0)
+Labour.trips_per_month [trip/month] "Round Trips per Month" =
+    if_error(365 [d] / (roster_on + roster_off) / 12 [month/trip], 0 [trip/month])
+Labour.working_shifts [shift/month] "Shifts Worked per Month" =
+    365 [shift] * workday_factor / 12 [month]
+Labour.leave_days [d] "Leave Days per Year" = annual_leave + long_service_leave + sick_leave
+Labour.leave_loading [] "Leave Loading" =
+    if(pay_type == "Salary",
+       if_error(365 [d] * 5 / 7 / (365 [d] * 5 / 7 - leave_days) - 1, 0),
+       if_error(365 [d] * workday_factor / (365 [d] * workday_factor - leave_days) - 1, 0))
+Labour.base_monthly_pay [AUD/month] "Base Pay per Month" =
+    if(pay_basis == "Yearly", base_pay / 12 [month],
+    if(pay_basis == "Monthly", base_pay / 1 [month],
+    if(pay_basis == "Weekly", base_pay * 365 / 7 / 12 [month],
+    if(pay_basis == "Daily", base_pay * 365 * workday_factor / 12 [month],
+    if(pay_basis == "Hourly", base_pay * shift_hours / 1 [h/shift] * 365 * workday_factor / 12 [month],
+       0 [AUD/month])))))
+Labour.gross_monthly_pay [AUD/month] "Gross Pay per Month" =
+    (1 + bonus + superannuation + training + leave_loading) * base_monthly_pay
+Labour.internal_monthly_cost [AUD/month] "Internal Cost per Month" =
+    (1 + workers_compensation + payroll_tax) * gross_monthly_pay
+    + travel_per_trip * trips_per_month
+    + hourly_allowance * shift_hours * working_shifts
+    + daily_allowance * working_shifts
+    + monthly_allowance
+Labour.internal_hourly_cost [AUD/h] "Internal Cost per Hour" =
+    if_error(internal_monthly_cost / (working_shifts * shift_hours), 0 [AUD/h])
+Labour.internal_on_cost_ratio [] "Internal On-cost Ratio" = if_error(internal_monthly_cost / base_monthly_pay - 1, 0)
+Labour.hourly_cost [AUD/h] "Cost per Hour" =
+    internal_hourly_cost * (1 - hire_share) + hire_hourly_rate * hire_share
+Labour.monthly_cost [AUD/month] "Cost per Month" = hourly_cost * working_shifts * shift_hours
+Labour.on_cost_ratio [] "On-cost Ratio" = if_error(monthly_cost / base_monthly_pay - 1, 0)
+Labour.dayworks_hourly_cost [AUD/h] "Dayworks Cost per Hour" = hourly_cost * OperatingParameters.dayworks_factor
+Labour.dayworks_monthly_cost [AUD/month] "Dayworks Cost per Month" = monthly_cost * OperatingParameters.dayworks_factor
+Labour.hourly_sell_rate [AUD/h] "Sell Rate per Hour" = dayworks_hourly_cost * MarkupSet.sell_factor
+Labour.shift_sell_rate [AUD/shift] "Sell Rate per Shift" = hourly_sell_rate * shift_hours
+Labour.monthly_sell_rate [AUD/month] "Sell Rate per Month" = dayworks_monthly_cost * MarkupSet.sell_factor
+
+# Fixed manning: positions with a headcount and a start and end period. A blank headcount
+# means the position is not on fixed manning (equipment operators, for example).
+LabourPeriod.active [] "Active" =
+    if_error(period.number >= position.start_period and period.number <= position.end_period, 0)
+LabourPeriod.headcount [] "Headcount" = active * if_error(position.headcount, 0)
+LabourPeriod.hours [h] "Labour Hours" =
+    headcount * position.working_shifts * position.shift_hours * period.months
+LabourPeriod.cost [AUD] "Manning Cost" = headcount * position.monthly_cost * period.months
 
 IndirectPeriod.active [] "Active" = period.number >= item.start_period and period.number <= item.end_period
 IndirectPeriod.cost [AUD] "Indirect Cost" = active * item.monthly_cost * period.months

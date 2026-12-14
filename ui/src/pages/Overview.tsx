@@ -18,7 +18,7 @@ export interface Periods {
 const COSTS: [string, string][] = [
   ['load_and_haul_cost', 'Load and Haul'],
   ['drill_and_blast_cost', 'Drill and Blast'],
-  ['staff_cost', 'Staff'],
+  ['manning_cost', 'Manning'],
   ['indirect_cost', 'Indirects'],
   ['establishment_cost', 'Mobilisation and Establishment'],
 ]

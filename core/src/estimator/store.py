@@ -28,16 +28,17 @@ from .checks import run_checks
 from .domain.project import CROSS, build_model, load_project
 from .engine import Model
 from .engine.runtime import Override
+from .migrations import upgrade_document
 from .results import summary
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 STATUSES = ("Draft", "In Review", "Issued")
 LOCK_STALE_AFTER = timedelta(hours=12)
 
 # Changes to these alter which rows exist, so the model is rebuilt from the file.
 STRUCTURAL_ENTITIES = {"Period"} | {lent for (_, lent, _, _) in CROSS.values()}
-STRUCTURAL_FIELDS = {("StaffPosition", "start_period"), ("StaffPosition", "end_period"),
+STRUCTURAL_FIELDS = {("Labour", "start_period"), ("Labour", "end_period"),
                      ("IndirectItem", "start_period"), ("IndirectItem", "end_period"),
                      ("EstablishmentItem", "period_number")}
 
@@ -250,6 +251,11 @@ class Project:
             raise ProjectError(f"{entity}.{field} is calculated: set an override with a reason instead")
         row = self._row(entity, key)
         old = row.get(field)
+        if f.kind == "text" and f.choices and value not in (None, ""):
+            match = [c for c in f.choices if c.casefold() == str(value).strip().casefold()]
+            if not match:
+                raise ProjectError(f"{f.label or field} must be one of: {', '.join(f.choices)}")
+            value = match[0]
         if f.kind == "input" and value not in (None, ""):
             try:
                 value = parse_number(value)
@@ -399,7 +405,7 @@ class Project:
         r = self.db.execute("SELECT snapshot FROM version WHERE number=?", (number,)).fetchone()
         if not r:
             raise ProjectError(f"There is no version {number}")
-        return _unpack(r[0])
+        return upgrade_document(_unpack(r[0]), _field_names())
 
     def version_results(self, number: int) -> dict:
         r = self.db.execute("SELECT results FROM version WHERE number=?", (number,)).fetchone()
@@ -472,7 +478,12 @@ class Project:
                 self.db.execute("INSERT INTO row VALUES (?, ?, 0, ?)", (ent, ent, canonical({"key": ent})))
 
 
+def _field_names() -> dict[str, set[str]]:
+    return {name: set(e.fields) for name, e in build_model().schema.entities.items()}
+
+
 def model_from_document(doc: dict) -> Model:
+    doc = upgrade_document(doc, _field_names())
     m = build_model()
     load_project(m, doc.get("data", {}))
     for o in doc.get("overrides", []):
@@ -507,8 +518,28 @@ def _audit(db, author, action, entity="", field="", key="", old=None, new=None, 
 
 
 def _migrate(db: sqlite3.Connection, version: int) -> None:
-    # Format 1 is the first; future migrations go here, one step at a time.
+    """Bring the working copy up to the current format. Saved versions are upgraded when they are read."""
     with _tx(db):
+        if version < 2:
+            data: dict[str, list[dict]] = {}
+            for ent, d in db.execute("SELECT entity, data FROM row ORDER BY entity, position"):
+                data.setdefault(ent, []).append(json.loads(d))
+            cols = ("entity", "field", "key", "value", "reason", "author", "set_at")
+            overrides = [dict(zip(cols, r, strict=True)) for r in db.execute(f"SELECT {', '.join(cols)} FROM override")]
+            sor = [json.loads(d) for (d,) in db.execute("SELECT data FROM sor_item ORDER BY position")]
+            doc = upgrade_document({"data": data, "overrides": overrides, "sor": sor}, _field_names())
+            db.execute("DELETE FROM row")
+            db.execute("DELETE FROM override")
+            db.execute("DELETE FROM sor_item")
+            for ent, rows in doc["data"].items():
+                for pos, r in enumerate(rows):
+                    db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (ent, str(r.get("key", ent)), pos, canonical(r)))
+            for o in doc["overrides"]:
+                db.execute("INSERT INTO override VALUES (?, ?, ?, ?, ?, ?, ?)", tuple(o[c] for c in cols))
+            for pos, item in enumerate(doc["sor"]):
+                db.execute("INSERT INTO sor_item VALUES (?, ?, ?)", (item["code"], pos, canonical(item)))
+            _audit(db, "Estimator", "migrate", "Labour", "", "", None, None,
+                   "Roles and staff positions merged into one Labour table; review the pay build-up")
         db.execute("UPDATE meta SET value=? WHERE name='schema_version'", (json.dumps(SCHEMA_VERSION),))
 
 

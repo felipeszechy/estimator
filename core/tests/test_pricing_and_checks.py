@@ -12,7 +12,7 @@ SOR = [
     {"code": "C1", "description": "Load and haul", "unit": "bcm", "cost": [{"source": "load_and_haul"}],
      "quantity": {"source": "volume"}},
     {"code": "D1", "description": "Fixed monthly", "unit": "month",
-     "cost": [{"source": "staff"}, {"source": "indirect"}], "quantity": {"source": "operating_months"}},
+     "cost": [{"source": "labour"}, {"source": "indirect"}], "quantity": {"source": "operating_months"}},
 ]
 
 
@@ -37,7 +37,7 @@ def test_unrecovered_cost_blocks_issue():
     m = load_sample()
     res = run_checks(m, SOR[:3])
     k05 = next(r for r in res if r.code == "K05")
-    assert not k05.passed and "staff" in k05.detail and not can_issue(res)
+    assert not k05.passed and "labour" in k05.detail and not can_issue(res)
 
 
 def test_double_recovery_blocks_issue():

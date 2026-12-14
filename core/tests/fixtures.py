@@ -1,9 +1,7 @@
 """Small synthetic project used by tests. Not real project data."""
 
 from estimator.domain.project import build_model, load_project
-
-ROLE = {"annual_salary": 120_000, "on_costs": 25, "paid_hours": 2_000, "roster_factor": 1.5,
-        "travel_and_accommodation": 2_000}
+from estimator.sample import labour_row
 
 
 def sample_data():
@@ -13,9 +11,9 @@ def sample_data():
         "MarkupSet": [{"overhead": 5, "insurance": 1, "contingency": 2, "margin": 8}],
         "Period": [{"key": f"P{n}", "number": n, "days": 30, "months": 30 * 12 / 365.25, "label": f"P{n}",
                     "phase": "Operations" if n > 0 else "Pre-project"} for n in (-1, 1, 2, 3)],
-        "Role": [{"key": "OP", "title": "Operator", **ROLE}, {"key": "FIT", "title": "Fitter", **ROLE},
-                 {"key": "NIL", "title": "No Labour", "annual_salary": 0, "on_costs": 0, "paid_hours": 2_000,
-                  "roster_factor": 0, "travel_and_accommodation": 0}],
+        "Labour": [labour_row("OP", "Operator", "Production", "Wages", 50, headcount=2, start=1, end=3),
+                   labour_row("FIT", "Fitter", "Maintenance", "Wages", 60),
+                   labour_row("NIL", "No Labour", "None", "Wages", 0, roster=(0, 0))],
         "MaterialType": [
             {"key": "FRW", "material_class": "Waste", "weathering": "Fresh", "in_situ_density_dry": 2.4,
              "moisture_content": 5, "swell_factor": 30, "fill_factor": 90},
@@ -55,7 +53,6 @@ def sample_data():
             {"key": "q2", "block": "B1", "period": "P2", "volume": 40_000},
             {"key": "q3", "block": "B2", "period": "P2", "volume": 50_000},
         ],
-        "StaffPosition": [{"key": "S1", "role": "OP", "count": 2, "start_period": 1, "end_period": 3}],
         "IndirectItem": [{"key": "I1", "monthly_cost": 10_000, "start_period": -1, "end_period": 3}],
         "EstablishmentItem": [{"key": "E1", "cost": 500_000, "period_number": -1}],
     }

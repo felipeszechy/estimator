@@ -17,7 +17,7 @@ TOTAL_FIELDS = [
     ("wet_mass", "Scheduled Wet Mass", "wmt"),
     ("load_and_haul_cost", "Load and Haul Cost", "AUD"),
     ("drill_and_blast_cost", "Drill and Blast Cost", "AUD"),
-    ("staff_cost", "Staff Cost", "AUD"),
+    ("manning_cost", "Manning Cost", "AUD"),
     ("indirect_cost", "Indirect Cost", "AUD"),
     ("establishment_cost", "Mobilisation and Establishment Cost", "AUD"),
     ("total_cost", "Total Cost", "AUD"),

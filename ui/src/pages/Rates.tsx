@@ -10,7 +10,7 @@ interface SorItem { code: string; description?: string; unit?: string; cost: Rec
 interface RatesData { lines: Line[]; coverage: Record<string, { total: number; unrecovered: number; recovered_twice: number }>; items: SorItem[] }
 
 const SOURCE: Record<string, string> = {
-  load_and_haul: 'Load and haul', drill_and_blast: 'Drill and blast', staff: 'Staff', indirect: 'Indirects', establishment: 'Mobilisation and establishment',
+  load_and_haul: 'Load and haul', drill_and_blast: 'Drill and blast', labour: 'Labour (fixed manning)', staff: 'Labour (fixed manning)', indirect: 'Indirects', establishment: 'Mobilisation and establishment',
   volume: 'Volume', wet_mass: 'Wet mass', blasted_volume: 'Blasted volume', operating_months: 'Operating months', lump_sum: 'Lump sum',
 }
 const describe = (m: Record<string, string>) => [SOURCE[m.source] ?? m.source, ...Object.entries(m).filter(([k]) => k !== 'source').map(([k, v]) => `${k.replace(/_/g, ' ')} = ${v}`)].join(', ')

@@ -80,7 +80,7 @@ export function Settings() {
                 <label className="row small"><input type="checkbox" checked={reallocate} onChange={(e) => setReallocate(e.target.checked)} />Share scheduled quantities onto the new periods by the days they overlap (total volume is kept)</label>
                 <label className="field">Reason<input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: client asked for quarterly reporting after year two" /></label>
                 <div><button className="btn primary" disabled={!preview} onClick={applyCalendar}><Save size={14} />Apply calendar</button></div>
-                <div className="small muted">Staff, indirect and establishment items keep their period numbers; review them after a change. Quantities in periods that no longer exist are reported by the checks.</div>
+                <div className="small muted">Fixed manning, indirect and establishment items keep their period numbers; review them after a change. Quantities in periods that no longer exist are reported by the checks.</div>
               </div>
             )}
           </Card>

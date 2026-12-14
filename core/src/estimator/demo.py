@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .sample import sample_project
+from .sample import labour_row, sample_project
 from .store import Project
 
 
@@ -49,11 +49,12 @@ def demo_document() -> dict:
                 d["BlockQuantity"].append({"key": f"{key}|{p['key']}|{j}", "block": key, "period": p["key"],
                                            "volume": round(total / 3, 1)})
     last = periods[-1]["number"]
-    d["StaffPosition"] += [
-        dict(key="S-HSE", description="Health and Safety Advisor", scope="Management", role="SUP", count=1,
-             start_period=-1, end_period=last),
-        dict(key="S-SURV", description="Surveyors", scope="Technical Services", role="ENG", count=2,
-             start_period=1, end_period=last),
+    d["Labour"] += [
+        labour_row("HSE", "Health and Safety Advisor", "Management", "Salary", 155_000, headcount=1, start=-1,
+                   end=last, scope="Management", allowance=60.75),
+        labour_row("SURV", "Surveyor", "Technical Services", "Salary", 150_000, headcount=2, start=1, end=last,
+                   scope="Technical Services", allowance=60.75),
+        labour_row("GRO", "Grader Operator", "Production", "Wages", 52, hire=(78.4, 11.1), allowance=60.75),
     ]
     d["IndirectItem"].append(dict(key="I-TRAIN", description="Training and Inductions", department="Management",
                                   scope="Fixed Monthly", monthly_cost=18_000, start_period=-1, end_period=last))

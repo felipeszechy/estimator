@@ -37,10 +37,10 @@ def test_change_is_saved_audited_and_current(project):
 
 
 def test_structural_change_rebuilds_and_stays_current(project):
-    before = project.model.value("Totals", "staff_cost")
-    pos = project.data()["StaffPosition"][0]
-    project.set_value("StaffPosition", pos["key"], "end_period", pos["start_period"], "Shorter stay")
-    assert project.model.value("Totals", "staff_cost") < before
+    before = project.model.value("Totals", "manning_cost")
+    pos = next(r for r in project.data()["Labour"] if r.get("headcount"))
+    project.set_value("Labour", pos["key"], "end_period", pos["start_period"], "Shorter stay")
+    assert project.model.value("Totals", "manning_cost") < before
     assert project.model.verify_against_full_recalculation() == []
 
 

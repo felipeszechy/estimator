@@ -20,25 +20,49 @@ def period_rows(calendar: dict) -> list[dict]:
              "granularity": p.granularity, "phase": p.phase, "start_date": p.start.isoformat()} for p in ps]
 
 
+def labour_row(key: str, title: str, department: str, pay_type: str, base_pay: float, *,
+               roster: tuple[int, int] = (14, 7), headcount: float | None = None, start: int | None = None,
+               end: int | None = None, scope: str = "", allowance: float = 0.0,
+               hire: tuple[float, float] = (0.0, 0.0)) -> dict:
+    """A Labour row with the usual site defaults: FIFO, camp, 12-hour shifts, and 20 (staff) or 25 (wages) days of annual leave plus 1 long service and 5 sick days."""
+    salaried = pay_type == "Salary"
+    row = {"key": key, "title": title, "department": department, "pay_type": pay_type,
+           "fifo": "Yes", "camp": "Yes", "scope": scope,
+           "roster_on": roster[0], "roster_off": roster[1], "shift_hours": 12,
+           "annual_leave": 20 if salaried else 25, "long_service_leave": 1, "sick_leave": 5,
+           "base_pay": base_pay, "pay_basis": "Yearly" if salaried else "Hourly",
+           "bonus": 5 if salaried else 0, "superannuation": 10.5, "training": 0.7,
+           "workers_compensation": 2.62, "payroll_tax": 6.0,
+           "hourly_allowance": 0, "daily_allowance": 0, "monthly_allowance": allowance, "travel_per_trip": 0,
+           "hire_hourly_rate": hire[0], "hire_share": hire[1]}
+    if headcount is not None:
+        row.update(headcount=headcount, start_period=start, end_period=end)
+    return row
+
+
 def sample_project() -> dict:
     rng = random.Random(7)
     periods = period_rows(CALENDAR)
     op_periods = [p for p in periods if p["phase"] == "Operations"]
-    roles = [
-        ("PM", "Project Manager", "Management", 260_000, 3.0),
-        ("SUP", "Mining Supervisor", "Production", 190_000, 1.5),
-        ("ENG", "Mining Engineer", "Technical Services", 170_000, 1.5),
-        ("EXO", "Excavator Operator", "Production", 135_000, 1.5),
-        ("TRO", "Truck Operator", "Production", 118_000, 1.5),
-        ("DRO", "Drill Operator", "Drilling and Blasting", 128_000, 1.5),
-        ("SHF", "Shotfirer", "Drilling and Blasting", 140_000, 1.5),
-        ("FIT", "Heavy Duty Fitter", "Maintenance", 150_000, 1.5),
-        ("ADM", "Site Administrator", "Management", 95_000, 1.0),
-        ("NIL", "No Labour", "None", 0, 0.0),
+    first_op, last_op = op_periods[0]["number"], op_periods[-1]["number"]
+    # One Labour table: salaried staff with fixed manning, and hourly wages driven by equipment hours.
+    labour = [
+        labour_row("PM", "Project Manager", "Management", "Salary", 260_000, roster=(8, 6), headcount=1,
+                   start=-2, end=last_op, scope="Management"),
+        labour_row("SUP", "Mining Supervisor", "Production", "Salary", 190_000, headcount=2, start=-1, end=last_op,
+                   scope="Management", allowance=60.75),
+        labour_row("ENG", "Mining Engineer", "Technical Services", "Salary", 170_000, headcount=2, start=-1,
+                   end=last_op, scope="Technical Services", allowance=60.75),
+        labour_row("SHF", "Shotfirer", "Drilling and Blasting", "Wages", 60, roster=(8, 6), headcount=2,
+                   start=first_op, end=last_op, scope="Drilling and Blasting", hire=(94.0, 11.1)),
+        labour_row("ADM", "Site Administrator", "Management", "Salary", 95_000, roster=(4, 3), headcount=2,
+                   start=-1, end=last_op, scope="Management", allowance=60.75),
+        labour_row("EXO", "Excavator Operator", "Production", "Wages", 65, hire=(98.0, 11.1), allowance=60.75),
+        labour_row("TRO", "Dump Truck Operator", "Production", "Wages", 46, hire=(69.4, 11.1), allowance=60.75),
+        labour_row("DRO", "Driller", "Drilling and Blasting", "Wages", 60, hire=(90.5, 11.1), allowance=60.75),
+        labour_row("FIT", "Fitter", "Maintenance", "Wages", 67, hire=(100.7, 11.1)),
+        labour_row("NIL", "No Labour", "None", "Wages", 0, roster=(0, 0)),
     ]
-    role_rows = [{"key": k, "title": t, "department": d, "annual_salary": s, "on_costs": 0 if k == "NIL" else 28,
-                  "paid_hours": 2_184, "roster_factor": r, "travel_and_accommodation": 0 if k == "NIL" else 2_600}
-                 for k, t, d, s, r in roles]
     eq = [
         dict(key="EX250", description="Excavator 250 t", group="Excavator", department="Production",
              operator_role="EXO", maintainer_role="FIT", operator_factor=1.0, maintenance_labour_factor=0.35,
@@ -109,19 +133,6 @@ def sample_project() -> dict:
                         scale = p["months"]
                         quantities.append({"key": f"{key}|{p['key']}|{j}", "block": key, "period": p["key"],
                                            "volume": round(total / span * min(scale, 1.0), 1)})
-    first_op, last_op = op_periods[0]["number"], op_periods[-1]["number"]
-    staff = [
-        dict(key="S-PM", description="Project Manager", scope="Management", role="PM", count=1,
-             start_period=-2, end_period=last_op),
-        dict(key="S-SUP", description="Mining Supervisors", scope="Management", role="SUP", count=2,
-             start_period=-1, end_period=last_op),
-        dict(key="S-ENG", description="Mining Engineers", scope="Technical Services", role="ENG", count=2,
-             start_period=-1, end_period=last_op),
-        dict(key="S-SHF", description="Shotfirers", scope="Drilling and Blasting", role="SHF", count=2,
-             start_period=first_op, end_period=last_op),
-        dict(key="S-ADM", description="Site Administration", scope="Management", role="ADM", count=2,
-             start_period=-1, end_period=last_op),
-    ]
     indirects = [
         dict(key="I-CAMP", description="Camp and Messing", department="Management", scope="Fixed Monthly",
              monthly_cost=185_000, start_period=first_op, end_period=last_op),
@@ -147,9 +158,9 @@ def sample_project() -> dict:
             "OperatingParameters": [{"interest_rate": 7.5, "diesel_price": 1.32, "diesel_supplied_by_contractor": 1,
                                      "dayworks_factor": 1.0, "shifts_per_day": 2, "hours_per_shift": 10.5}],
             "MarkupSet": [{"overhead": 4.0, "insurance": 1.2, "contingency": 2.5, "margin": 8.0}],
-            "Period": periods, "Role": role_rows, "MaterialType": materials, "EquipmentModel": eq,
+            "Period": periods, "Labour": labour, "MaterialType": materials, "EquipmentModel": eq,
             "Fleet": fleets, "BlastPattern": patterns, "Block": blocks, "BlockQuantity": quantities,
-            "StaffPosition": staff, "IndirectItem": indirects, "EstablishmentItem": establishment,
+            "IndirectItem": indirects, "EstablishmentItem": establishment,
         },
         "sor": sample_sor(),
     }
@@ -163,7 +174,7 @@ def sample_sor() -> list[dict]:
         {"code": "A1.2", "description": "Demobilisation", "unit": "LS",
          "cost": [{"source": "establishment", "scope": "Demobilisation"}], "quantity": {"source": "lump_sum"}},
         {"code": "B1.1", "description": "Drill and blast, all material", "unit": "bcm",
-         "cost": [{"source": "drill_and_blast"}, {"source": "staff", "scope": "Drilling and Blasting"}],
+         "cost": [{"source": "drill_and_blast"}, {"source": "labour", "scope": "Drilling and Blasting"}],
          "quantity": {"source": "blasted_volume"}},
         {"code": "C1.1", "description": "Load and haul waste to dump", "unit": "bcm",
          "cost": [{"source": "load_and_haul", "material_class": "Waste"}],
@@ -172,7 +183,7 @@ def sample_sor() -> list[dict]:
          "cost": [{"source": "load_and_haul", "material_class": "Ore"}],
          "quantity": {"source": "wet_mass", "material_class": "Ore"}},
         {"code": "D1.1", "description": "Fixed monthly site management and overheads", "unit": "month",
-         "cost": [{"source": "staff", "scope": "Management"}, {"source": "staff", "scope": "Technical Services"},
+         "cost": [{"source": "labour", "scope": "Management"}, {"source": "labour", "scope": "Technical Services"},
                   {"source": "indirect"}],
          "quantity": {"source": "operating_months"}},
     ]

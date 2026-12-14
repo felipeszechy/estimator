@@ -13,7 +13,9 @@ import numpy as np
 
 from .engine import Model
 
-COST_SOURCES = ("load_and_haul", "drill_and_blast", "staff", "indirect", "establishment")
+COST_SOURCES = ("load_and_haul", "drill_and_blast", "labour", "indirect", "establishment")
+# Earlier files called the labour source "staff".
+SOURCE_ALIASES = {"staff": "labour"}
 QUANTITY_SOURCES = ("volume", "wet_mass", "blasted_volume", "operating_months", "lump_sum")
 FILTERS = ("scope", "material_class", "destination", "fleet", "pit", "department")
 
@@ -51,10 +53,11 @@ def collect_facts(m: Model) -> dict[str, Facts]:
         "load_and_haul": Facts("load_and_haul", m.column("BlockQuantity", "load_and_haul_cost")[0], block_attrs, measures),
         "drill_and_blast": Facts("drill_and_blast", m.column("BlockQuantity", "drill_and_blast_cost")[0], block_attrs, measures),
     }
-    sp = t["StaffPeriod"]
-    pos = sp.refs["position"]
-    facts["staff"] = Facts("staff", m.column("StaffPeriod", "cost")[0],
-                           {"scope": _texts(m, "StaffPosition", "scope", pos), "department": [""] * sp.n})
+    lp = t["LabourPeriod"]
+    pos = lp.refs["position"]
+    facts["labour"] = Facts("labour", m.column("LabourPeriod", "cost")[0],
+                            {"scope": _texts(m, "Labour", "scope", pos),
+                             "department": _texts(m, "Labour", "department", pos)})
     ip = t["IndirectPeriod"]
     item = ip.refs["item"]
     facts["indirect"] = Facts("indirect", m.column("IndirectPeriod", "cost")[0],
@@ -104,7 +107,7 @@ def build_rates(m: Model, items: list[dict]) -> tuple[list[RateLine], dict]:
         cost = 0.0
         err = ""
         for spec in it.get("cost", []):
-            src = spec.get("source")
+            src = SOURCE_ALIASES.get(spec.get("source"), spec.get("source"))
             if src not in facts:
                 err = f"Unknown cost source '{src}'"
                 continue

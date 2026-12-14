@@ -38,9 +38,10 @@ def test_trucks_and_fleet_production(model):
 
 
 def test_operating_rate_includes_labour(model):
-    hourly = 120_000 * 1.25 / 2_000
-    assert model.value("Role", "hourly_cost", "OP") == pytest.approx(hourly)
-    assert model.value("EquipmentModel", "labour_rate", "RT136") == pytest.approx(hourly * 1.25)
+    op = model.value("Labour", "hourly_cost", "OP")
+    fit = model.value("Labour", "hourly_cost", "FIT")
+    assert op > 50
+    assert model.value("EquipmentModel", "labour_rate", "RT136") == pytest.approx(op + 0.25 * fit)
 
 
 def test_trucks_stay_within_fleet_limits(model):

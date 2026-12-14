@@ -288,7 +288,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             for f in spec.fields.values():
                 cr = m.compiler.rules.get((name, f.name))
                 fields.append({"name": f.name, "label": f.label or humanise(f.name), "unit": f.unit, "kind": f.kind,
-                               "target": f.target or None, "rule": cr.rule.text if cr else None,
+                               "target": f.target or None, "choices": list(f.choices) or None,
+                               "rule": cr.rule.text if cr else None,
                                "source": cr.rule.source if cr else None})
             out.append({"name": name, "label": humanise_entity(name), "singleton": spec.singleton,
                         "generated": name in CROSS, "rows": m.tables[name].n, "fields": fields})

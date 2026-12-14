@@ -14,6 +14,7 @@ class FieldSpec:
     kind: str = "input"      # input | ref | calc | text
     target: str = ""         # for ref: target entity
     label: str = ""
+    choices: tuple[str, ...] = ()  # for text: the allowed values, offered as a list
 
     @property
     def u(self):
@@ -34,8 +35,8 @@ class EntitySpec:
         self.fields[name] = FieldSpec(name, "", "ref", target, label)
         return self
 
-    def text(self, name: str, label: str = "") -> EntitySpec:
-        self.fields[name] = FieldSpec(name, "", "text", label=label)
+    def text(self, name: str, label: str = "", choices: tuple[str, ...] = ()) -> EntitySpec:
+        self.fields[name] = FieldSpec(name, "", "text", label=label, choices=tuple(choices))
         return self
 
 

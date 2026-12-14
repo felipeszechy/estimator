@@ -10,9 +10,9 @@ import { useApp, useData } from '../state'
 const GROUPS: [string, string[]][] = [
   ['Project Settings', ['OperatingParameters', 'MarkupSet', 'Totals']],
   ['Calendar', ['Period']],
-  ['Resources', ['Role', 'EquipmentModel', 'Fleet', 'MaterialType', 'BlastPattern']],
+  ['Resources', ['Labour', 'EquipmentModel', 'Fleet', 'MaterialType', 'BlastPattern']],
   ['Mining Schedule', ['Block', 'BlockQuantity']],
-  ['Overheads', ['StaffPosition', 'IndirectItem', 'EstablishmentItem']],
+  ['Overheads', ['IndirectItem', 'EstablishmentItem']],
 ]
 const ROW_H = 29
 type Show = 'all' | 'input' | 'calc'
@@ -261,7 +261,7 @@ export function ModelGrid() {
             <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
             <div className="fx">fx</div>
             <div className="formula">
-              {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} /> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
+              {selField?.kind === 'calc' ? <Formula text={selField.rule ?? ''} /> : selField?.kind === 'ref' ? <span className="muted">Reference to {selField.target}: type a key to change it</span> : selField?.choices ? <span className="muted">Choose one of: {selField.choices.join(', ')}</span> : selField ? <span className="muted">Input: type to change it, Enter to edit</span> : null}
             </div>
           </div>
           <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
@@ -293,7 +293,7 @@ export function ModelGrid() {
                         if (isSel && editing !== null) {
                           return (
                             <td key={f.name} className="sel" style={{ padding: 0 }}>
-                              <input className="edit" autoFocus value={editing} onChange={(e) => setEditing(e.target.value)}
+                              <input className="edit" autoFocus value={editing} list={f.choices ? `choices-${f.name}` : undefined} onChange={(e) => setEditing(e.target.value)}
                                 onFocus={() => { settled.current = false }}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') { settled.current = true; void commit(editing); setSel((s) => ({ ...s, row: Math.min(rows.length - 1, s.row + 1) })) }
@@ -317,6 +317,9 @@ export function ModelGrid() {
                 {last < rows.length && <tr style={{ height: (rows.length - last) * ROW_H }} />}
               </tbody>
             </table>
+            {fields.filter((f) => f.choices).map((f) => (
+              <datalist key={f.name} id={`choices-${f.name}`}>{f.choices!.map((c) => <option key={c} value={c} />)}</datalist>
+            ))}
           </div>
           <div className="legend">
             <span><i style={{ background: '#fff' }} />Input</span>

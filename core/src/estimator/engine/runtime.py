@@ -245,7 +245,7 @@ class Model:
 
     # Internals ------------------------------------------------------------
     def _reads_for(self, c: C, entity: str, i: int):
-        if c.kind == "field":
+        if c.kind in ("field", "text"):
             ent, fld = c.payload
             yield ent, fld, self.tables[ent].keys[i]
         elif c.kind == "gather":
@@ -294,6 +294,15 @@ class Model:
             ent, fld = c.payload
             t = self.tables[ent]
             return t.numbers[fld], t.errors[fld]
+        if k == "text":
+            ent, fld = c.payload
+            t = self.tables[ent]
+            return np.array([x.casefold() for x in t.texts[fld]], dtype=object), np.zeros(t.n, dtype=np.int32)
+        if k == "text_compare":
+            op, lit = c.payload
+            v, e = self._eval(c.children[0], entity)
+            same = np.array([x == lit for x in v], dtype=float) if len(v) else np.zeros(0)
+            return (same if op == "==" else 1.0 - same), e
         if k == "scale":
             v, e = self._eval(c.children[0], entity)
             return v * c.payload, e
@@ -309,12 +318,12 @@ class Model:
             v, e = self._eval(c.children[0], target)
             missing = idx < 0
             safe = np.where(missing, 0, idx)
-            out_v = v[safe] if len(v) else np.zeros(len(idx))
+            out_v = v[safe] if len(v) else np.zeros(len(idx), dtype=v.dtype)
             out_e = e[safe] if len(e) else np.zeros(len(idx), dtype=np.int32)
             if missing.any():
                 eid = self._eid(f"{entity}.{ref} points to a {target} that does not exist", entity, ref)
                 out_e = np.where(missing, eid, out_e)
-                out_v = np.where(missing, np.nan, out_v)
+                out_v = np.where(missing, "" if out_v.dtype == object else np.nan, out_v)
             return out_v, out_e
         if k == "single":
             v, e = self._eval(c.children[0], c.payload)
@@ -455,7 +464,7 @@ class CellError:
 
 
 def _fields_in(c: C):
-    if c.kind == "field":
+    if c.kind in ("field", "text"):
         yield c.payload
     for ch in c.children:
         if c.kind not in ("gather", "single", "agg"):

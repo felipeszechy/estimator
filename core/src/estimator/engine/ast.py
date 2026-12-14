@@ -18,6 +18,12 @@ class Num:
 
 
 @dataclass(frozen=True)
+class Str:
+    """A text literal, only allowed in a comparison with a text field: pay_type == "Salary"."""
+    value: str
+
+
+@dataclass(frozen=True)
 class Path_:
     parts: tuple[str, ...]
 
@@ -69,6 +75,9 @@ class _Build(Transformer):
     def number(self, items):
         unit = items[1] if len(items) > 1 else ""
         return Num(float(items[0]), unit)
+
+    def string(self, items):
+        return Str(str(items[0])[1:-1])
 
     def unit_spec(self, items):
         return str(items[0]).strip() if items else ""

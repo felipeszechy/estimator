@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core" / "src"))
 
 from estimator.domain import legacy_reference, project
+from estimator.sample import labour_row
 
 FIXES = {"fix_c9": "C9 whole passes, load and load time consistent",
          "fix_c10": "C10 trucks from both efficiencies, loader efficiency only on the loader",
@@ -37,8 +38,7 @@ def estimator_totals(data):
                                  "dayworks_factor": 1, "shifts_per_day": 2, "hours_per_shift": 10}],
         "MarkupSet": [{"overhead": 0, "insurance": 0, "contingency": 0, "margin": 0}],
         "Period": [{"key": "P1", "number": 1, "days": 30, "months": 1, "label": "All"}],
-        "Role": [{"key": "NIL", "annual_salary": 0, "on_costs": 0, "paid_hours": 1, "roster_factor": 0,
-                  "travel_and_accommodation": 0}],
+        "Labour": [labour_row("NIL", "No Labour", "None", "Wages", 0, roster=(0, 0))],
         "MaterialType": [{"key": f"row{b['row']}", "in_situ_density_dry": b["sg_wet"], "moisture_content": 0,
                           "swell_factor": (b["swell"] - 1) * 100, "fill_factor": b["fill"] * 100} for b in blocks],
         "EquipmentModel": [

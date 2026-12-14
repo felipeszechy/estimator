@@ -18,7 +18,7 @@ from .engine.runtime import CellError
 
 DEFAULT_DRIVERS = [
     ("OperatingParameters", "diesel_price", "Diesel Price"),
-    ("Role", "annual_salary", "Salaries"),
+    ("Labour", "base_pay", "Labour Base Pay"),
     ("EquipmentModel", "capital_cost", "Equipment Capital Cost"),
     ("EquipmentModel", "maintenance_rate", "Maintenance Rates"),
     ("EquipmentModel", "fuel_burn", "Fuel Burn"),

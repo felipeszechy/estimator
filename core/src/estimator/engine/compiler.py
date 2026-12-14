@@ -7,7 +7,7 @@ from graphlib import CycleError, TopologicalSorter
 
 import pint
 
-from .ast import Agg, BinOp, Call, Neg, Not, Num, Path_, RuleDef, parse_rules
+from .ast import Agg, BinOp, Call, Neg, Not, Num, Path_, RuleDef, Str, parse_rules
 from .schema import FieldSpec, Schema
 from .units import compatible, factor, format_unit, parse_unit, registry
 
@@ -101,6 +101,8 @@ class Compiler:
         return ent.fields[name]
 
     def _expr(self, n, entity: str, reads: set) -> C:
+        if isinstance(n, Str):
+            self._err(f"Text \"{n.value}\" can only be compared with a text field using == or !=")
         if isinstance(n, Num):
             return C("const", parse_unit(n.unit), n.value)
         if isinstance(n, Path_):
@@ -119,12 +121,17 @@ class Compiler:
             return self._call(n, entity, reads)
         self._err(f"Unsupported expression {n!r}")
 
-    def _path(self, parts, entity, reads) -> C:
+    def _path(self, parts, entity, reads, text: bool = False) -> C:
         first = parts[0]
         ent = self.schema.entities[entity]
         if first in ent.fields:
             spec = ent.fields[first]
             if len(parts) == 1:
+                if text:
+                    if spec.kind != "text":
+                        self._err(f"'{first}' is not a text field, so it cannot be compared with text")
+                    reads.add((entity, first))
+                    return C("text", _dimless(), (entity, first))
                 if spec.kind in ("ref", "text"):
                     self._err(f"'{first}' is a {spec.kind} field and has no number")
                 reads.add((entity, first))
@@ -132,7 +139,7 @@ class Compiler:
             if spec.kind != "ref":
                 self._err(f"'{first}' is not a reference, so '{'.'.join(parts)}' cannot be followed")
             reads.add((entity, first))
-            inner = self._path(parts[1:], spec.target, reads)
+            inner = self._path(parts[1:], spec.target, reads, text)
             return C("gather", inner.unit, (entity, first, spec.target), [inner])
         if first in self.schema.entities:
             target = self.schema.entities[first]
@@ -140,7 +147,7 @@ class Compiler:
                 self._err(f"'{first}' has many rows; use an aggregate such as sum({first}.field by ref)")
             if len(parts) < 2:
                 self._err(f"'{first}' needs a field")
-            inner = self._path(parts[1:], first, reads)
+            inner = self._path(parts[1:], first, reads, text)
             return C("single", inner.unit, first, [inner])
         self._err(f"'{entity}' has no field '{first}'")
 
@@ -175,7 +182,18 @@ class Compiler:
             c = C("scale", _dimless(), 1.0, [c])
         return c
 
+    def _text_compare(self, n: BinOp, entity, reads) -> C:
+        lit, other = (n.left, n.right) if isinstance(n.left, Str) else (n.right, n.left)
+        if n.op not in ("==", "!="):
+            self._err("Text can only be compared with == or !=")
+        if isinstance(other, Str) or not isinstance(other, Path_):
+            self._err("Compare a text field with a text value, for example pay_type == \"Salary\"")
+        c = self._path(other.parts, entity, reads, text=True)
+        return C("text_compare", _dimless(), (n.op, lit.value.casefold()), [c])
+
     def _binop(self, n: BinOp, entity, reads) -> C:
+        if isinstance(n.left, Str) or isinstance(n.right, Str):
+            return self._text_compare(n, entity, reads)
         a = self._expr(n.left, entity, reads)
         b = self._expr(n.right, entity, reads)
         op = n.op
