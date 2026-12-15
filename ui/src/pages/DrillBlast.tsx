@@ -40,7 +40,7 @@ function Designs({ entity, title, cols, pick, chosen }: { entity: string; title:
     return typeof v === 'number' ? (d < 0 ? smart(v) : num(v, d)) : (v ?? '')
   }
   return (
-    <Card title={title} hint="click a row to show its blocks below; double-click to edit it in the Model Grid" pad={false}>
+    <Card title={title} hint="click a row to show its blocks below; double-click to edit it in the Database view" pad={false}>
       <div style={{ overflow: 'auto' }}>
         <table className="t">
           <thead><tr><th {...fieldTip(fieldInfo(entity, 'key'))}>Key</th><th {...fieldTip(fieldInfo(entity, 'description'))}>Description</th>{cols.map(([c, l]) => <th key={c} className={c === 'weathering' || c === 'drill' ? '' : 'num'} {...fieldTip(fieldInfo(entity, c), session?.project?.currency)}>{l}</th>)}</tr></thead>

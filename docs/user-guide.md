@@ -21,7 +21,8 @@ A project is one `.estimator` file. Keep it in the company's shared folder. When
 |---|---|
 | **Overview** | Totals, cost by period with scheduled volume, cost breakdown, checks and the Schedule of Rates at a glance. |
 | **Project and Calendar** | Name, client, currency and the calendar. |
-| **Model Grid** | Every table of the model, like a spreadsheet: inputs are white, calculated values blue, overrides amber, errors red. |
+| **Model View** | Physicals block by block with the schedule by period underneath, filtered and grouped together. |
+| **Database** | Every table of the model as it is stored, like a spreadsheet: inputs are white, calculated values blue, overrides amber, errors red. |
 | **Fleets** | Each fleet's loader and truck, hours, cost, and trucks required against trucks assigned for every block. Equipment hourly rates. Import of haulage simulation results. |
 | **Schedules** | Equipment, Manning, Diesel, Support Equipment and Miscellaneous Work schedules by period, and the Dayworks Rates. Export to Excel. |
 | **Rate Builder** | The client's Schedule of Rates priced from the estimate, cost recovery and Excel export. |
@@ -32,7 +33,7 @@ A project is one `.estimator` file. Keep it in the company's shared folder. When
 
 The top bar always shows whether every value is current, the time the last recalculation took, the sell value and whether the estimate is ready to issue.
 
-## Working in the Model Grid
+## Working in the Database view
 
 - Choose a table on the left. Use **Inputs** or **Calculated** to show only those columns, and **Find a key** to filter rows.
 - Select a cell and type to change an input; press Enter to confirm or Escape to cancel. F2 or Enter edits the cell; Backspace clears it and starts editing.
@@ -90,23 +91,23 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 - **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again. Headcount includes relief for leave (× (1 + leave loading)), so mandays, flights and camp count the people covering leave. A blank operator factor means 1 ÷ utilisation.
 - **Indirects** each have a basis: **Per Month** (monthly cost × months), **Per Manday** (unit rate × mandays), **Per Camp Manday** (unit rate × camp mandays) or **Per Person per Month** (unit rate × headcount × months), so camp, messing and per-person items follow manning.
 
-## Mine Plan
+## Model View
 
-The Mine Plan joins the two halves of the estimate in one table: the blocks, with their physical attributes and results (pit, stage, bench, material, weathering, destination, fleet, blast pattern; volume, cycle time, haul distance, cost per bcm), and the mining schedule by period.
+The Model View shows the estimate as an engineer reads it, using the same tables as the Database view: a change typed in either one recalculates everything and shows in both.
 
-- **Show** chooses what the period columns hold: scheduled volume (an input), or any result by block and period such as wet mass, loader and truck hours, drill metres, explosives or load and haul cost.
-- **Filters** narrow the blocks by any attribute (tick one or more values) or by key; **Group by** adds a subtotal row for each pit, bench, material class, fleet or other attribute, which can be collapsed. **Periods** limits the columns to a range. **Block columns** chooses which block inputs and results are shown.
-- With scheduled volume shown, click a period cell and type: the block is scheduled in that period (a schedule row is added when there was none) and everything recalculates, as in a spreadsheet. Every change is kept on the audit trail. Double-click a cell, or click any result, to see it in the Model Grid with its calculation.
-- **Time-based results** under the blocks show by period what follows time rather than blocks: equipment on site and its fixed cost, manning, support equipment, miscellaneous work, indirects and establishment. Block filters do not apply to them; the period range does.
-- **Copy** puts the blocks shown on the clipboard to paste into Excel.
+- **Filters** narrow the blocks by any attribute (tick one or more values) or by key, and apply to the whole page. **Group by** (bench by default, highest first) adds a subtotal row per group, which can be collapsed. **Periods** limits the schedule to a range. **Physical columns** chooses which block inputs and results are shown.
+- **Physicals**: one row per block with its attributes and physical inputs and results. Inputs are white: click one and type, and everything recalculates. Double-click any cell to see it in the Database view with its calculation.
+- Click a block, or a group's row, to show only its schedule underneath; click it again, or **Show every block**, to go back.
+- **Schedule**: periods across, with a total. Under **Blocks**, every block measure (scheduled volume, wet mass, blasted volume, loader and truck hours, drill metres and hours, explosives, load and haul and drill and blast cost) for the blocks in scope. Open a measure to see it block by block; scheduled volume is typed there, as in the spreadsheet's input sheet: a new value schedules the block in that period, 0 or blank takes it out. Under **Whole project**, what follows time rather than blocks: equipment on site and its fixed cost, manning, support equipment, miscellaneous work, indirects and establishment. Filters do not apply to these; the period range does.
+- **Copy** on each table puts it on the clipboard to paste into Excel.
 
 ## Drill and Blast
 
-One page for drilling and blasting: the blast patterns and pre-split designs with their main inputs and results (powder factor, drill yield, explosive and accessories cost per bcm, drill cost per metre, cost per square metre of wall), and below them the blocks that use them with drilling and blasting by period. Click a pattern or design to show only its blocks; double-click to edit it in the Model Grid. The table below works as the Mine Plan, grouped by blast pattern, and can show blasted volume, drill metres, drill and pre-split hours, explosives or drill and blast cost by period.
+One page for drilling and blasting: the blast patterns and pre-split designs with their main inputs and results (powder factor, drill yield, explosive and accessories cost per bcm, drill cost per metre, cost per square metre of wall), and below them the blocks that use them with drilling and blasting by period. Click a pattern or design to show only its blocks; double-click to edit it in the Database view. The table below, grouped by blast pattern, can show blasted volume, drill metres, drill and pre-split hours, explosives or drill and blast cost by period.
 
 ## Schedules
 
-Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Model Grid. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.
+Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Database view. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.
 
 ## Haulage simulation
 
@@ -148,7 +149,7 @@ The **Mapping** panel of each item edits its sources, filters and quantity with 
 | K18 | No operator factor below 1 ÷ utilisation | Warning |
 | K19 | No indirect item names equipment already in Support Equipment | Warning |
 
-Select a listed item in a check to go to it in the Model Grid.
+Select a listed item in a check to go to it in the Database view.
 
 ## Versions
 

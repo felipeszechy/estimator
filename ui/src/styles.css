@@ -296,3 +296,8 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .coltip .rule { font-family: var(--mono); font-size: 11px; color: #a6f4c5; background: rgba(255, 255, 255, 0.06); padding: 4px 6px; border-radius: 5px; word-break: break-word; }
 .coltip .used { color: #98a2b3; font-size: 11px; }
 th[data-tip], th { cursor: help; }
+
+/* Model View: the block or group whose schedule is shown, and section rows of the schedule */
+.t.mineplan tr.selrow td, .t.mineplan tr.selrow td.stick { background: var(--primary-soft); }
+.t.mineplan tr.section td { background: #eef2f7; border-top: 2px solid var(--line); }
+.t.mineplan tr.section td.stick { background: #eef2f7; }

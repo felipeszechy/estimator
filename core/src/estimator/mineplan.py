@@ -119,3 +119,38 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
         "rows": rows,
         "time_based": time_based,
     }
+
+
+def schedule_totals(m: Model, block_keys: list[str] | None = None) -> dict:
+    """Every block measure of the mining schedule, added up by period over some blocks (all when None).
+
+    This is the "Schedule" half of the Model View: what the blocks in view, or the blocks selected,
+    produce period by period. Read from the current model, so it always agrees with the estimate.
+    """
+    m._ensure_current()
+    blocks, bq, periods = m.tables["Block"], m.tables["BlockQuantity"], m.tables["Period"]
+    order = np.argsort(m.column("Period", "number")[0], kind="stable")
+    col_of = np.empty(periods.n, dtype=np.int64)
+    col_of[order] = np.arange(periods.n)
+    bi, pi = bq.refs["block"], bq.refs["period"]
+    keep = (bi >= 0) & (pi >= 0)
+    if block_keys is not None:
+        wanted = np.zeros(blocks.n, dtype=bool)
+        idx = [blocks.index[k] for k in block_keys if k in blocks.index]
+        wanted[idx] = True
+        keep &= wanted[np.where(bi >= 0, bi, 0)]
+    cols = col_of[pi[keep]] if keep.any() else np.zeros(0, dtype=np.int64)
+    out = []
+    for f in _numeric(m, "BlockQuantity"):
+        if f == "share":
+            continue
+        v, e = m.column("BlockQuantity", f)
+        vk, ek = v[keep], e[keep] != 0
+        clean = np.where(ek | np.isnan(vk), 0.0, vk)
+        by_period = np.bincount(cols, weights=clean, minlength=periods.n)
+        errs = np.bincount(cols, weights=ek.astype(float), minlength=periods.n) > 0
+        out.append({**_field(m, "BlockQuantity", f),
+                    "values": [None if errs[c] else _num(by_period[c]) for c in range(periods.n)],
+                    "errors": [int(c) for c in np.nonzero(errs)[0]], "total": _num(float(by_period.sum()))})
+    return {"blocks": int(blocks.n if block_keys is None else len(set(block_keys) & set(blocks.index))),
+            "measures": out}

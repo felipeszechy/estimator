@@ -31,7 +31,7 @@ function fmt(v: number | null | undefined, unit: string, currency: string): stri
 const sum = (xs: (number | null)[]) => xs.reduce<number>((a, v) => a + (v ?? 0), 0)
 
 // One attribute filter: a list of values to tick; nothing ticked means every value.
-function FilterMenu({ label, values, chosen, onChange }: { label: string; values: string[]; chosen: string[]; onChange: (v: string[]) => void }) {
+export function FilterMenu({ label, values, chosen, onChange }: { label: string; values: string[]; chosen: string[]; onChange: (v: string[]) => void }) {
   const active = chosen.length > 0
   return (
     <details className={'fmenu' + (active ? ' on' : '')}>
@@ -123,7 +123,7 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
     if (Number.isNaN(value)) { toast(`'${text}' is not a number`, true); return }
     if ((r.values[editing.col] ?? 0) === value) return
     if (keys.length > 1) {
-      toast(`${r.key} has ${keys.length} schedule rows in ${period.label}: edit them in the Model Grid`)
+      toast(`${r.key} has ${keys.length} schedule rows in ${period.label}: edit them in the Database view`)
       go('grid', { entity: 'BlockQuantity', key: keys[0], field: data.measure.field })
       return
     }
@@ -220,7 +220,7 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
             <table className="t schedule mineplan">
               <thead>
                 <tr>
-                  <th className="stick" data-tip-title="Block" data-tip="Block of the mine plan: a parcel of one material, on one bench, mined by one fleet. Click a block to open it in the Model Grid. The line below the code shows pit, bench, material and fleet.">Block</th>
+                  <th className="stick" data-tip-title="Block" data-tip="Block of the mine plan: a parcel of one material, on one bench, mined by one fleet. Click a block to open it in the Database view. The line below the code shows pit, bench, material and fleet.">Block</th>
                   {data.block_fields.map((f) => <th key={f.field} className="num bf" {...fieldTip(fieldInfo('Block', f.field), cur)}>{f.label}<div className="faint">{f.unit === 'AUD' ? cur : unitLabel(f.unit)}</div></th>)}
                   {view.cols.map((c) => { const p = data.periods[c]; return <th key={p.key} className={'num' + (p.phase === 'Pre-project' ? ' pre' : '')} data-tip={`${data.measure.label} of each block in this period. ${p.phase}, period ${p.number}.`} data-tip-title={p.label} {...(fieldInfo('BlockQuantity', data.measure.field)?.help ? { 'data-tip-meta': fieldInfo('BlockQuantity', data.measure.field)!.help! } : {})}>{p.label}</th> })}
                   <th className="num">Total</th>
@@ -245,7 +245,7 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
                         return (
                           <tr key={r.key}>
                             <td className="stick">
-                              <div className="click mono" title="Open the block in the Model Grid" onClick={() => go('grid', { entity: 'Block', key: r.key })}>{r.key}</div>
+                              <div className="click mono" title="Open the block in the Database view" onClick={() => go('grid', { entity: 'Block', key: r.key })}>{r.key}</div>
                               <div className="small faint">{[r.attrs.pit, r.attrs.bench, r.attrs.material, r.attrs.fleet].filter(Boolean).join(' · ')}</div>
                             </td>
                             {data.block_fields.map((f) => (
@@ -264,7 +264,7 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
                               }
                               return (
                                 <td key={c} className={'num click' + (err ? ' up' : '') + (v ? '' : ' faint') + (editable ? ' editable' : '')}
-                                  title={editable ? 'Click to type; double-click to see it in the Model Grid' : 'See how it is calculated'}
+                                  title={editable ? 'Click to type; double-click to see it in the Database view' : 'See how it is calculated'}
                                   onClick={() => (editable ? setEditing({ row: r.key, col: c, text: v ? String(v) : '' }) : openCell(r, c))}
                                   onDoubleClick={() => openCell(r, c)}>
                                   {err ? '#ERROR' : v ? fmt(v, unit, cur) : '–'}

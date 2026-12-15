@@ -39,7 +39,7 @@ export function Checks() {
                   <div className="t1"><span className="mono muted">{c.code}</span> {c.title}</div>
                   {c.detail && <div className="d">{c.detail}</div>}
                   {c.links && c.links.length > 0 && (
-                    <div style={{ marginTop: 6 }}>{c.links.slice(0, 20).map((l) => <span key={l} className="chip" onClick={() => open(l, c.code)} title="Show in the Model Grid">{l.length > 70 ? l.slice(0, 70) + '…' : l}</span>)}</div>
+                    <div style={{ marginTop: 6 }}>{c.links.slice(0, 20).map((l) => <span key={l} className="chip" onClick={() => open(l, c.code)} title="Show in the Database view">{l.length > 70 ? l.slice(0, 70) + '…' : l}</span>)}</div>
                   )}
                 </div>
                 {c.passed ? <span className="badge ok">Pass</span> : <span className={'badge ' + (c.severity === 'Blocking' ? 'bad' : 'warn')}>{c.severity === 'Blocking' ? 'Fail' : 'Review'}</span>}

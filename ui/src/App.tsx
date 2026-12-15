@@ -16,15 +16,15 @@ import { Sensitivity } from './pages/Sensitivity'
 import { Audit } from './pages/Audit'
 import { Settings } from './pages/Settings'
 import { Schedules } from './pages/Schedules'
-import { MinePlan } from './pages/MinePlan'
+import { ModelView } from './pages/ModelView'
 import { TipLayer } from './components/Tips'
 import { DrillBlast } from './pages/DrillBlast'
 
 const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
   { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} />, group: 'Estimate' },
   { id: 'settings', label: 'Project and Calendar', icon: <Settings2 size={18} />, group: 'Estimate' },
-  { id: 'grid', label: 'Model Grid', icon: <Table2 size={18} />, group: 'Estimate' },
-  { id: 'mineplan', label: 'Mine Plan', icon: <Layers size={18} />, group: 'Estimate' },
+  { id: 'mineplan', label: 'Model View', icon: <Layers size={18} />, group: 'Estimate' },
+  { id: 'grid', label: 'Database', icon: <Table2 size={18} />, group: 'Estimate' },
   { id: 'drillblast', label: 'Drill and Blast', icon: <Bomb size={18} />, group: 'Estimate' },
   { id: 'fleets', label: 'Fleets', icon: <Truck size={18} />, group: 'Estimate' },
   { id: 'schedules', label: 'Schedules', icon: <CalendarRange size={18} />, group: 'Estimate' },
@@ -131,7 +131,7 @@ function PageView({ page }: { page: Page }) {
     case 'overview': return <Overview />
     case 'grid': return <ModelGrid />
     case 'fleets': return <Fleets />
-    case 'mineplan': return <MinePlan />
+    case 'mineplan': return <ModelView />
     case 'drillblast': return <DrillBlast />
     case 'schedules': return <Schedules />
     case 'rates': return <Rates />
