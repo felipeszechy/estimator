@@ -1,6 +1,6 @@
 import { BarChart3, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { api } from './api'
 import { money } from './format'
 import type { Page } from './state'
@@ -38,12 +38,21 @@ const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
 export function App() {
   const { session, summary, page, go, busy, mutate, toast } = useApp()
   const readOnly = session?.project?.read_only ?? true
+  const waiting = useRef<boolean | null>(null)
   const undo = useCallback((redo: boolean) => {
     const label = redo ? summary?.history?.redo : summary?.history?.undo
-    if (readOnly || busy) return
+    if (readOnly) return
+    // Pressed while the last change is still recalculating: run it as soon as that finishes.
+    if (busy) { waiting.current = redo; return }
     if (!label) { toast(redo ? 'Nothing to redo: redo follows an undo, and a new change clears it' : 'Nothing to undo since the project was opened', true); return }
     void mutate(() => api.post(redo ? '/api/redo' : '/api/undo'), `${redo ? 'Redone' : 'Undone'}: ${label}`)
   }, [summary, readOnly, busy, mutate, toast])
+  useEffect(() => {
+    if (busy || waiting.current === null) return
+    const redo = waiting.current
+    waiting.current = null
+    undo(redo)
+  }, [busy, undo])
   // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo changes to the model from any page, as in Excel.
   // Inside a text box they keep their usual meaning for the text being typed.
   useEffect(() => {
