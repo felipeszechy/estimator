@@ -36,13 +36,14 @@ const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
 ]
 
 export function App() {
-  const { session, summary, page, go, busy, mutate } = useApp()
+  const { session, summary, page, go, busy, mutate, toast } = useApp()
   const readOnly = session?.project?.read_only ?? true
   const undo = useCallback((redo: boolean) => {
     const label = redo ? summary?.history?.redo : summary?.history?.undo
-    if (readOnly || busy || !label) return
+    if (readOnly || busy) return
+    if (!label) { toast(redo ? 'Nothing to redo: redo follows an undo, and a new change clears it' : 'Nothing to undo since the project was opened', true); return }
     void mutate(() => api.post(redo ? '/api/redo' : '/api/undo'), `${redo ? 'Redone' : 'Undone'}: ${label}`)
-  }, [summary, readOnly, busy, mutate])
+  }, [summary, readOnly, busy, mutate, toast])
   // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo changes to the model from any page, as in Excel.
   // Inside a text box they keep their usual meaning for the text being typed.
   useEffect(() => {
@@ -51,12 +52,13 @@ export function App() {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       if (document.querySelector('.modal-back')) return
-      const k = e.key.toLowerCase()
+      // By physical key as well as by letter, so it works whatever the keyboard layout.
+      const k = e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : e.key.toLowerCase()
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(false) }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); undo(true) }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [undo])
   if (!session) return <div className="empty">Starting Estimator…</div>
   const p = session.project
