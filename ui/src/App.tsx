@@ -1,5 +1,6 @@
-import { BarChart3, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
+import { BarChart3, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useCallback, useEffect } from 'react'
 import { api } from './api'
 import { money } from './format'
 import type { Page } from './state'
@@ -36,6 +37,27 @@ const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
 
 export function App() {
   const { session, summary, page, go, busy, mutate } = useApp()
+  const readOnly = session?.project?.read_only ?? true
+  const undo = useCallback((redo: boolean) => {
+    const label = redo ? summary?.history?.redo : summary?.history?.undo
+    if (readOnly || busy || !label) return
+    void mutate(() => api.post(redo ? '/api/redo' : '/api/undo'), `${redo ? 'Redone' : 'Undone'}: ${label}`)
+  }, [summary, readOnly, busy, mutate])
+  // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo changes to the model from any page, as in Excel.
+  // Inside a text box they keep their usual meaning for the text being typed.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (document.querySelector('.modal-back')) return
+      const k = e.key.toLowerCase()
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(false) }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); undo(true) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo])
   if (!session) return <div className="empty">Starting Estimator…</div>
   const p = session.project
   if (!p) return <Start />
@@ -79,6 +101,12 @@ export function App() {
           </span>
           <span className="badge">{money(summary?.totals.sell_value, p.currency, true)} sell</span>
           {ck && (ck.can_issue ? <span className="badge ok">Ready to issue</span> : <span className="badge bad">Not ready to issue</span>)}
+          {!p.read_only && (
+            <>
+              <button className="btn small icon" title={summary?.history?.undo ? `Undo ${summary.history.undo} (Ctrl+Z)` : 'Nothing to undo'} disabled={!summary?.history?.undo || busy} onClick={() => undo(false)}><Undo2 size={14} /></button>
+              <button className="btn small icon" title={summary?.history?.redo ? `Redo ${summary.history.redo} (Ctrl+Y)` : 'Nothing to redo'} disabled={!summary?.history?.redo || busy} onClick={() => undo(true)}><Redo2 size={14} /></button>
+            </>
+          )}
           <button className="btn small" title="Close project" onClick={() => mutate(() => api.post('/api/project/close'))}><X size={14} />Close</button>
         </header>
         <PageView page={page} />

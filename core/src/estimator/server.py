@@ -345,13 +345,14 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         if body.preview:
             return {"periods": rows}
         p = s.require()
-        if body.reallocate:
-            from .calendar import reallocate
-            data = p.data()
-            moved = reallocate(data.get("BlockQuantity", []), data.get("Period", []), rows)
-            p.replace_entity("BlockQuantity", moved, "Quantities shared onto the new calendar by days")
-        p.replace_entity("Period", rows, body.reason or "Calendar changed")
-        p.set_meta("calendar", cal, body.reason or "Calendar changed")
+        with p.undo_group("Calendar"):
+            if body.reallocate:
+                from .calendar import reallocate
+                data = p.data()
+                moved = reallocate(data.get("BlockQuantity", []), data.get("Period", []), rows)
+                p.replace_entity("BlockQuantity", moved, "Quantities shared onto the new calendar by days")
+            p.replace_entity("Period", rows, body.reason or "Calendar changed")
+            p.set_meta("calendar", cal, body.reason or "Calendar changed")
         t0 = time.perf_counter()
         return {**_after_change(p, t0), "periods": rows}
 
@@ -471,6 +472,20 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         t0 = time.perf_counter()
         n = p.set_values([(c.entity, c.key, c.field, c.value) for c in body.changes], body.reason)
         return {**_after_change(p, t0), "changed": n}
+
+    @app.post("/api/undo")
+    def undo(s: State = Depends(auth)):
+        p = s.require()
+        t0 = time.perf_counter()
+        label = p.undo()
+        return {"label": label, **_after_change(p, t0)}
+
+    @app.post("/api/redo")
+    def redo(s: State = Depends(auth)):
+        p = s.require()
+        t0 = time.perf_counter()
+        label = p.redo()
+        return {"label": label, **_after_change(p, t0)}
 
     @app.post("/api/override")
     def set_override(body: CellIn, s: State = Depends(auth)):
@@ -792,7 +807,7 @@ def _project_info(p: Project) -> dict:
 def _summary(p: Project) -> dict:
     res = summary(p.model, p.sor())
     checks = run_checks(p.model, p.sor())
-    return {**_clean(res), "current": p.model.is_current,
+    return {**_clean(res), "current": p.model.is_current, "history": p.undo_state(),
             "checks": {"passed": sum(c.passed for c in checks), "failed_blocking":
                        sum((not c.passed) and c.severity == "Blocking" for c in checks),
                        "warnings": sum((not c.passed) and c.severity == "Warning" for c in checks),

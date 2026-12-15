@@ -52,8 +52,11 @@ The top bar always shows whether every value is current, the time the last recal
   | Delete | Clear the inputs in the range (on a calculated cell, remove its override) |
   | Ctrl+Page Up, Ctrl+Page Down, Ctrl+Tab | Previous or next table |
   | Ctrl+Shift++, Ctrl+- | Add a row; delete the selected rows |
+  | Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) | Undo and redo, on any page; also the arrows at the top right |
 
   A paste, fill or clear is checked as a whole: if any value is refused (a value outside a list, a reference that does not exist, text in a number column), nothing changes and the message says which cells. Calculated cells under a paste are left as they are. The bar under the grid shows the count, sum and average of a selected range.
+
+  Undo and redo cover typed values, pastes, fills, clears, overrides, added and deleted rows, imports, the calendar, project settings and the Schedule of Rates, up to the last 200 steps since the project was opened. Each undo is a change of its own on the audit trail. Restoring a version clears them.
 - The bar above the grid shows the cell's reference and, for a calculated cell, its rule.
 - The panel on the right shows how the selected value is calculated, with every value it reads. Select any of them to go to it. Cells in the same row that feed the selected cell have a green outline. **Used by** lists the rules that read this field, and how many fields a change here recalculates.
 - **History of this row** lists every change to the row.

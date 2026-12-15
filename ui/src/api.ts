@@ -117,6 +117,7 @@ export interface Summary {
   coverage: Record<string, { total: number; unrecovered: number; recovered_twice: number }>
   current: boolean
   checks: { passed: number; failed_blocking: number; warnings: number; can_issue: boolean }
+  history?: { undo: string | null; redo: string | null }
   elapsed_ms?: number
 }
 export interface RateResult {

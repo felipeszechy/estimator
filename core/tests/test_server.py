@@ -194,3 +194,37 @@ def test_category_fields_offer_the_values_in_use(client):
     assert dept["suggestions"] and "Production" in dept["suggestions"]
     mat = next(x for x in schema["Block"]["fields"] if x["name"] == "material")
     assert all(mat["option_labels"])  # no name column: described from its other fields
+
+
+def test_undo_and_redo(client):
+    before = client.get("/api/summary").json()
+    assert before["history"] == {"undo": None, "redo": None}
+    client.post("/api/cell", json={"entity": "OperatingParameters", "key": "OperatingParameters",
+                                   "field": "diesel_price", "value": 3.0, "reason": "Test"})
+    keys = client.get("/api/table/Block?limit=2").json()["keys"]
+    client.post("/api/cells", json={"changes": [{"entity": "Block", "key": k, "field": "loaded_travel_time",
+                                                 "value": 20} for k in keys], "reason": "Paste"})
+    assert client.post("/api/override", json={"entity": "Block", "key": keys[0], "field": "passes", "value": 4,
+                                              "reason": "Test"}).status_code == 200
+    assert client.post("/api/row", json={"entity": "Labour", "row": {"key": "TMP"}}).status_code == 200
+    r = client.post("/api/row/delete", json={"entity": "Labour", "key": "TMP", "field": "", "reason": "Test"})
+    assert r.status_code == 200, r.text
+    changed = client.get("/api/summary").json()["totals"]["total_cost"]
+    assert changed != before["totals"]["total_cost"]
+    for i in range(5):
+        r = client.post("/api/undo")
+        assert r.status_code == 200, (i, r.text)
+    after = r.json()
+    assert after["totals"]["total_cost"] == pytest.approx(before["totals"]["total_cost"])
+    assert after["history"]["undo"] is None and after["history"]["redo"]
+    assert client.post("/api/undo").status_code == 400
+    for _ in range(5):
+        assert client.post("/api/redo").status_code == 200
+    assert client.get("/api/summary").json()["totals"]["total_cost"] == pytest.approx(changed)
+    labour = client.get("/api/table/Labour?limit=100").json()["keys"]
+    assert "TMP" not in labour
+    # A new change after an undo clears what could be redone.
+    client.post("/api/undo")
+    client.post("/api/cell", json={"entity": "OperatingParameters", "key": "OperatingParameters",
+                                   "field": "diesel_price", "value": 2.5})
+    assert client.get("/api/summary").json()["history"]["redo"] is None

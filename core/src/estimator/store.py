@@ -20,6 +20,7 @@ import os
 import socket
 import sqlite3
 import zlib
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -131,6 +132,12 @@ class Project:
         self.read_only = read_only
         self.author = author
         self.model: Model = build_model()
+        # Undo and redo for this session, as in Excel: each entry is a list of steps that put back what changed.
+        self._undo: list[dict] = []
+        self._redo: list[dict] = []
+        self._replaying = False
+        self._group: list | None = None
+        self._replayed: list = []
         self._reload()
 
     # Opening and closing ------------------------------------------------------------
@@ -278,6 +285,7 @@ class Project:
         with _tx(self.db):
             self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
             _audit(self.db, self.author, "input", entity, field, key, old, value, reason)
+        self._record(f"{entity} {key} {f.label or field}", [("values", [(entity, key, field, old)])])
         # Text and references can change which rows add up where, so the whole model is rebuilt.
         if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS or f.kind in ("text", "ref"):
             self._reload()
@@ -301,6 +309,7 @@ class Project:
             more = f" and {len(problems) - 5} more" if len(problems) > 5 else ""
             raise ProjectError("Nothing was changed. " + "; ".join(problems[:5]) + more)
         rows: dict[tuple[str, str], dict] = {}
+        olds: list[tuple[str, str, str, object]] = []
         n = 0
         with _tx(self.db):
             for entity, key, field, v in checked:
@@ -309,12 +318,14 @@ class Project:
                 if old == v:
                     continue
                 row[field] = v
+                olds.append((entity, key, field, old))
                 n += 1
                 _audit(self.db, self.author, "input", entity, field, key, old, v, reason)
             for (entity, key), row in rows.items():
                 self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
         if n:
             self._reload()
+            self._record(reason or f"{n} cells", [("values", olds)])
         return n
 
     def add_row(self, entity: str, row: dict, reason: str = "") -> None:
@@ -331,6 +342,7 @@ class Project:
             self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (entity, key, pos, canonical({**row, "key": key})))
             _audit(self.db, self.author, "add_row", entity, "", key, None, row, reason)
         self._reload()
+        self._record(f"Add {entity} {key}", [("delete_row", entity, key)])
 
     def delete_row(self, entity: str, key: str, reason: str) -> None:
         self._writable()
@@ -341,30 +353,39 @@ class Project:
         if users:
             raise ProjectError(f"{entity} '{key}' is still used by {', '.join(users[:5])}"
                                + (f" and {len(users) - 5} more" if len(users) > 5 else ""))
+        pos = self.db.execute("SELECT position FROM row WHERE entity=? AND key=?", (entity, key)).fetchone()
+        ovs = [o for o in self.overrides() if o["entity"] == entity and o["key"] == key]
         with _tx(self.db):
             self.db.execute("DELETE FROM row WHERE entity=? AND key=?", (entity, key))
             self.db.execute("DELETE FROM override WHERE entity=? AND key=?", (entity, key))
             _audit(self.db, self.author, "delete_row", entity, "", key, row, None, reason)
         self._reload()
+        self._record(f"Delete {entity} {key}", [("add_row", entity, row, pos[0] if pos else None, ovs)])
 
     def set_override(self, entity: str, key: str, field: str, value: float, reason: str) -> None:
         self._writable()
+        before = self._override(entity, key, field)
         self.model.set_override(entity, key, field, value, reason, self.author)  # validates
         o = self.model.overrides[(entity, field)][key]
         with _tx(self.db):
             self.db.execute("INSERT OR REPLACE INTO override VALUES (?, ?, ?, ?, ?, ?, ?)",
                             (entity, field, key, o.value, o.reason, o.author, o.set_at))
             _audit(self.db, self.author, "override", entity, field, key, None, value, reason)
+        self._record(f"Override {entity} {key} {field}", [("override", entity, key, field, before)])
 
     def remove_override(self, entity: str, key: str, field: str, reason: str = "") -> None:
         self._writable()
+        before = self._override(entity, key, field)
         with _tx(self.db):
             self.db.execute("DELETE FROM override WHERE entity=? AND field=? AND key=?", (entity, field, key))
             _audit(self.db, self.author, "remove_override", entity, field, key, None, None, reason)
         self.model.remove_override(entity, key, field, self.author, reason)
+        if before:
+            self._record(f"Remove override {entity} {key} {field}", [("override", entity, key, field, before)])
 
     def set_sor(self, items: list[dict], reason: str = "") -> None:
         self._writable()
+        before = self.sor()
         codes = [i.get("code") for i in items]
         if any(not c for c in codes) or len(set(codes)) != len(codes):
             raise ProjectError("Every Schedule of Rates item needs a unique code")
@@ -374,6 +395,7 @@ class Project:
                 self.db.execute("INSERT INTO sor_item VALUES (?, ?, ?)", (item["code"], pos, canonical(item)))
             _audit(self.db, self.author, "schedule_of_rates", "ScheduleOfRates", "", "", None,
                    f"{len(items)} items", reason)
+        self._record("Schedule of Rates", [("sor", before)])
 
     def set_meta(self, name: str, value, reason: str = "") -> None:
         self._writable()
@@ -383,16 +405,19 @@ class Project:
         with _tx(self.db):
             self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (name, json.dumps(value)))
             _audit(self.db, self.author, "project_setting", "Project", name, "", old, value, reason)
+        self._record(f"Project {name}", [("meta", name, old)])
 
     def replace_entity(self, entity: str, rows: list[dict], reason: str) -> None:
         """Replace every row of an entity at once (used by imports and the calendar)."""
         self._writable()
+        before = self.data().get(entity, [])
         with _tx(self.db):
             self.db.execute("DELETE FROM row WHERE entity=?", (entity,))
             for pos, r in enumerate(rows):
                 self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (entity, str(r["key"]), pos, canonical(r)))
             _audit(self.db, self.author, "replace_rows", entity, "", "", None, f"{len(rows)} rows", reason)
         self._reload()
+        self._record(f"Replace {entity}", [("replace", entity, before)])
 
     # Versions -------------------------------------------------------------------------
     def save_version(self, label: str, note: str = "") -> dict:
@@ -487,9 +512,114 @@ class Project:
                                  o["set_at"]))
             _audit(self.db, self.author, "restore_version", "Version", "", str(number), None, None, reason)
         self._reload()
+        # A restored version is undone by restoring the version saved just before it, not step by step.
+        self._undo.clear()
+        self._redo.clear()
 
     def model_for_version(self, number: int) -> Model:
         return model_from_document(self.version_document(number))
+
+    # Undo and redo ---------------------------------------------------------------------
+    def undo_state(self) -> dict:
+        return {"undo": self._undo[-1]["label"] if self._undo else None,
+                "redo": self._redo[-1]["label"] if self._redo else None}
+
+    @contextmanager
+    def undo_group(self, label: str):
+        """Record every change made inside as one step, so one Ctrl+Z undoes all of it."""
+        if self._group is not None:
+            yield
+            return
+        self._group = []
+        try:
+            yield
+        finally:
+            steps, self._group = self._group, None
+            if steps:
+                self._push(self._undo, {"label": label, "steps": steps})
+                self._redo.clear()
+
+    def undo(self) -> str:
+        return self._step(self._undo, self._redo, "Undo")
+
+    def redo(self) -> str:
+        return self._step(self._redo, self._undo, "Redo")
+
+    def _record(self, label: str, steps: list) -> None:
+        if self._replaying:
+            self._replayed += steps
+            return
+        if self._group is not None:
+            self._group += steps
+            return
+        self._push(self._undo, {"label": label, "steps": steps})
+        self._redo.clear()
+
+    @staticmethod
+    def _push(stack: list, entry: dict) -> None:
+        stack.append(entry)
+        del stack[:-200]
+
+    def _step(self, source: list, target: list, word: str) -> str:
+        self._writable()
+        if not source:
+            raise ProjectError(f"Nothing to {word.lower()}")
+        entry = source.pop()
+        self._replaying, self._replayed = True, []
+        reason = f"{word}: {entry['label']}"
+        try:
+            # Steps are put back last first; each one records the step that reverses it.
+            for step in reversed(entry["steps"]):
+                self._apply(step, reason)
+        except ProjectError:
+            source.append(entry)
+            raise
+        finally:
+            self._replaying = False
+        self._push(target, {"label": entry["label"], "steps": list(self._replayed)})
+        return entry["label"]
+
+    def _apply(self, step: tuple, reason: str) -> None:
+        kind = step[0]
+        if kind == "values":
+            self.set_values(list(step[1]), reason)
+        elif kind == "override":
+            _, entity, key, field, o = step
+            if o is None:
+                self.remove_override(entity, key, field, reason)
+            else:
+                self.set_override(entity, key, field, o["value"], o["reason"])
+        elif kind == "delete_row":
+            self.delete_row(step[1], step[2], reason)
+        elif kind == "add_row":
+            _, entity, row, pos, ovs = step
+            self.add_row(entity, row, reason)
+            if pos is not None:
+                with _tx(self.db):
+                    self.db.execute("UPDATE row SET position = position + 1 WHERE entity=? AND position >= ?",
+                                    (entity, pos))
+                    self.db.execute("UPDATE row SET position = ? WHERE entity=? AND key=?", (pos, entity, row["key"]))
+                self._reload()
+            for o in ovs:
+                self.set_override(entity, row["key"], o["field"], o["value"], o["reason"])
+        elif kind == "sor":
+            self.set_sor(step[1], reason)
+        elif kind == "meta":
+            _, name, old = step
+            if old is None:
+                current = self.meta.get(name)
+                with _tx(self.db):
+                    self.db.execute("DELETE FROM meta WHERE name=?", (name,))
+                self._replayed.append(("meta", name, current))
+            else:
+                self.set_meta(name, old, reason)
+        elif kind == "replace":
+            self.replace_entity(step[1], step[2], reason)
+
+    def _override(self, entity: str, key: str, field: str) -> dict | None:
+        r = self.db.execute("SELECT value, reason FROM override WHERE entity=? AND key=? AND field=?",
+                            (entity, key, field)).fetchone()
+        return {"value": r[0], "reason": r[1]} if r else None
 
     # Internals --------------------------------------------------------------------------
     def _writable(self) -> None:
