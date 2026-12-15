@@ -297,7 +297,23 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .coltip .used { color: #98a2b3; font-size: 11px; }
 th[data-tip], th { cursor: help; }
 
-/* Model View: the block or group whose schedule is shown, and section rows of the schedule */
-.t.mineplan tr.selrow td, .t.mineplan tr.selrow td.stick { background: var(--primary-soft); }
+/* Model View: one grid. Bands: schedule (periods), item physicals (typed), physical base calculations. */
+.mv-wrap { overflow: auto; max-height: calc(100vh - 250px); min-height: 300px; }
+.t.mv thead th { position: sticky; top: 0; z-index: 4; background: #f9fafb; }
+.t.mv thead tr:nth-child(2) th { top: 31px; }
+.t.mv thead tr.bands th { height: 31px; box-sizing: border-box; text-align: left; font-size: 12px; letter-spacing: 0.02em; }
+.t.mv thead th.stick { z-index: 6; }
+.t.mv th.band-s { background: #eef4ff; }
+.t.mv th.band-i { background: #ffffff; }
+.t.mv th.band-c { background: #f1f5f9; }
+.t.mv td.band-c { background: #fbfcfe; }
+.t.mv .bandstart { border-left: 2px solid #c9d3e0; }
+.t.mv td.void { background: repeating-linear-gradient(135deg, #fafbfc, #fafbfc 6px, #f3f5f8 6px, #f3f5f8 12px); border-left: 2px solid #c9d3e0; }
+.t.mv tr.xrow td, .t.mv tr.xrow td.stick { background: #fff7e0; }
+.t.mv .xcol { background: #fff7e0 !important; }
+.t.mv tr.xrow td.xcol { background: #ffe9a8 !important; }
 .t.mineplan tr.section td { background: #eef2f7; border-top: 2px solid var(--line); }
 .t.mineplan tr.section td.stick { background: #eef2f7; }
+.t.mv td.stick { white-space: nowrap; }
+.t.mv td, .t.mv th { padding: 4px 9px; }
+.mv-areas { border-radius: 10px; background: var(--card); }

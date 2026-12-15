@@ -244,14 +244,8 @@ def test_undo_and_redo(client):
     assert client.get("/api/summary").json()["history"]["redo"] is None
 
 
-def test_model_view_schedule_adds_up_the_blocks(client):
-    every = client.post("/api/model-view/schedule", json={}).json()
-    vol = next(x for x in every["measures"] if x["field"] == "volume")
-    assert vol["total"] == pytest.approx(client.get("/api/summary").json()["totals"]["volume"], rel=1e-9)
-    plan = client.get("/api/mine-plan").json()
-    some = [r["key"] for r in plan["rows"][:3]]
-    part = client.post("/api/model-view/schedule", json={"blocks": some}).json()
-    pvol = next(x for x in part["measures"] if x["field"] == "volume")
-    expected = [sum((r["values"][c] or 0) for r in plan["rows"][:3]) for c in range(len(plan["periods"]))]
-    assert part["blocks"] == 3 and [v or 0 for v in pvol["values"]] == pytest.approx(expected)
-    assert {m["field"] for m in part["measures"]} >= {"volume", "truck_hours", "load_and_haul_cost"}
+def test_mine_plan_time_rows_can_be_chosen(client):
+    plan = client.get("/api/mine-plan?time=drill_metres,explosive_mass,bogus").json()
+    assert [t["field"] for t in plan["time_based"]] == ["drill_metres", "explosive_mass"]
+    assert any(f["field"] == "fuel_litres" for f in plan["available_time_fields"])
+    assert len(client.get("/api/mine-plan").json()["time_based"]) > 5

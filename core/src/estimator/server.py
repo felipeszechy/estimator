@@ -29,7 +29,7 @@ from .fieldhelp import describe, used_by
 from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
-from .mineplan import build_mine_plan, schedule_totals
+from .mineplan import build_mine_plan
 from .pricing import build_rates, mapping_options, preview_item
 from .results import summary
 from .sample import sample_project
@@ -95,10 +95,6 @@ class RowsDeleteIn(BaseModel):
     entity: str
     keys: list[str]
     reason: str = ""
-
-
-class BlocksIn(BaseModel):
-    blocks: list[str] | None = None
 
 
 class BrowseIn(BaseModel):
@@ -417,14 +413,10 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             raise HTTPException(404, str(exc)) from exc
 
     @app.get("/api/mine-plan")
-    def mine_plan(measure: str = "volume", fields: str = "", s: State = Depends(auth)):
+    def mine_plan(measure: str = "volume", fields: str = "", time: str = "", s: State = Depends(auth)):
         p = s.require()
-        return build_mine_plan(p.model, measure, tuple(f for f in fields.split(",") if f))
-
-    @app.post("/api/model-view/schedule")
-    def model_view_schedule(body: BlocksIn, s: State = Depends(auth)):
-        """The schedule of some blocks (the ones in view or selected), every measure by period."""
-        return schedule_totals(s.require().model, body.blocks)
+        return build_mine_plan(p.model, measure, tuple(f for f in fields.split(",") if f),
+                               tuple(f for f in time.split(",") if f))
 
     @app.get("/api/dayworks")
     def dayworks(s: State = Depends(auth)):

@@ -21,7 +21,7 @@ A project is one `.estimator` file. Keep it in the company's shared folder. When
 |---|---|
 | **Overview** | Totals, cost by period with scheduled volume, cost breakdown, checks and the Schedule of Rates at a glance. |
 | **Project and Calendar** | Name, client, currency and the calendar. |
-| **Model View** | Physicals block by block with the schedule by period underneath, filtered and grouped together. |
+| **Model View** | One grid by area: each schedule item with its schedule by period, its physicals and the calculations on them, and the time-based calculations under the periods. |
 | **Database** | Every table of the model as it is stored, like a spreadsheet: inputs are white, calculated values blue, overrides amber, errors red. |
 | **Fleets** | Each fleet's loader and truck, hours, cost, and trucks required against trucks assigned for every block. Equipment hourly rates. Import of haulage simulation results. |
 | **Schedules** | Equipment, Manning, Diesel, Support Equipment and Miscellaneous Work schedules by period, and the Dayworks Rates. Export to Excel. |
@@ -93,13 +93,18 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 
 ## Model View
 
-The Model View shows the estimate as an engineer reads it, using the same tables as the Database view: a change typed in either one recalculates everything and shows in both.
+The Model View lays the estimate out in one grid, as the engineer reads it, using the same tables as the Database view: a change typed in either one recalculates everything and shows in both.
 
-- **Filters** narrow the blocks by any attribute (tick one or more values) or by key, and apply to the whole page. **Group by** (bench by default, highest first) adds a subtotal row per group, which can be collapsed. **Periods** limits the schedule to a range. **Physical columns** chooses which block inputs and results are shown.
-- **Physicals**: one row per block with its attributes and physical inputs and results. Inputs are white: click one and type, and everything recalculates. Double-click any cell to see it in the Database view with its calculation.
-- Click a block, or a group's row, to show only its schedule underneath; click it again, or **Show every block**, to go back.
-- **Schedule**: periods across, with a total. Under **Blocks**, every block measure (scheduled volume, wet mass, blasted volume, loader and truck hours, drill metres and hours, explosives, load and haul and drill and blast cost) for the blocks in scope. Open a measure to see it block by block; scheduled volume is typed there, as in the spreadsheet's input sheet: a new value schedules the block in that period, 0 or blank takes it out. Under **Whole project**, what follows time rather than blocks: equipment on site and its fixed cost, manning, support equipment, miscellaneous work, indirects and establishment. Filters do not apply to these; the period range does.
-- **Copy** on each table puts it on the clipboard to paste into Excel.
+| Schedule item | Schedule by period | Item physicals | Physical base calculations |
+|---|---|---|---|
+| one row per item (bench, material, weathering…) | volume (typed), or tonnes, hours, drill metres, cost… | haul distances, travel times, blast share… (typed) | productivities, trucks, hours, cost per bcm… |
+| **Time-based calculations** | equipment, manning, indirects, total cost… by period | | |
+
+- **Areas** across the top choose what the grid shows: **Overview**, **Load and Haul**, **Drill and Blast**, **Equipment and Support**, **People and Overheads** and **Cost**. Each sets the schedule measure, the grouping, the item physicals, the calculations and the time-based rows that matter for it; every one of them can still be changed with **Schedule in**, **Group by**, **Item physicals**, **Physical calculations** and **Time-based rows**.
+- **Filters** narrow the items by any attribute (tick one or more values) or by key. **Periods** limits the period columns. Groups have subtotals and collapse with a click.
+- **Go to** jumps across the grid to the schedule, the item physicals or the calculations.
+- Click a cell to light up its item and its period, down through the time-based rows. Scheduled volume and item physicals (white) are typed in place: a new volume schedules the item in that period, 0 or blank takes it out. Double-click any cell to see it in the Database view with its calculation.
+- **Copy** puts the grid and the time-based rows on the clipboard to paste into Excel.
 
 ## Drill and Blast
 

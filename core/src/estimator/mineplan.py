@@ -52,7 +52,8 @@ def _numeric(m: Model, entity: str) -> list[str]:
     return [f.name for f in m.schema[entity].fields.values() if f.kind in ("input", "calc") and not f.derived]
 
 
-def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, ...] = ()) -> dict:
+def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, ...] = (),
+                    time_fields: tuple[str, ...] = ()) -> dict:
     m._ensure_current()
     blocks, bq, periods = m.tables["Block"], m.tables["BlockQuantity"], m.tables["Period"]
     numbers = m.column("Period", "number")[0]
@@ -103,8 +104,9 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
     } for i in range(blocks.n)]
 
     time_based = []
-    for f in TIME_BASED:
-        if f in m.schema["Period"].fields:
+    period_fields = m.schema["Period"].fields
+    for f in [x for x in time_fields if x in period_fields] or TIME_BASED:
+        if f in period_fields and period_fields[f].kind in ("input", "calc"):
             v, e = m.column("Period", f)
             time_based.append({**_field(m, "Period", f), "values": [None if e[p] else _num(v[p]) for p in order]})
 
@@ -118,39 +120,6 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
                      "number": _num(numbers[p])} for p in order],
         "rows": rows,
         "time_based": time_based,
+        "available_time_fields": [_field(m, "Period", f) for f, x in period_fields.items()
+                                  if x.kind == "calc" and f not in ("is_last",)],
     }
-
-
-def schedule_totals(m: Model, block_keys: list[str] | None = None) -> dict:
-    """Every block measure of the mining schedule, added up by period over some blocks (all when None).
-
-    This is the "Schedule" half of the Model View: what the blocks in view, or the blocks selected,
-    produce period by period. Read from the current model, so it always agrees with the estimate.
-    """
-    m._ensure_current()
-    blocks, bq, periods = m.tables["Block"], m.tables["BlockQuantity"], m.tables["Period"]
-    order = np.argsort(m.column("Period", "number")[0], kind="stable")
-    col_of = np.empty(periods.n, dtype=np.int64)
-    col_of[order] = np.arange(periods.n)
-    bi, pi = bq.refs["block"], bq.refs["period"]
-    keep = (bi >= 0) & (pi >= 0)
-    if block_keys is not None:
-        wanted = np.zeros(blocks.n, dtype=bool)
-        idx = [blocks.index[k] for k in block_keys if k in blocks.index]
-        wanted[idx] = True
-        keep &= wanted[np.where(bi >= 0, bi, 0)]
-    cols = col_of[pi[keep]] if keep.any() else np.zeros(0, dtype=np.int64)
-    out = []
-    for f in _numeric(m, "BlockQuantity"):
-        if f == "share":
-            continue
-        v, e = m.column("BlockQuantity", f)
-        vk, ek = v[keep], e[keep] != 0
-        clean = np.where(ek | np.isnan(vk), 0.0, vk)
-        by_period = np.bincount(cols, weights=clean, minlength=periods.n)
-        errs = np.bincount(cols, weights=ek.astype(float), minlength=periods.n) > 0
-        out.append({**_field(m, "BlockQuantity", f),
-                    "values": [None if errs[c] else _num(by_period[c]) for c in range(periods.n)],
-                    "errors": [int(c) for c in np.nonzero(errs)[0]], "total": _num(float(by_period.sum()))})
-    return {"blocks": int(blocks.n if block_keys is None else len(set(block_keys) & set(blocks.index))),
-            "measures": out}
