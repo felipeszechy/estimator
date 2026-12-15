@@ -1,0 +1,173 @@
+import sqlite3
+
+import pytest
+
+from estimator.compare import compare
+from estimator.sample import sample_project
+from estimator.store import LockedError, Project, ProjectError, content_hash
+
+
+@pytest.fixture
+def project(tmp_path):
+    p = Project.create(tmp_path / "granite.estimator", sample_project(), author="tester")
+    yield p
+    p.close()
+
+
+def test_create_and_reopen_gives_same_results(project, tmp_path):
+    total = project.model.value("Totals", "total_cost")
+    path = project.path
+    project.close()
+    with Project.open(path, author="tester") as again:
+        assert again.model.value("Totals", "total_cost") == pytest.approx(total)
+        assert again.meta["name"] == "Granite Ridge Tender"
+
+
+def test_change_is_saved_audited_and_current(project):
+    before = project.model.value("Totals", "total_cost")
+    project.set_value("OperatingParameters", "OperatingParameters", "diesel_price", 1.80, "Supplier quote")
+    after = project.model.value("Totals", "total_cost")
+    assert after > before
+    assert project.model.is_current
+    last = project.audit(limit=1)[0]
+    assert last["action"] == "input" and last["field"] == "diesel_price" and last["reason"] == "Supplier quote"
+    project.close()
+    with Project.open(project.path, author="tester") as again:
+        assert again.model.value("Totals", "total_cost") == pytest.approx(after)
+
+
+def test_structural_change_rebuilds_and_stays_current(project):
+    before = project.model.value("Totals", "manning_cost")
+    pos = next(r for r in project.data()["Labour"] if r.get("headcount"))
+    project.set_value("Labour", pos["key"], "end_period", pos["start_period"], "Shorter stay")
+    assert project.model.value("Totals", "manning_cost") < before
+    assert project.model.verify_against_full_recalculation() == []
+
+
+def test_add_and_delete_rows(project):
+    n = project.model.tables["IndirectItem"].n
+    project.add_row("IndirectItem", {"key": "I-NEW", "description": "Security", "department": "Management",
+                                     "scope": "Fixed Monthly", "monthly_cost": 10_000, "start_period": 1,
+                                     "end_period": 2}, "New scope")
+    assert project.model.tables["IndirectItem"].n == n + 1
+    with pytest.raises(ProjectError):
+        project.delete_row("IndirectItem", "I-NEW", "")
+    project.delete_row("IndirectItem", "I-NEW", "Removed from scope")
+    assert project.model.tables["IndirectItem"].n == n
+
+
+def test_cannot_delete_a_row_in_use(project):
+    fleet = project.data()["Fleet"][0]["key"]
+    with pytest.raises(ProjectError, match="still used"):
+        project.delete_row("Fleet", fleet, "Try")
+
+
+def test_calculated_fields_need_an_override(project):
+    with pytest.raises(ProjectError, match="override"):
+        project.set_value("Totals", "Totals", "total_cost", 1)
+    block = project.data()["Block"][0]["key"]
+    project.set_override("Block", block, "trucks_assigned", 3, "Client fleet cap")
+    project.close()
+    with Project.open(project.path, author="tester") as again:
+        assert again.model.value("Block", "trucks_assigned", block) == 3
+        assert again.overrides()[0]["reason"] == "Client fleet cap"
+
+
+def test_audit_trail_cannot_be_changed(project):
+    with pytest.raises(sqlite3.DatabaseError, match="audit trail"):
+        project.db.execute("DELETE FROM audit")
+    with pytest.raises(sqlite3.DatabaseError, match="audit trail"):
+        project.db.execute("UPDATE audit SET author = 'someone else'")
+
+
+def test_versions_issue_and_freeze(project):
+    v1 = project.save_version("Tender draft")
+    assert v1["status"] == "Draft" and len(v1["content_hash"]) == 64
+    project.set_version_status(1, "In Review")
+    v = project.set_version_status(1, "Issued", "Submitted")
+    assert v["status"] == "Issued" and v["issued_by"] == "tester"
+    with pytest.raises(ProjectError):
+        project.set_version_status(1, "Draft")
+    with pytest.raises(sqlite3.DatabaseError):
+        project.db.execute("UPDATE version SET label = 'x' WHERE number = 1")
+    with pytest.raises(sqlite3.DatabaseError):
+        project.db.execute("DELETE FROM version")
+    assert content_hash(project.version_document(1)) == v1["content_hash"]
+
+
+def test_a_version_with_blocking_failures_cannot_be_issued(project):
+    block = project.data()["Block"][0]["key"]
+    project.set_value("Block", block, "fleet", "", "Test: block without a fleet")
+    project.save_version("Broken")
+    with pytest.raises(ProjectError, match="Cannot issue"):
+        project.set_version_status(1, "Issued")
+
+
+def test_compare_versions(project):
+    project.save_version("Base")
+    project.set_value("MarkupSet", "MarkupSet", "margin", 10.0, "Commercial review")
+    project.save_version("Higher margin")
+    c = compare(project.version_document(1), project.version_results(1),
+                project.version_document(2), project.version_results(2))
+    assert c["input_changes"] == 1 and c["inputs"][0]["field"] == "margin"
+    sell = next(r for r in c["totals"] if r["field"] == "sell_value")
+    cost = next(r for r in c["totals"] if r["field"] == "total_cost")
+    assert sell["difference"] > 0 and cost["difference"] == pytest.approx(0)
+    assert all(r["sell_rate"]["difference"] > 0 for r in c["rates"])
+
+
+def test_restore_version_keeps_current_work(project):
+    project.save_version("Base")
+    base = project.model.value("Totals", "sell_value")
+    project.set_value("MarkupSet", "MarkupSet", "margin", 12.0, "Try")
+    project.restore_version(1, "Go back")
+    assert project.model.value("Totals", "sell_value") == pytest.approx(base)
+    assert [v["label"] for v in project.versions()] == ["Base", "Before restoring version 1"]
+
+
+def test_lock_blocks_a_second_user(project):
+    with pytest.raises(LockedError):
+        Project.open(project.path, author="someone else")
+    with Project.open(project.path, author="someone else", read_only=True) as ro:
+        assert ro.model.value("Totals", "total_cost") > 0
+        with pytest.raises(ProjectError, match="read-only"):
+            ro.set_value("MarkupSet", "MarkupSet", "margin", 1)
+
+
+def test_newer_file_format_is_refused(project):
+    project.db.execute("UPDATE meta SET value = '99' WHERE name = 'schema_version'")
+    project.close()
+    with pytest.raises(ProjectError, match="newer Estimator"):
+        Project.open(project.path, author="tester")
+
+
+def test_stale_lock_from_a_closed_process_is_taken_over(project, tmp_path):
+    import json
+    import socket
+    lock = project.path.with_name(project.path.name + ".lock")
+    lock.write_text(json.dumps({"user": "someone else", "host": socket.gethostname(), "pid": 2 ** 22 + 12345,
+                                "at": "2099-01-01T00:00:00+00:00"}))
+    with Project.open(project.path, author="tester2") as again:
+        assert again.model.is_current
+
+
+def test_demonstration_project(tmp_path):
+    from estimator.checks import can_issue, run_checks
+    from estimator.demo import create_demo
+    path = create_demo(tmp_path / "demo.estimator")
+    with Project.open(path, read_only=True) as p:
+        assert [v["status"] for v in p.versions()] == ["Issued", "In Review"]
+        assert p.model.tables["Fleet"].n == 3 and len(p.overrides()) == 2
+        assert can_issue(run_checks(p.model, p.sor()))
+
+
+def test_numbers_in_either_convention():
+    from estimator.store import parse_number
+    assert parse_number("7,25") == 7.25
+    assert parse_number("7.25") == 7.25
+    assert parse_number("1.234,5") == 1234.5
+    assert parse_number("1,234.5") == 1234.5
+    assert parse_number("1,234,567") == 1234567
+    assert parse_number(" 12 ") == 12
+    with pytest.raises(ValueError):
+        parse_number("abc")

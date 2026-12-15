@@ -1,0 +1,94 @@
+# Results by period and for the project. Every report aggregates from these.
+
+BlockQuantity.share [] "Share of Block" = volume / block.volume
+BlockQuantity.wet_mass [wmt] "Wet Mass" = volume * block.material.in_situ_density_wet
+BlockQuantity.blasted_volume [bcm] "Blasted Volume" = block.blasted_volume * share
+BlockQuantity.loader_hours [h] "Loader Hours" = block.loader_hours * share
+BlockQuantity.truck_hours [h] "Truck Hours" = block.truck_hours * share
+BlockQuantity.drill_metres [m] "Drill Metres" = block.drill_metres * share
+BlockQuantity.drill_hours [h] "Drill Hours" = block.drill_hours * share
+BlockQuantity.presplit_drill_hours [h] "Pre-split Drill Hours" = block.presplit_drill_hours * share
+BlockQuantity.haul_volume [bcm*km] "Volume times Haul Distance" = volume * block.loaded_haul_distance
+BlockQuantity.explosive_mass [kg] "Explosive Mass" = block.explosive_mass * share
+BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = block.load_and_haul_cost * share
+BlockQuantity.drill_and_blast_cost [AUD] "Drill and Blast Cost" = block.drill_and_blast_cost * share
+
+# Scheduled hours of one machine in the period. Average machines working divide by it at each
+# fleet's loader and truck utilisation, so they agree with units required in the equipment schedule.
+Period.available_hours [h] "Scheduled Hours per Unit" =
+    days * OperatingParameters.shifts_per_day * OperatingParameters.hours_per_shift
+FleetPeriod.average_trucks [] "Average Trucks Operating" = truck_hours / (period.available_hours * fleet.truck.utilisation)
+FleetPeriod.average_loaders [] "Average Loaders Operating" = loader_hours / (period.available_hours * fleet.loader.utilisation)
+Period.volume [bcm] "Volume" = sum(BlockQuantity.volume by period)
+Period.wet_mass [wmt] "Wet Mass" = sum(BlockQuantity.wet_mass by period)
+Period.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by period)
+Period.truck_hours [h] "Truck Hours" = sum(BlockQuantity.truck_hours by period)
+Period.drill_metres [m] "Drill Metres" = sum(BlockQuantity.drill_metres by period)
+Period.drill_hours [h] "Drill Hours" = sum(BlockQuantity.drill_hours by period)
+Period.explosive_mass [kg] "Explosive Mass" = sum(BlockQuantity.explosive_mass by period)
+Period.average_trucks [] "Average Trucks Operating" = sum(FleetPeriod.average_trucks by period)
+Period.average_loaders [] "Average Loaders Operating" = sum(FleetPeriod.average_loaders by period)
+Period.is_last [] "Last Period" = number == Totals.last_period
+Period.headcount [] "Headcount" = sum(LabourPeriod.headcount by period)
+Period.labour_hours [h] "Labour Hours" = sum(LabourPeriod.hours by period)
+Period.mandays [d] "Mandays" = sum(LabourPeriod.mandays by period)
+Period.round_trips [trip] "Round Trips" = sum(LabourPeriod.round_trips by period)
+Period.camp_mandays [d] "Camp Mandays" = sum(LabourPeriod.camp_mandays by period)
+Period.equipment_units [] "Equipment Units on Site" = sum(EquipmentPeriod.units_on_site by period)
+Period.equipment_hours [h] "Equipment Operating Hours" = sum(EquipmentPeriod.operating_hours by period)
+Period.fuel_litres [L] "Diesel" = sum(EquipmentPeriod.fuel_litres by period)
+Period.cumulative_fuel_litres [L] "Cumulative Diesel" = running_sum(fuel_litres, totals)
+Period.average_haul_distance [km] "Average Loaded Haul Distance" =
+    if_error(sum(BlockQuantity.haul_volume by period) / volume, 0 [km])
+Period.capital_expenditure [AUD] "Capital Expenditure" = sum(EquipmentPeriod.capital_expenditure by period)
+Period.equipment_mobilisation_cost [AUD] "Equipment Mobilisation Cost" = sum(EquipmentPeriod.mobilisation_cost by period)
+Period.equipment_fixed_cost [AUD] "Equipment Fixed Cost" = sum(EquipmentPeriod.fixed_cost by period)
+Period.support_equipment_cost [AUD] "Support Equipment Cost" = sum(SupportEquipmentPeriod.cost by period)
+Period.misc_cost [AUD] "Miscellaneous Work Cost" = sum(MiscActivityPeriod.cost by period)
+Period.load_and_haul_cost [AUD] "Load and Haul Cost" = sum(BlockQuantity.load_and_haul_cost by period)
+Period.drill_and_blast_cost [AUD] "Drill and Blast Cost" = sum(BlockQuantity.drill_and_blast_cost by period)
+Period.manning_cost [AUD] "Manning Cost" = sum(LabourPeriod.cost by period)
+Period.indirect_cost [AUD] "Indirect Cost" = sum(IndirectPeriod.cost by period)
+Period.establishment_cost [AUD] "Establishment Cost" = sum(EstablishmentPeriod.cost by period)
+Period.fixed_cost [AUD] "Fixed Cost" = manning_cost + indirect_cost + support_equipment_cost + equipment_fixed_cost
+Period.variable_cost [AUD] "Variable Cost" = load_and_haul_cost + drill_and_blast_cost + misc_cost
+Period.total_cost [AUD] "Total Cost" =
+    variable_cost + fixed_cost + establishment_cost + equipment_mobilisation_cost
+Period.sell_value [AUD] "Sell Value" = total_cost * MarkupSet.sell_factor
+
+MarkupSet.cost_markup [] "Cost Markup Factor" = (1 + overhead) * (1 + insurance) * (1 + contingency)
+# On Cost (or blank): margin added to cost, as the estimating spreadsheets do. On Sell: margin as a share of the price.
+MarkupSet.sell_factor [] "Sell Factor" =
+    if(margin_basis == "On Sell", cost_markup / (1 - margin), cost_markup * (1 + margin))
+
+Totals.last_period [] "Last Period" = maximum(Period.number by totals)
+Totals.volume [bcm] "Volume" = sum(Period.volume by totals)
+Totals.wet_mass [wmt] "Wet Mass" = sum(Period.wet_mass by totals)
+Totals.truck_hours [h] "Truck Hours" = sum(Period.truck_hours by totals)
+Totals.loader_hours [h] "Loader Hours" = sum(Period.loader_hours by totals)
+Totals.drill_metres [m] "Drill Metres" = sum(Period.drill_metres by totals)
+Totals.explosive_mass [kg] "Explosive Mass" = sum(Period.explosive_mass by totals)
+Totals.peak_headcount [] "Peak Headcount" = maximum(Period.headcount by totals)
+Totals.load_and_haul_cost [AUD] "Load and Haul Cost" = sum(Period.load_and_haul_cost by totals)
+Totals.drill_and_blast_cost [AUD] "Drill and Blast Cost" = sum(Period.drill_and_blast_cost by totals)
+Totals.manning_cost [AUD] "Manning Cost" = sum(Period.manning_cost by totals)
+Totals.indirect_cost [AUD] "Indirect Cost" = sum(Period.indirect_cost by totals)
+Totals.establishment_cost [AUD] "Establishment Cost" = sum(Period.establishment_cost by totals)
+Totals.equipment_mobilisation_cost [AUD] "Equipment Mobilisation Cost" = sum(Period.equipment_mobilisation_cost by totals)
+Totals.equipment_fixed_cost [AUD] "Equipment Fixed Cost" = sum(Period.equipment_fixed_cost by totals)
+Totals.support_equipment_cost [AUD] "Support Equipment Cost" = sum(Period.support_equipment_cost by totals)
+Totals.misc_cost [AUD] "Miscellaneous Work Cost" = sum(Period.misc_cost by totals)
+Totals.capital_expenditure [AUD] "Capital Expenditure" = sum(Period.capital_expenditure by totals)
+Totals.fuel_litres [L] "Diesel" = sum(Period.fuel_litres by totals)
+Totals.mandays [d] "Mandays" = sum(Period.mandays by totals)
+Totals.peak_equipment_units [] "Peak Equipment on Site" = maximum(Period.equipment_units by totals)
+Totals.fixed_cost [AUD] "Fixed Cost" = sum(Period.fixed_cost by totals)
+Totals.variable_cost [AUD] "Variable Cost" = sum(Period.variable_cost by totals)
+Totals.total_cost [AUD] "Total Cost" = sum(Period.total_cost by totals)
+Totals.sell_value [AUD] "Sell Value" = total_cost * MarkupSet.sell_factor
+Totals.markup_value [AUD] "Overheads, Contingency and Margin" = sell_value - total_cost
+Totals.markup_share [%] "Share of Sell Value" = markup_value / sell_value
+Totals.cost_per_bcm [AUD/bcm] "Cost per bcm" = total_cost / volume
+Totals.sell_per_bcm [AUD/bcm] "Sell per bcm" = sell_value / volume
+Totals.cost_per_wmt [AUD/wmt] "Cost per Wet Tonne" = total_cost / wet_mass
+Totals.block_volume [bcm] "Volume of All Blocks" = sum(Block.volume by totals)

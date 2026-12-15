@@ -1,0 +1,111 @@
+import { Boxes, Coins, Gauge, Percent, TrendingUp } from 'lucide-react'
+import { useMemo } from 'react'
+import type { CheckResult } from '../api'
+import { Chart } from '../components/Chart'
+import { Card, Kpi, SeverityIcon } from '../components/ui'
+import { money, num } from '../format'
+import { useApp, useData } from '../state'
+
+export interface Periods {
+  keys: string[]
+  labels: string[]
+  phases: string[]
+  granularity: string[]
+  numbers: number[]
+  series: Record<string, (number | null)[]>
+}
+
+const COSTS: [string, string][] = [
+  ['load_and_haul_cost', 'Load and Haul'],
+  ['drill_and_blast_cost', 'Drill and Blast'],
+  ['manning_cost', 'Manning'],
+  ['indirect_cost', 'Indirects'],
+  ['establishment_cost', 'Mobilisation and Establishment'],
+  ['equipment_mobilisation_cost', 'Equipment Mobilisation'],
+  ['equipment_fixed_cost', 'Equipment Fixed'],
+  ['support_equipment_cost', 'Support Equipment'],
+  ['misc_cost', 'Miscellaneous Work'],
+]
+
+export function Overview() {
+  const { summary, session, go } = useApp()
+  const cur = session?.project?.currency ?? 'AUD'
+  const per = useData<Periods>('/api/periods')
+  const checks = useData<{ can_issue: boolean; checks: CheckResult[] }>('/api/checks')
+  const t = summary?.totals ?? {}
+
+  const periodChart = useMemo(() => {
+    const p = per.data
+    if (!p) return null
+    return {
+      tooltip: { trigger: 'axis', valueFormatter: (v: number) => money(v, cur) },
+      legend: { bottom: 0, type: 'scroll' },
+      grid: { left: 70, right: 70, top: 34, bottom: 96 },
+      xAxis: { type: 'category', data: p.labels, axisLabel: { rotate: 45, fontSize: 11 } },
+      yAxis: [
+        { type: 'value', name: cur, axisLabel: { formatter: (v: number) => num(v / 1e6, 1) + ' m' } },
+        { type: 'value', name: 'bcm', splitLine: { show: false }, axisLabel: { formatter: (v: number) => num(v / 1e3, 0) + ' k' } },
+      ],
+      series: [
+        ...COSTS.map(([k, label]) => ({ name: label, type: 'bar', stack: 'cost', data: p.series[k], emphasis: { focus: 'series' } })),
+        { name: 'Volume', type: 'line', yAxisIndex: 1, data: p.series.volume, smooth: true, symbol: 'none', lineStyle: { width: 2, type: 'dashed' }, tooltip: { valueFormatter: (v: number) => num(v) + ' bcm' } },
+      ],
+    }
+  }, [per.data, cur])
+
+  const donut = useMemo(() => {
+    const total = COSTS.reduce((a, [k]) => a + (t[k] ?? 0), 0) || 1
+    const share = Object.fromEntries(COSTS.map(([k, label]) => [label, ((t[k] ?? 0) / total) * 100]))
+    return {
+    tooltip: { trigger: 'item', valueFormatter: (v: number) => money(v, cur) },
+    legend: { bottom: 0, orient: 'vertical', left: 'center', itemGap: 4, itemHeight: 10, textStyle: { fontSize: 11.5 }, formatter: (n: string) => `${n}   ${num(share[n], 1)}%` },
+    series: [{
+      type: 'pie', radius: ['32%', '52%'], center: ['50%', '28%'], itemStyle: { borderColor: '#fff', borderWidth: 2 },
+      label: { show: false },
+      data: COSTS.map(([k, label]) => ({ name: label, value: t[k] ?? 0 })),
+    }],
+  }
+  }, [t, cur])
+
+  return (
+    <div className="page">
+      <div className="stack">
+        <div className="grid-cards">
+          <Kpi icon={<Coins size={14} />} label="Total Cost" value={money(t.total_cost, cur, true)} note={money(t.total_cost, cur)} />
+          <Kpi icon={<TrendingUp size={14} />} label="Sell Value" value={money(t.sell_value, cur, true)} note={money(t.sell_value, cur)} />
+          <Kpi icon={<Percent size={14} />} label="Overheads, Contingency and Margin" value={money(t.markup_value, cur, true)} note={t.sell_value ? `${num(((t.markup_value ?? 0) / t.sell_value) * 100, 1)}% of sell value` : ''} />
+          <Kpi icon={<Boxes size={14} />} label="Scheduled Volume" value={`${num((t.volume ?? 0) / 1e6, 2)} Mbcm`} note={`${num((t.wet_mass ?? 0) / 1e6, 2)} M wet tonnes`} />
+          <Kpi icon={<Gauge size={14} />} label="Cost per bcm" value={`${cur} ${num(t.cost_per_bcm, 2)}`} note={`Sell ${cur} ${num(t.sell_per_bcm, 2)} per bcm`} />
+        </div>
+        <div className="two">
+          <Card title="Cost by period" hint={`stacked by cost type, with scheduled volume${per.data ? ` · ${per.data.phases.filter((x) => x === 'Pre-project').length} pre-project periods` : ''}`}>
+            {periodChart ? <Chart option={periodChart} className="chart tall" /> : <div className="empty">Loading…</div>}
+          </Card>
+          <Card title="Where the cost goes">
+            <Chart option={donut} className="chart tall" />
+          </Card>
+        </div>
+        <div className="halves">
+          <Card title="Checks before issue" pad={false} actions={<button className="btn small" onClick={() => go('checks')}>Open checks</button>}>
+            {(checks.data?.checks ?? []).filter((c) => !c.passed || c.severity === 'Blocking').slice(0, 8).map((c) => (
+              <div className="check" key={c.code}>
+                <span className="ic"><SeverityIcon severity={c.severity} passed={c.passed} /></span>
+                <div><div className="t1">{c.title}</div>{c.detail && <div className="d">{c.detail}</div>}</div>
+              </div>
+            ))}
+          </Card>
+          <Card title="Schedule of Rates" pad={false} actions={<button className="btn small" onClick={() => go('rates')}>Open Rate Builder</button>}>
+            <table className="t">
+              <thead><tr><th>Item</th><th>Description</th><th>Unit</th><th className="num">Sell Rate</th><th className="num">Amount</th></tr></thead>
+              <tbody>
+                {Object.entries(summary?.rates ?? {}).map(([code, r]) => (
+                  <tr key={code}><td className="mono">{code}</td><td>{r.description}</td><td>{r.unit}</td><td className="num">{num(r.sell_rate, 2)}</td><td className="num">{money(r.amount, cur)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+      </div>
+    </div>
+  )
+}

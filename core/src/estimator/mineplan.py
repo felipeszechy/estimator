@@ -1,0 +1,121 @@
+"""Mine Plan: the blocks (physical) and the mining schedule (time) in one view.
+
+Rows are blocks with their physical attributes and block results; columns are periods with one
+measure of the schedule (volume, hours, cost...). Results that follow time rather than blocks
+(equipment on site, manning, indirects, support equipment) are given by period alongside, so the
+two sides of the estimate can be read and filtered together. Everything is read from the current
+model, so the view can never disagree with the estimate.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from .engine import Model
+
+# Block attributes that can filter and group the blocks, and where each one is read.
+ATTRIBUTES: dict[str, tuple[str, str]] = {
+    "pit": ("Pit", "Block.pit"), "stage": ("Stage", "Block.stage"), "bench": ("Bench", "Block.bench"),
+    "material": ("Material", "Block.material"), "material_class": ("Material Class", "MaterialType.material_class"),
+    "weathering": ("Weathering", "MaterialType.weathering"), "destination": ("Destination", "Block.destination"),
+    "fleet": ("Fleet", "Block.fleet"), "blast_pattern": ("Blast Pattern", "Block.blast_pattern"),
+    "presplit_design": ("Pre-split Design", "Block.presplit_design"),
+}
+# Period results that do not depend on blocks: shown by period beside the block schedule.
+TIME_BASED = ("equipment_units", "headcount", "equipment_fixed_cost", "equipment_mobilisation_cost",
+              "manning_cost", "support_equipment_cost", "misc_cost", "indirect_cost", "establishment_cost",
+              "fixed_cost", "total_cost")
+
+
+def _num(x: float) -> float | None:
+    return None if math.isnan(x) or math.isinf(x) else float(x)
+
+
+def _text(m: Model, entity: str, name: str) -> list[str]:
+    t = m.tables[entity]
+    if name in t.texts:
+        return list(t.texts[name])
+    if name in t.ref_keys:
+        return list(t.ref_keys[name])
+    return [""] * t.n
+
+
+def _field(m: Model, entity: str, name: str) -> dict:
+    f = m.schema[entity].fields[name]
+    return {"field": name, "label": f.label or name.replace("_", " ").capitalize(), "unit": f.unit,
+            "input": f.kind == "input" and not f.derived}
+
+
+def _numeric(m: Model, entity: str) -> list[str]:
+    return [f.name for f in m.schema[entity].fields.values() if f.kind in ("input", "calc") and not f.derived]
+
+
+def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, ...] = ()) -> dict:
+    m._ensure_current()
+    blocks, bq, periods = m.tables["Block"], m.tables["BlockQuantity"], m.tables["Period"]
+    numbers = m.column("Period", "number")[0]
+    order = np.argsort(numbers, kind="stable")
+    col_of = {int(p): c for c, p in enumerate(order)}
+    measures = _numeric(m, "BlockQuantity")
+    if measure not in measures:
+        measure = "volume"
+
+    # Attributes of each block, following the material reference where needed.
+    mat = blocks.refs["material"]
+    attrs: dict[str, list[str]] = {}
+    for name, (_, where) in ATTRIBUTES.items():
+        entity, fld = where.split(".")
+        vals = _text(m, entity, fld)
+        attrs[name] = vals if entity == "Block" else [vals[i] if i >= 0 else "" for i in mat]
+
+    values, errors = m.column("BlockQuantity", measure)
+    grid = np.full((blocks.n, periods.n), np.nan)
+    bad = np.zeros((blocks.n, periods.n), dtype=bool)
+    qkey: list[list[list[str]]] = [[[] for _ in range(periods.n)] for _ in range(blocks.n)]
+    bi, pi = bq.refs["block"], bq.refs["period"]
+    for r in range(bq.n):
+        if bi[r] < 0 or pi[r] < 0:
+            continue
+        c = col_of[int(pi[r])]
+        prev = grid[bi[r], c]
+        grid[bi[r], c] = values[r] if np.isnan(prev) else prev + values[r]
+        bad[bi[r], c] |= bool(errors[r])
+        qkey[bi[r]][c].append(bq.keys[r])
+
+    wanted = [f for f in block_fields if f in m.schema["Block"].fields] or \
+        ["volume", "truck_cycle_time", "loaded_haul_distance", "load_and_haul_rate", "drill_and_blast_rate"]
+    bcols = {}
+    for f in wanted:
+        spec = m.schema["Block"].fields[f]
+        if spec.kind in ("input", "calc"):
+            v, e = m.column("Block", f)
+            bcols[f] = [None if e[i] else _num(v[i]) for i in range(blocks.n)]
+
+    rows = [{
+        "key": blocks.keys[i],
+        "attrs": {a: attrs[a][i] for a in ATTRIBUTES},
+        "fields": {f: bcols[f][i] for f in bcols},
+        "values": [None if bad[i, c] else _num(grid[i, c]) for c in range(periods.n)],
+        "errors": [int(c) for c in np.nonzero(bad[i])[0]],
+        "quantity_keys": qkey[i],
+    } for i in range(blocks.n)]
+
+    time_based = []
+    for f in TIME_BASED:
+        if f in m.schema["Period"].fields:
+            v, e = m.column("Period", f)
+            time_based.append({**_field(m, "Period", f), "values": [None if e[p] else _num(v[p]) for p in order]})
+
+    return {
+        "measure": _field(m, "BlockQuantity", measure),
+        "measures": [_field(m, "BlockQuantity", f) for f in measures if f not in ("share",)],
+        "block_fields": [_field(m, "Block", f) for f in wanted if f in bcols],
+        "available_block_fields": [_field(m, "Block", f) for f in _numeric(m, "Block")],
+        "attributes": [{"name": a, "label": lab} for a, (lab, _) in ATTRIBUTES.items()],
+        "periods": [{"key": periods.keys[p], "label": periods.texts["label"][p], "phase": periods.texts["phase"][p],
+                     "number": _num(numbers[p])} for p in order],
+        "rows": rows,
+        "time_based": time_based,
+    }

@@ -1,0 +1,144 @@
+# Load and Haul rules. One rule per field; every rule applies to every row.
+# Corrections from the reference spreadsheet are marked with their register id.
+
+# Material ---------------------------------------------------------------
+MaterialType.in_situ_density_wet [wmt/bcm] "In-situ Wet Density" =
+    in_situ_density_dry * (1 + moisture_content) * 1 [wmt/dmt]
+
+MaterialType.loose_density [wmt/lcm] "Loose Density" =
+    in_situ_density_wet / (1 + swell_factor) * 1 [bcm/lcm]
+
+# Equipment --------------------------------------------------------------
+# Blank operating hours per month or operator factor follow the model's own utilisation.
+EquipmentModel.monthly_hours [h/month] "Operating Hours per Month Used" =
+    if_error(hours_per_month, OperatingParameters.scheduled_month_hours * utilisation)
+# From the hour meter when the final reading is above the current one, otherwise the depreciation period typed.
+EquipmentModel.depreciation_period [month] "Depreciation Period Used" =
+    if(final_smu > current_smu, (final_smu - current_smu) / monthly_hours, depreciation_months)
+
+# C1: residual value reduces the amount recovered; it is not added as debt.
+# The annual interest rate is effective: the monthly rate compounds to it over twelve months.
+OperatingParameters.monthly_interest_rate [%] "Monthly Interest Rate" = (1 + interest_rate) ^ (1 / 12) - 1
+EquipmentModel.ownership_rate [AUD/h] "Ownership Rate" =
+    annuity_payment(OperatingParameters.monthly_interest_rate, depreciation_period / 1 [month],
+                    capital_cost, residual_value) / 1 [month] / monthly_hours
+# Fixed ownership is charged per machine on site each month (Equipment Schedule), not per hour worked.
+EquipmentModel.hourly_ownership [AUD/h] "Ownership Charged per Hour" =
+    if(ownership_basis == "Fixed", 0 [AUD/h], ownership_rate)
+
+EquipmentModel.maintenance_rate [AUD/h] "Maintenance Rate" =
+    minors_rate + majors_rate + attachment_rate + oil_and_lubricants_rate
+
+# H1: who supplies diesel is a visible parameter, not a hidden multiplier.
+EquipmentModel.fuel_rate [AUD/h] "Fuel Rate" =
+    if(OperatingParameters.diesel_supplied_by_contractor,
+       fuel_burn * OperatingParameters.diesel_price, 0 [AUD/h])
+
+EquipmentModel.operator_labour_factor [] "Operator Hours per Machine Hour Used" =
+    if_error(operator_factor, 1 / utilisation)
+# A blank operator or maintainer position means no labour of that kind (light plant, pumps, lighting).
+EquipmentModel.operator_rate [AUD/h] "Operator Labour Rate" =
+    if(operator_role == "", 0 [AUD/h], operator_labour_factor * operator_role.hourly_cost)
+EquipmentModel.maintainer_rate [AUD/h] "Maintenance Labour Rate" =
+    if(maintainer_role == "", 0 [AUD/h], maintenance_labour_factor * maintainer_role.hourly_cost)
+EquipmentModel.labour_rate [AUD/h] "Labour Rate" = operator_rate + maintainer_rate
+
+# Wear parts and tyres depend on the rock; support work uses the weathering chosen for it.
+EquipmentModel.support_wear_rate [AUD/h] "Wear Parts and Tyres, Support Work" =
+    if(indirect_weathering == "Oxide", wear_oxide,
+    if(indirect_weathering == "Transitional", wear_transitional, wear_fresh))
+
+EquipmentModel.base_operating_rate [AUD/h] "Operating Rate before Wear" =
+    hourly_ownership + maintenance_rate + fuel_rate + labour_rate
+EquipmentModel.operating_rate [AUD/h] "Operating Rate" = base_operating_rate + support_wear_rate
+
+EquipmentModel.full_rate [AUD/h] "Full Rate including Ownership" =
+    ownership_rate + maintenance_rate + fuel_rate + labour_rate + support_wear_rate
+EquipmentModel.dayworks_rate [AUD/h] "Dayworks Rate" =
+    full_rate * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
+EquipmentModel.standby_rate [AUD/h] "Standby Rate" =
+    ownership_rate * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
+
+# Loading ----------------------------------------------------------------
+Block.volume [bcm] "Volume" = sum(BlockQuantity.volume by block)
+
+Block.bucket_load [lcm] "Bucket Load" =
+    fleet.loader.bucket_capacity * material.fill_factor
+
+Block.bucket_load_bank [bcm] "Bucket Load, Bank" =
+    bucket_load / (1 + material.swell_factor) * 1 [bcm/lcm]
+
+# C3: every truck limit is converted to bank volume before comparing; never bcm against tonnes.
+Block.truck_limit [bcm] "Truck Limit" =
+    min(fleet.truck.heaped_capacity / (1 + material.swell_factor) * 1 [bcm/lcm],
+        fleet.truck.payload / material.in_situ_density_wet,
+        fleet.truck.max_bank_volume)
+
+# C9: whole passes, the last one partial; load and load time both follow from them.
+Block.passes [passes] "Passes per Truck" =
+    round_up(truck_limit / bucket_load_bank) * 1 [passes]
+
+Block.truck_load [bcm] "Truck Load" =
+    min(passes / 1 [passes] * bucket_load_bank, truck_limit)
+
+Block.load_time [min] "Load Time" =
+    passes * fleet.loader.cycle_time / 1 [passes]
+
+# Hauling ----------------------------------------------------------------
+Block.truck_cycle_time [min] "Truck Cycle Time" =
+    fleet.truck.spot_time + load_time + loaded_travel_time + fleet.truck.dump_time + unloaded_travel_time
+    + other_cycle_time
+
+# Efficiency comes from the equipment model unless the block gives its own (for example a wet season).
+Block.loader_efficiency [%] "Loader Efficiency" = if_error(loader_efficiency_override, fleet.loader.efficiency)
+Block.truck_efficiency [%] "Truck Efficiency" = if_error(truck_efficiency_override, fleet.truck.efficiency)
+
+Block.loader_productivity [bcm/h] "Loader Productivity" =
+    truck_load / (load_time + fleet.truck.spot_time) * loader_efficiency
+
+Block.truck_productivity [bcm/h] "Truck Productivity" =
+    truck_load / truck_cycle_time * truck_efficiency
+
+# C10: trucks needed to keep the loader busy, with both efficiencies.
+Block.trucks_required [] "Trucks Required" = loader_productivity / truck_productivity
+
+# C2: one rule for every fleet: trucks within the fleet's limits, rounded when the fleet says so.
+# Rounding adds a truck only when the fraction is above the fleet's threshold (0 = always round up).
+Block.trucks_rounded [] "Trucks Required, Rounded" =
+    round_down(trucks_required)
+    + if(trucks_required - round_down(trucks_required) > fleet.truck_rounding_threshold, 1, 0)
+Block.trucks_assigned [] "Trucks Assigned" =
+    max(min(if(fleet.round_trucks, trucks_rounded, trucks_required), fleet.max_trucks),
+        fleet.min_trucks)
+
+Block.fleet_productivity [bcm/h] "Fleet Productivity" =
+    min(loader_productivity, truck_productivity * trucks_assigned)
+
+Block.loader_hours [h] "Loader Hours" = volume / fleet_productivity
+Block.truck_hours [h] "Truck Hours" = loader_hours * trucks_assigned
+Block.wet_mass [wmt] "Wet Mass" = volume * material.in_situ_density_wet
+
+# Cost -------------------------------------------------------------------
+Block.loader_wear_rate [AUD/h] "Loader Wear Parts and Tyres" =
+    if(material.weathering == "Oxide", fleet.loader.wear_oxide,
+    if(material.weathering == "Transitional", fleet.loader.wear_transitional, fleet.loader.wear_fresh))
+Block.truck_wear_rate [AUD/h] "Truck Wear Parts and Tyres" =
+    if(material.weathering == "Oxide", fleet.truck.wear_oxide,
+    if(material.weathering == "Transitional", fleet.truck.wear_transitional, fleet.truck.wear_fresh))
+Block.loader_cost [AUD] "Loader Cost" = loader_hours * (fleet.loader.base_operating_rate + loader_wear_rate)
+Block.truck_cost [AUD] "Truck Cost" = truck_hours * (fleet.truck.base_operating_rate + truck_wear_rate)
+# Ancillary equipment works in proportion to loader hours (dozers, graders, water carts).
+Block.ancillary_cost [AUD] "Ancillary Equipment Cost" = loader_hours * fleet.ancillary_rate
+Block.load_and_haul_cost [AUD] "Load and Haul Cost" = loader_cost + truck_cost + ancillary_cost
+Block.load_and_haul_rate [AUD/bcm] "Load and Haul Cost per bcm" = load_and_haul_cost / volume
+
+# Fleet totals -------------------------------------------------------------
+Fleet.volume [bcm] "Volume" = sum(Block.volume by fleet)
+Fleet.loader_hours [h] "Loader Hours" = sum(Block.loader_hours by fleet)
+Fleet.truck_hours [h] "Truck Hours" = sum(Block.truck_hours by fleet)
+Fleet.cost [AUD] "Load and Haul Cost" = sum(Block.load_and_haul_cost by fleet)
+Fleet.cost_per_bcm [AUD/bcm] "Cost per bcm" = cost / volume
+Fleet.blocks [] "Blocks" = count(Block by fleet)
+Fleet.ancillary_rate [AUD/h] "Ancillary Cost per Loader Hour" = sum(FleetAncillary.cost_per_loader_hour by fleet)
+
+FleetAncillary.cost_per_loader_hour [AUD/h] "Cost per Loader Hour" = units_per_loader * equipment.operating_rate

@@ -81,10 +81,14 @@ Equipment,equipment_model,depreciation_months,Depreciation Period,integer,month,
 Equipment,equipment_model,ownership_rate,Ownership Rate,money,AUD/h,Annuity of capital less residual (correction C1).,cOwnership
 Equipment,equipment_model,mobilisation_cost,Mobilisation Cost,money,AUD,,Mob
 Equipment,equipment_model,demobilisation_cost,Demobilisation Cost,money,AUD,,Demob
-Equipment,equipment_model,maintenance_rate,Maintenance Rate,money,AUD/h,Parts and services excluding labour.,Maintenance
-Equipment,equipment_model,major_components_rate,Major Components Rate,money,AUD/h,By weathering.,Majors
-Equipment,equipment_model,get_rate,Ground Engaging Tools Rate,money,AUD/h,By weathering.,GET
-Equipment,equipment_model,tyre_rate,Tyre Rate,money,AUD/h,By weathering.,Tyres
+Equipment,equipment_model,minors_rate,Minor Repairs,money,AUD/h,Parts and services excluding labour.,Maintenance
+Equipment,equipment_model,majors_rate,Major Repairs,money,AUD/h,Major components.,Majors
+Equipment,equipment_model,attachment_rate,Attachments,money,AUD/h,,Attachments
+Equipment,equipment_model,oil_and_lubricants_rate,Oil and Lubricants,money,AUD/h,,Oil
+Equipment,equipment_model,wear_oxide,"Wear Parts and Tyres, Oxide",money,AUD/h,Ground engaging tools and tyres in oxide.,GET / Tyres
+Equipment,equipment_model,wear_transitional,"Wear Parts and Tyres, Transitional",money,AUD/h,Ground engaging tools and tyres in transitional rock.,GET / Tyres
+Equipment,equipment_model,wear_fresh,"Wear Parts and Tyres, Fresh",money,AUD/h,Ground engaging tools and tyres in fresh rock.,GET / Tyres
+Equipment,equipment_model,maintenance_rate,Maintenance Rate,money,AUD/h,"Calculated: minor and major repairs, attachments and oil.",Maintenance
 Equipment,equipment_model,fuel_burn,Fuel Burn,number,L/h,Average consumption when not from the haul profile.,l/h
 Equipment,equipment_model,operator_factor,Operator Labour Factor,number,h/h,,ProdLabourFactor / OpLabour
 Equipment,equipment_model,maintenance_labour_factor,Maintenance Labour Factor,number,h/h,,MechLabour

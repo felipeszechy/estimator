@@ -12,6 +12,7 @@ Status: Accepted, 14 December 2026
 8. Every cost lands in the Cost Fact table at one grain; every report aggregates from it.
 9. Time comes from Calendar Segments: weekly, monthly, quarterly or annual, mixed, with negative pre-project periods.
 10. Every user-facing word is British English.
+11. The model is never stale. Any change to an input, a reference, an override, a parameter or a reference table updates everything that depends on it before any value is shown, exported or issued, exactly as a spreadsheet in automatic mode. Reads recalculate pending changes first; the interface shows a value only once it is current; tests prove after random edits that incremental results equal a full recalculation; and the Check before Issue repeats that proof on the whole project.
 
 ## Quality attributes
 

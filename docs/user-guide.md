@@ -1,0 +1,177 @@
+# Estimator User Guide
+
+Estimator prices open-pit mining work (load and haul, drill and blast, labour, overheads, mobilisation) against a client's Schedule of Rates. Every value is recalculated the moment anything changes, every number can be traced back to its inputs, and every change is recorded.
+
+## Starting
+
+1. Unzip `Estimator-windows.zip` anywhere, for example `C:\Estimator`.
+2. Double-click `Estimator.exe`. Nothing needs to be installed: Python, the calculation engine and the interface are inside the file.
+3. Estimator opens in its own window (Microsoft Edge or Google Chrome in app mode). It runs only on your computer and never sends data anywhere.
+4. Close the window to stop Estimator. It stops by itself within a minute.
+
+On the start page you can open a project, create an empty project or create the **Granite Ridge** sample, which has invented data for exploring every feature. A file name without a folder is saved in `Documents\Estimator`.
+
+## Projects and the shared folder
+
+A project is one `.estimator` file. Keep it in the company's shared folder. When someone opens a project, Estimator writes a small `.lock` file next to it; anyone else who opens it then gets a message saying who has it open, and can open it read-only. A lock older than twelve hours, or left by a closed session on the same computer, is ignored.
+
+## The screens
+
+| Screen | What it is for |
+|---|---|
+| **Overview** | Totals, cost by period with scheduled volume, cost breakdown, checks and the Schedule of Rates at a glance. |
+| **Project and Calendar** | Name, client, currency and the calendar. |
+| **Model Grid** | Every table of the model, like a spreadsheet: inputs are white, calculated values blue, overrides amber, errors red. |
+| **Fleets** | Each fleet's loader and truck, hours, cost, and trucks required against trucks assigned for every block. Equipment hourly rates. Import of haulage simulation results. |
+| **Schedules** | Equipment, Manning, Diesel, Support Equipment and Miscellaneous Work schedules by period, and the Dayworks Rates. Export to Excel. |
+| **Rate Builder** | The client's Schedule of Rates priced from the estimate, cost recovery and Excel export. |
+| **Checks** | The checks that must pass before an estimate is issued. |
+| **Sensitivity** | Tornado, spider and Monte Carlo analysis on any input. |
+| **Versions** | Saved versions, review and issue, comparison and restoring. |
+| **Audit Trail** | Every change, who made it, when and why. |
+
+The top bar always shows whether every value is current, the time the last recalculation took, the sell value and whether the estimate is ready to issue.
+
+## Working in the Model Grid
+
+- Choose a table on the left. Use **Inputs** or **Calculated** to show only those columns, and **Find a key** to filter rows.
+- Select a cell and type to change an input; press Enter to confirm or Escape to cancel. F2 or Enter edits the cell; Backspace clears it and starts editing.
+- The grid works like Excel:
+
+  | Keys | Does |
+  |---|---|
+  | Arrows, Tab, Shift+Tab | Move one cell |
+  | Ctrl+arrows | Jump to the edge of the filled cells, or to the next filled cell |
+  | Home, End, Ctrl+Home, Ctrl+End | First or last column; first or last cell of the table |
+  | Page Up, Page Down (Alt for across) | Move a screen |
+  | Shift with any of these, or drag with the mouse, or Shift+click | Select a range |
+  | Click a column heading or a row key | Select the column or the row |
+  | Ctrl+A, Ctrl+Space, Shift+Space | Select the table, the column, the row |
+  | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste one cell or a range, to and from Excel; one value pasted on a range fills it |
+  | Ctrl+Enter while editing | Fill the selected range with what was typed |
+  | Delete | Clear the inputs in the range (on a calculated cell, remove its override) |
+  | Ctrl+Page Up, Ctrl+Page Down, Ctrl+Tab | Previous or next table |
+  | Ctrl+Shift++, Ctrl+- | Add a row; delete the selected rows |
+  | Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) | Undo and redo, on any page; also the arrows at the top right |
+
+  A paste, fill or clear is checked as a whole: if any value is refused (a value outside a list, a reference that does not exist, text in a number column), nothing changes and the message says which cells. Calculated cells under a paste are left as they are. The bar under the grid shows the count, sum and average of a selected range.
+
+  Undo and redo cover typed values, pastes, fills, clears, overrides, added and deleted rows, imports, the calendar, project settings and the Schedule of Rates, up to the last 200 steps since the project was opened. Each undo is a change of its own on the audit trail. Restoring a version clears them.
+- The bar above the grid shows the cell's reference and, for a calculated cell, its rule.
+- The panel on the right shows how the selected value is calculated, with every value it reads. Select any of them to go to it. Cells in the same row that feed the selected cell have a green outline. **Used by** lists the rules that read this field, and how many fields a change here recalculates.
+- **History of this row** lists every change to the row.
+- A calculated value can be replaced by an **override**: press Enter on it (or double-click), give the new value and a reason. The calculated value is kept and shown next to it. Press Delete on the cell, or use **Remove override**, to go back.
+- **Add row** and **Delete row** work on tables you fill in yourself. A row that is still used elsewhere (a fleet with blocks, for example) cannot be deleted.
+- **Import** reads rows from Excel or CSV. The first row names the columns, by field name or label, and must include **Key**. You can update matching rows and add new ones, or replace the table. A preview shows what will change before anything does. **Export** saves any table to Excel.
+
+The tables are grouped as in the estimating spreadsheets: Project Settings (with Shift Losses), Calendar, Resources (Labour, Equipment Model, Material Type), Load and Haul (Fleet, Fleet Ancillary Equipment), Drill and Blast (Blast Pattern, Drill String, Drill String Component, Pre-split Design), Mining Schedule, Support and Other Work (Support Equipment and Miscellaneous Activities), Overheads, and Tender Schedules (Dayworks Items, Responsibility Matrix, Notes).
+
+While you type a reference (a fleet, a labour position, an equipment model), the keys of that table are offered. A reference to a row that does not exist is refused.
+
+Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the others ending "by Period") combine items with periods; they are rebuilt automatically whenever items or periods change. Their grey reference columns, such as Operator Period, are filled in from other rows and cannot be typed.
+
+- A cell with a list shows a **▾** when it is selected or under the mouse, as in Excel: click it, press Alt+↓, double-click or start typing to open the list. Category columns such as Department, Scope or Group list the values already in use; a new one is accepted after you confirm it.
+- A cell that refers to another table (a position, fleet, material, pattern...) or has a fixed list opens a list of every allowed value, with its code and name; type part of the code or name to narrow it, then use the arrows and Enter or click. A value that is not in the list is never accepted. For a reference you can create the missing row where it belongs: Estimator asks for its key and name, adds it to its table and chooses it; fill in its inputs there.
+- Hover over any column heading, in any table of the app, to see what the column is, its unit and kind, the formula of a calculated column and what uses it. The text comes from docs/domain/field_help.csv, which can be edited.
+
+## How equipment, labour and utilisation work together
+
+- **Utilisation** is the scheduled hours less mechanical availability and the time lost every shift or every week (Shift Losses). Each equipment model can have its own **Mechanical Availability**; a blank uses the project's Default Mechanical Availability. An equipment model with no operating hours per month uses the scheduled hours at its own utilisation, and a blank operator factor is 1 ÷ its utilisation.
+- **Equipment hours by period** add up every kind of work: production (loaders, trucks, drills, pre-split drilling), ancillary equipment that works with each loader (dozers, graders, water carts, charged per loader hour), support equipment on site (light vehicles, service trucks, lighting plants) and miscellaneous work (clearing, topsoil, roads).
+- **Units on site** are the whole machines needed for those hours. Machines stay until the end of the project unless the model is set to demobilise them when not required. Each machine mobilised or demobilised is charged its mobilisation and demobilisation cost in that period.
+- **Ownership** is charged per hour worked (Variable) or per machine on site per month (Fixed). Hours below a machine's minimum paid hours are charged at the ownership rate.
+- **Maintenance** is minor repairs, major repairs, attachments and oil; **wear parts and tyres** depend on the weathering of the material (oxide, transitional, fresh). Support work uses the weathering chosen on the equipment model.
+- **Ownership rate** is an annuity at the effective monthly interest rate, (1 + annual rate)^(1/12) − 1, over the depreciation period. With both the current and final meter readings given, the period is the hours left divided by the monthly hours; otherwise it is the depreciation months.
+- **Drill string** components (bits, rods, shanks, hammers) have a life and resharpening cost for each weathering; each blast pattern and pre-split design takes the cost of its own weathering. Pre-split hole length allows for the hole angle.
+- **Trucks per block** are the trucks needed to keep the loader busy, within the fleet's minimum and maximum. When the fleet rounds trucks, a truck is added only when the fraction is above the fleet's **Round Up Above Fraction** (0 means any fraction adds a truck; 0.3 means 3.2 trucks become 3 and 3.4 become 4).
+- **Truck cycle** is spot, load, travel, dump and any other cycle time on the block (for example queueing given by a haulage simulation).
+- **Miscellaneous work** has a productivity (units of work per hour) and a team of equipment, each with a number of units; every machine in the team works the activity hours times its units.
+- A fixed number of **units on site** is set by overriding that cell with a reason; it then appears on the audit trail.
+- **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again. Headcount includes relief for leave (× (1 + leave loading)), so mandays, flights and camp count the people covering leave. A blank operator factor means 1 ÷ utilisation.
+- **Indirects** each have a basis: **Per Month** (monthly cost × months), **Per Manday** (unit rate × mandays), **Per Camp Manday** (unit rate × camp mandays) or **Per Person per Month** (unit rate × headcount × months), so camp, messing and per-person items follow manning.
+
+## Mine Plan
+
+The Mine Plan joins the two halves of the estimate in one table: the blocks, with their physical attributes and results (pit, stage, bench, material, weathering, destination, fleet, blast pattern; volume, cycle time, haul distance, cost per bcm), and the mining schedule by period.
+
+- **Show** chooses what the period columns hold: scheduled volume (an input), or any result by block and period such as wet mass, loader and truck hours, drill metres, explosives or load and haul cost.
+- **Filters** narrow the blocks by any attribute (tick one or more values) or by key; **Group by** adds a subtotal row for each pit, bench, material class, fleet or other attribute, which can be collapsed. **Periods** limits the columns to a range. **Block columns** chooses which block inputs and results are shown.
+- With scheduled volume shown, click a period cell and type: the block is scheduled in that period (a schedule row is added when there was none) and everything recalculates, as in a spreadsheet. Every change is kept on the audit trail. Double-click a cell, or click any result, to see it in the Model Grid with its calculation.
+- **Time-based results** under the blocks show by period what follows time rather than blocks: equipment on site and its fixed cost, manning, support equipment, miscellaneous work, indirects and establishment. Block filters do not apply to them; the period range does.
+- **Copy** puts the blocks shown on the clipboard to paste into Excel.
+
+## Drill and Blast
+
+One page for drilling and blasting: the blast patterns and pre-split designs with their main inputs and results (powder factor, drill yield, explosive and accessories cost per bcm, drill cost per metre, cost per square metre of wall), and below them the blocks that use them with drilling and blasting by period. Click a pattern or design to show only its blocks; double-click to edit it in the Model Grid. The table below works as the Mine Plan, grouped by blast pattern, and can show blasted volume, drill metres, drill and pre-split hours, explosives or drill and blast cost by period.
+
+## Schedules
+
+Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Model Grid. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.
+
+## Haulage simulation
+
+On the Fleets page, or in the Block table, **Import haulage simulation** reads the Excel or CSV export of a haul simulation. Columns such as Source.Mine, Source.Stage, Source.Bench, SourceParcel, Mining_volume, HaulageResult.Times.LoadedTravel, HaulageResult.Times.UnloadedTravel and HaulageResult.Distances.LoadedTravel are recognised, even when the header is split over two rows. Rows are matched to blocks by key, or by pit, stage, bench and material class; several rows on one block are averaged by volume. Before anything changes, the preview lists every change, the simulation rows that match no block and how many blocks keep their values. Distances in metres are converted to kilometres.
+
+## Calendar
+
+The calendar is any sequence of segments: weeks, months, quarters or years, each with a number of periods and a phase (Pre-project, Operations, Closure). Set the first period number below one to have pre-project periods (−3, −2, −1, then 1, 2, …; there is no period zero). A month, quarter or year that starts part-way through a month begins with a part period, labelled "(part)".
+
+The preview shows every period before you apply the calendar. When you apply it, scheduled quantities are shared onto the new periods by the days they overlap, so total volume does not change. Labour, support equipment, indirect and establishment items keep their period numbers: review them after a change.
+
+## Pricing
+
+Each Schedule of Rates item names the costs it recovers and the quantity it is paid on, for example load and haul cost of waste material per bank cubic metre of waste. The costs are: load and haul, drill and blast, labour, indirect, establishment, equipment fixed cost, equipment mobilisation, equipment demobilisation, support equipment and miscellaneous work. The quantities are: volume, wet mass, blasted volume, operating months, lump sum and the quantity of a miscellaneous activity. Costs can be narrowed by attributes such as material class, scope or fleet. Every cost must be recovered by exactly one item: the cost recovery table and the checks show anything missed or counted twice. The sell rate is the cost rate with overheads, insurance, contingency and margin applied. Each markup set chooses the margin basis: **On Cost** (cost × (1 + margin)) or **On Sell** (cost ÷ (1 − margin)).
+
+The **Mapping** panel of each item edits its sources, filters and quantity with pickers: add a cost source, narrow it by any attribute that cost carries, choose the quantity and its filter. The recovery table updates as you change it.
+
+## Checks
+
+| Code | Check | Severity |
+|---|---|---|
+| K01 | Every value is current (a full recalculation gives the same values) | Blocking |
+| K02 | No calculation errors | Blocking |
+| K03 | Scheduled volume equals block volume | Blocking |
+| K04 | Every scheduled quantity falls in a project period | Blocking |
+| K05 | Every cost is recovered by a Schedule of Rates item | Blocking |
+| K06 | No cost is recovered twice | Blocking |
+| K07 | Schedule of Rates revenue equals cost plus markup | Blocking |
+| K08 | Every Schedule of Rates item has a rate | Blocking |
+| K09 | No production in pre-project periods | Warning |
+| K10 | No block limited by its fleet's maximum trucks | Warning |
+| K11 | Overrides reviewed in the last 30 days | Warning |
+| K12 | Overrides in this version | Information |
+| K13 | Utilisation between 40% and 100% | Warning |
+| K14 | Every position that works equipment hours has an hourly cost | Warning |
+| K15 | Equipment works at least its minimum paid hours | Warning |
+| K16 | Every responsibility item names who supplies it | Warning |
+| K17 | Every timed cost (establishment, indirect, labour, support) falls in a project period | Blocking |
+| K18 | No operator factor below 1 ÷ utilisation | Warning |
+| K19 | No indirect item names equipment already in Support Equipment | Warning |
+
+Select a listed item in a check to go to it in the Model Grid.
+
+## Versions
+
+**Save version** freezes the inputs, overrides, results and checks, with a fingerprint of the content. A version moves from Draft to In Review to Issued. A version can be issued only when every blocking check passed when it was saved. An issued version can never change, and versions cannot be deleted.
+
+**Compare** any version with another or with the working copy: totals, a sell value bridge showing what moved the price, every rate and every input change. **Restore** makes an old version the working copy again; the current work is saved as a version first.
+
+## Sensitivity
+
+- **Tornado**: each driver at its low and high end, sorted by how much it moves the chosen result.
+- **Spider**: the result's change as each driver moves from −20% to +20%.
+- **Monte Carlo**: every driver varies at once, with a triangular distribution (low, most likely, high), sampled by Latin hypercube. The same seed always gives the same result. Shows P10, P50 and P90, the chance of exceeding the base estimate and which drivers explain the spread.
+
+Any input can be added as a driver. The analysis works on a copy of the model, so the project never changes. If anything changes after a run, the chart says so and asks you to run it again.
+
+## Audit trail
+
+Every input change, override, row added or deleted, import, calendar change and version event is recorded with the user, time, old and new values and the reason. The audit trail is protected by the database: it cannot be changed or deleted.
+
+## Files Estimator keeps
+
+| Where | What |
+|---|---|
+| Your `.estimator` files | Projects (a SQLite database) |
+| `%LOCALAPPDATA%\Estimator\estimator.log` | Messages from the last sessions, useful when reporting a problem |
+| `%LOCALAPPDATA%\Estimator\Browser` | The window's own browser profile |
