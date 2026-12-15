@@ -91,6 +91,12 @@ class RowIn(BaseModel):
     reason: str = ""
 
 
+class RowsDeleteIn(BaseModel):
+    entity: str
+    keys: list[str]
+    reason: str = ""
+
+
 class BrowseIn(BaseModel):
     kind: str
     start: str = ""
@@ -335,7 +341,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
 
     @app.post("/api/calendar")
     def set_calendar(body: CalendarIn, s: State = Depends(auth)):
-        """Preview or apply a calendar. Quantities keep their period numbers."""
+        """Preview or apply a calendar. Scheduled quantities are shared onto the new periods by days,
+        unless reallocate is off; period numbers typed elsewhere (start and end periods) are kept."""
         from .sample import period_rows
         cal = {"start": body.start, "first_number": body.first_number,
                "segments": [seg.model_dump() for seg in body.segments]}
@@ -351,6 +358,9 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 data = p.data()
                 moved = reallocate(data.get("BlockQuantity", []), data.get("Period", []), rows)
                 p.replace_entity("BlockQuantity", moved, "Quantities shared onto the new calendar by days")
+                if data.get("MiscQuantity"):
+                    misc = reallocate(data["MiscQuantity"], data.get("Period", []), rows, "activity", "quantity")
+                    p.replace_entity("MiscQuantity", misc, "Quantities shared onto the new calendar by days")
             p.replace_entity("Period", rows, body.reason or "Calendar changed")
             p.set_meta("calendar", cal, body.reason or "Calendar changed")
         t0 = time.perf_counter()
@@ -374,7 +384,9 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 cr = m.compiler.rules.get((name, f.name))
                 fields.append({"name": f.name, "label": f.label or humanise(f.name), "unit": f.unit, "kind": f.kind,
                                "target": f.target or None, "choices": list(f.choices) or None,
-                               "derived": bool(f.derived) or (f.kind == "ref" and m.schema[f.target].singleton),
+                               # Generated rows ("by Period") are built from their item and period: never typed.
+                               "derived": bool(f.derived) or (f.kind == "ref" and (m.schema[f.target].singleton
+                                                                                    or name in CROSS)),
                                "options": _ref_options(m, f),
                                "option_labels": _ref_option_labels(m, f),
                                "option_label_field": _label_field(m, f),
@@ -429,6 +441,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         spec = m.schema[entity]
         sl = slice(max(0, offset), max(0, offset) + max(1, min(limit, 20_000)))
         keys = t.keys[sl]
+        shown = set(keys)
         cols = {}
         for f in spec.fields.values():
             if f.kind in ("input", "calc"):
@@ -439,7 +452,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 ovs = m.overrides.get((entity, f.name), {})
                 cols[f.name] = {"values": vals, "errors": errs,
                                 "overrides": {k: {"reason": o.reason, "author": o.author, "set_at": o.set_at}
-                                              for k, o in ovs.items() if k in set(keys)}}
+                                              for k, o in ovs.items() if k in shown}}
             elif f.kind == "ref":
                 cols[f.name] = {"values": t.ref_keys[f.name][sl],
                                 "errors": {str(j): f"No {f.target} '{t.ref_keys[f.name][i]}'"
@@ -518,6 +531,13 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         t0 = time.perf_counter()
         p.delete_row(body.entity, body.key, body.reason)
         return _after_change(p, t0)
+
+    @app.post("/api/rows/delete")
+    def delete_rows(body: RowsDeleteIn, s: State = Depends(auth)):
+        p = s.require()
+        t0 = time.perf_counter()
+        n = p.delete_rows(body.entity, body.keys, body.reason)
+        return {**_after_change(p, t0), "deleted": n}
 
     # Results -----------------------------------------------------------------------------------
     @app.get("/api/summary")
@@ -681,7 +701,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         existing = {r["key"]: r for r in p.data().get(entity, [])}
         added = [r["key"] for r in rows if r["key"] not in existing]
         updated = [r["key"] for r in rows if r["key"] in existing]
-        removed = [k for k in existing if k not in {r["key"] for r in rows}] if body.mode == "replace" else []
+        incoming = {r["key"] for r in rows}
+        removed = [k for k in existing if k not in incoming] if body.mode == "replace" else []
         summary_ = {"rows": len(rows), "added": len(added), "updated": len(updated), "removed": len(removed),
                     "warnings": warnings}
         if body.preview:

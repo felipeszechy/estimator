@@ -62,6 +62,43 @@ def test_cannot_delete_a_row_in_use(project):
         project.delete_row("Fleet", fleet, "Try")
 
 
+def test_delete_several_rows_in_one_step(project):
+    keys = [r["key"] for r in project.data()["IndirectItem"]][:2]
+    order = [r["key"] for r in project.data()["IndirectItem"]]
+    before = project.model.value("Totals", "indirect_cost")
+    assert project.delete_rows("IndirectItem", keys, "Out of scope") == 2
+    assert project.model.tables["IndirectItem"].n == len(order) - 2
+    assert project.undo_state()["undo"] == "Delete 2 rows of IndirectItem"
+    project.undo()  # one Ctrl+Z puts every row back, in its place
+    assert [r["key"] for r in project.data()["IndirectItem"]] == order
+    assert project.model.value("Totals", "indirect_cost") == pytest.approx(before)
+
+
+def test_delete_several_rows_refuses_all_if_one_is_in_use(project):
+    fleets = [r["key"] for r in project.data()["Fleet"]]
+    with pytest.raises(ProjectError, match="Nothing was deleted"):
+        project.delete_rows("Fleet", fleets, "Try")
+    assert project.model.tables["Fleet"].n == len(fleets)
+
+
+def test_pasted_numbers_recalculate_like_a_full_rebuild(project):
+    blocks = [r["key"] for r in project.data()["Block"]][:4]
+    before = project.model.value("Totals", "total_cost")
+    n = project.set_values([("Block", k, "loaded_travel_time", "9,5") for k in blocks], "Paste")
+    assert n == 4 and project.model.value("Totals", "total_cost") > before
+    assert project.model.verify_against_full_recalculation() == []
+    project.undo()
+    assert project.model.value("Totals", "total_cost") == pytest.approx(before)
+
+
+def test_undo_of_a_new_setting_is_audited(project):
+    project.set_meta("reviewer", "J. Smith", "Reviewer named")
+    project.undo()
+    assert "reviewer" not in project.meta
+    last = project.audit(limit=1)[0]
+    assert last["action"] == "project_setting" and last["field"] == "reviewer" and last["reason"].startswith("Undo")
+
+
 def test_calculated_fields_need_an_override(project):
     with pytest.raises(ProjectError, match="override"):
         project.set_value("Totals", "Totals", "total_cost", 1)
@@ -132,6 +169,26 @@ def test_lock_blocks_a_second_user(project):
         assert ro.model.value("Totals", "total_cost") > 0
         with pytest.raises(ProjectError, match="read-only"):
             ro.set_value("MarkupSet", "MarkupSet", "margin", 1)
+
+
+def test_lock_blocks_a_second_window_of_the_same_user(project):
+    """Another Estimator process on this computer, for the same user, must not write alongside the first."""
+    import json
+    import subprocess
+    import sys
+    lock = project.path.with_name(project.path.name + ".lock")
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        holder = json.loads(lock.read_text(encoding="utf-8"))
+        lock.write_text(json.dumps({**holder, "pid": other.pid}), encoding="utf-8")
+        with pytest.raises(LockedError):
+            Project.open(project.path, author=holder["user"])
+        # Closing the project here leaves the other process's lock in place.
+        project.close()
+        assert json.loads(lock.read_text(encoding="utf-8"))["pid"] == other.pid
+    finally:
+        other.kill()
+        other.wait()
 
 
 def test_newer_file_format_is_refused(project):

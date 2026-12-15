@@ -107,7 +107,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 // Load data and reload whenever anything in the project changes.
 export function useData<T>(path: string | null, extra: unknown[] = []): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
   const { revision } = useApp()
-  const [data, setData] = useState<T | null>(null)
+  // Data is kept with the path it was read from: after the path changes (another table, another cell)
+  // nothing from the previous one is shown, while a reload of the same path keeps the old data until the new arrives.
+  const [got, setGot] = useState<{ path: string; data: T } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [n, setN] = useState(0)
@@ -119,7 +121,7 @@ export function useData<T>(path: string | null, extra: unknown[] = []): { data: 
       .get<T>(path)
       .then((d) => {
         if (live) {
-          setData(d)
+          setGot({ path, data: d })
           setError(null)
         }
       })
@@ -130,5 +132,6 @@ export function useData<T>(path: string | null, extra: unknown[] = []): { data: 
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, revision, n, ...extra])
-  return { data, error, loading, reload: () => setN((x) => x + 1) }
+  const data = path !== null && got?.path === path ? got.data : null
+  return { data, error: path ? error : null, loading, reload: () => setN((x) => x + 1) }
 }

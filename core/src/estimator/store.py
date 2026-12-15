@@ -255,7 +255,7 @@ class Project:
             raise ProjectError(f"{entity} has no field '{field}'")
         if f.kind == "calc":
             raise ProjectError(f"{entity}.{field} is calculated: set an override with a reason instead")
-        if f.derived:
+        if f.derived or (entity in CROSS and f.kind == "ref"):
             raise ProjectError(f"{entity}.{field} is filled in from other rows and cannot be typed")
         if isinstance(value, str) and not value.strip():
             value = None
@@ -298,11 +298,14 @@ class Project:
         self._writable()
         problems: list[str] = []
         checked: list[tuple[str, str, str, object]] = []
+        structural = False
         for entity, key, field, value in changes:
             try:
+                f, v = self._checked(entity, key, field, value)
                 self._row(entity, key)
-                _, v = self._checked(entity, key, field, value)
                 checked.append((entity, key, field, v))
+                if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS or f.kind in ("text", "ref"):
+                    structural = True
             except ProjectError as exc:
                 problems.append(f"{entity}[{key}].{field}: {exc}")
         if problems:
@@ -324,7 +327,13 @@ class Project:
             for (entity, key), row in rows.items():
                 self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
         if n:
-            self._reload()
+            # Numbers only: recalculate what depends on them, as one typed value does. Text and references
+            # can change which rows add up where, so then the whole model is rebuilt.
+            if structural:
+                self._reload()
+            else:
+                for entity, key, field, _ in olds:
+                    self.model.set_input(entity, key, field, rows[(entity, key)].get(field), self.author, reason)
             self._record(reason or f"{n} cells", [("values", olds)])
         return n
 
@@ -361,6 +370,40 @@ class Project:
             _audit(self.db, self.author, "delete_row", entity, "", key, row, None, reason)
         self._reload()
         self._record(f"Delete {entity} {key}", [("add_row", entity, row, pos[0] if pos else None, ovs)])
+
+    def delete_rows(self, entity: str, keys: list[str], reason: str) -> int:
+        """Delete several rows in one step: one check, one recalculation and one Ctrl+Z.
+        Nothing is deleted unless every row can be."""
+        self._writable()
+        if not reason.strip():
+            raise ProjectError("Deleting a row needs a reason")
+        keys = list(dict.fromkeys(keys))
+        if len(keys) == 1:
+            self.delete_row(entity, keys[0], reason)
+            return 1
+        gone = set(keys)
+        rows, problems = {}, []
+        for k in keys:
+            rows[k] = self._row(entity, k)
+            users = [f"{ent} {rk}" for ent, rk in self._referrers(entity, k) if not (ent == entity and rk in gone)]
+            if users:
+                problems.append(f"{entity} '{k}' is still used by {', '.join(users[:3])}"
+                                + (f" and {len(users) - 3} more" if len(users) > 3 else ""))
+        if problems:
+            raise ProjectError("Nothing was deleted. " + "; ".join(problems[:5])
+                               + (f" and {len(problems) - 5} more" if len(problems) > 5 else ""))
+        pos = dict(self.db.execute(f"SELECT key, position FROM row WHERE entity=? AND key IN "
+                                   f"({','.join('?' * len(keys))})", (entity, *keys)).fetchall())
+        all_ovs = [o for o in self.overrides() if o["entity"] == entity and o["key"] in gone]
+        with _tx(self.db):
+            for k in keys:
+                self.db.execute("DELETE FROM row WHERE entity=? AND key=?", (entity, k))
+                self.db.execute("DELETE FROM override WHERE entity=? AND key=?", (entity, k))
+                _audit(self.db, self.author, "delete_row", entity, "", k, rows[k], None, reason)
+        self._reload()
+        self._record(f"Delete {len(keys)} rows of {entity}",
+                     [("add_row", entity, rows[k], pos.get(k), [o for o in all_ovs if o["key"] == k]) for k in keys])
+        return len(keys)
 
     def set_override(self, entity: str, key: str, field: str, value: float, reason: str) -> None:
         self._writable()
@@ -610,6 +653,8 @@ class Project:
                 current = self.meta.get(name)
                 with _tx(self.db):
                     self.db.execute("DELETE FROM meta WHERE name=?", (name,))
+                    # Every change is in the audit trail, the undo of a new setting included.
+                    _audit(self.db, self.author, "project_setting", "Project", name, "", current, None, reason)
                 self._replayed.append(("meta", name, current))
             else:
                 self.set_meta(name, old, reason)
@@ -634,17 +679,21 @@ class Project:
             raise ProjectError(f"{entity} has no row '{key}'")
         return json.loads(r[0])
 
-    def _rows_referring_to(self, entity: str, key: str) -> list[str]:
+    def _referrers(self, entity: str, key: str) -> list[tuple[str, str]]:
+        """The (entity, key) of every typed row whose reference points to this row."""
         users = []
         for ent, spec in self.model.schema.entities.items():
             if ent in CROSS:
                 continue
             for name, f in spec.fields.items():
                 if f.kind == "ref" and f.target == entity:
-                    users += [f"{ent} {k}" for k, rk in zip(self.model.tables[ent].keys,
-                                                              self.model.tables[ent].ref_keys[name], strict=True)
+                    users += [(ent, k) for k, rk in zip(self.model.tables[ent].keys,
+                                                         self.model.tables[ent].ref_keys[name], strict=True)
                               if rk == key]
         return users
+
+    def _rows_referring_to(self, entity: str, key: str) -> list[str]:
+        return [f"{ent} {k}" for ent, k in self._referrers(entity, key)]
 
     def _reload(self) -> None:
         """Rebuild the model from the file. Used when rows are added, removed or regrouped."""
@@ -743,7 +792,9 @@ def _take_lock(path: Path, author: str) -> None:
             holder = json.loads(lp.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             holder = {}
-        same = holder.get("host") == me["host"] and holder.get("user") == author
+        # Only this very process may take its own lock again: a second Estimator window on the same
+        # computer, even for the same user, would otherwise write to the file alongside the first.
+        same = holder.get("host") == me["host"] and holder.get("user") == author and holder.get("pid") == me["pid"]
         stale = _is_stale(holder)
         if not (same or stale):
             raise LockedError(holder)
@@ -794,7 +845,8 @@ def _release_lock(path: Path, author: str) -> None:
     lp = _lock_path(path)
     try:
         holder = json.loads(lp.read_text(encoding="utf-8"))
-        if holder.get("user") == author and holder.get("host") == socket.gethostname():
+        if (holder.get("user") == author and holder.get("host") == socket.gethostname()
+                and holder.get("pid") in (None, os.getpid())):
             lp.unlink()
     except (OSError, ValueError):
         pass

@@ -294,13 +294,10 @@ export function ModelGrid() {
     const what = keys.length === 1 ? `${info?.label} ${keys[0]}` : `${keys.length} rows of ${info?.label} (${keys[0]} to ${keys[keys.length - 1]})`
     const r = await prompt.ask(`Delete ${what}`, [{ name: 'reason', label: 'Reason', required: true, multiline: true }])
     if (!r) return
-    let n = 0
-    for (const k of keys) {
-      const ok = await mutate(() => api.post('/api/row/delete', { entity, key: k, field: '', reason: r.reason }), keys.length === 1 ? `Row ${k} deleted` : undefined)
-      if (!ok) break
-      n++
-    }
-    if (keys.length > 1) toast(n === keys.length ? `${n} rows deleted` : `${n} of ${keys.length} rows deleted; the next could not be`, n !== keys.length)
+    // One request: every row is checked first, nothing is deleted unless all can be, and one Ctrl+Z puts them back.
+    const ok = await mutate(() => api.post('/api/rows/delete', { entity, keys, reason: r.reason }), keys.length === 1 ? `Row ${keys[0]} deleted` : `${keys.length} rows deleted`)
+    if (!ok) return
+    const n = keys.length
     setAnchor(null)
     setSel((s) => ({ ...s, row: Math.max(0, Math.min(rng.r0, rows.length - 1 - n)) }))
   }

@@ -51,6 +51,15 @@ def test_errors_are_explained(client):
     assert r.status_code == 400 and "reason" in r.json()["detail"]
 
 
+def test_generated_rows_cannot_be_retyped(client):
+    schema = client.get("/api/schema").json()
+    fp = next(e for e in schema if e["name"] == "FleetPeriod")
+    assert all(f["derived"] for f in fp["fields"] if f["kind"] == "ref")
+    key = client.get("/api/table/FleetPeriod?limit=1").json()["keys"][0]
+    r = client.post("/api/cell", json={"entity": "FleetPeriod", "key": key, "field": "period", "value": "P2"})
+    assert r.status_code == 400 and "filled in from other rows" in r.json()["detail"]
+
+
 def test_paste_and_clear_many_cells(client):
     keys = client.get("/api/table/Block?limit=3").json()["keys"]
     paste = [{"entity": "Block", "key": k, "field": "loaded_travel_time", "value": "7.5"} for k in keys]
@@ -113,10 +122,15 @@ def test_calendar_change_rebuilds_periods_and_flags_orphans(client):
 
 def test_calendar_change_reallocates_quantities(client):
     before = client.get("/api/summary").json()["totals"]["volume"]
+    misc_before = sum(client.get("/api/table/MiscQuantity").json()["columns"]["quantity"]["values"])
     r = client.post("/api/calendar", json={"start": "2025-10-01", "first_number": -3, "reason": "Quarterly",
                                            "segments": [{"granularity": "month", "periods": 3, "phase": "Pre-project"},
                                                         {"granularity": "quarter", "periods": 12}]}).json()
     assert abs(r["totals"]["volume"] - before) < 1
+    # Miscellaneous quantities move with the calendar too, so none is left on a period that changed meaning.
+    misc = client.get("/api/table/MiscQuantity").json()
+    assert sum(misc["columns"]["quantity"]["values"]) == pytest.approx(misc_before)
+    assert all(p in {x["key"] for x in r["periods"]} for p in misc["columns"]["period"]["values"])
     checks = {c["code"]: c for c in client.get("/api/checks").json()["checks"]}
     assert checks["K03"]["passed"] and checks["K04"]["passed"]
 

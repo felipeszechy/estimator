@@ -1,5 +1,11 @@
 import { useEffect, useRef } from 'react'
-import * as echarts from 'echarts'
+// Only the chart types and parts the pages use, so the application loads about a megabyte less script.
+import * as echarts from 'echarts/core'
+import { BarChart, LineChart, PieChart } from 'echarts/charts'
+import { DatasetComponent, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+
+echarts.use([BarChart, LineChart, PieChart, DatasetComponent, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent, CanvasRenderer])
 
 export const palette = ['#2563eb', '#f59e0b', '#12b76a', '#7c3aed', '#ef6820', '#0ea5e9', '#e11d48', '#64748b', '#0d9488', '#a16207', '#db2777', '#4f46e5']
 

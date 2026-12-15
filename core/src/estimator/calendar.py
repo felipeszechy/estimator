@@ -96,11 +96,14 @@ def period_for(periods: list[Period], d: date) -> Period | None:
     return None
 
 
-def reallocate(quantities: list[dict], old_periods: list[dict], new_periods: list[dict]) -> list[dict]:
+def reallocate(quantities: list[dict], old_periods: list[dict], new_periods: list[dict],
+               item: str = "block", measure: str = "volume") -> list[dict]:
     """Move scheduled quantities onto a new calendar, sharing each by the days it overlaps.
 
+    Works for any "something by period" input table: block volumes (item "block", measure "volume")
+    and miscellaneous quantities (item "activity", measure "quantity").
     Quantities in periods the new calendar does not cover keep their old period key, so the
-    checks report them instead of letting volume disappear. Total volume is unchanged.
+    checks report them instead of letting volume disappear. The total is unchanged.
     """
     def span(p: dict) -> tuple[date, date]:
         s = date.fromisoformat(p["start_date"])
@@ -110,9 +113,10 @@ def reallocate(quantities: list[dict], old_periods: list[dict], new_periods: lis
     new = [(p["key"], *span(p)) for p in new_periods]
     out: dict[tuple[str, str], float] = {}
     for q in quantities:
-        vol = float(q.get("volume") or 0)
+        vol = float(q.get(measure) or 0)
+        it = q[item]
         if q["period"] not in old:
-            out[(q["block"], q["period"])] = out.get((q["block"], q["period"]), 0) + vol
+            out[(it, q["period"])] = out.get((it, q["period"]), 0) + vol
             continue
         s, e = old[q["period"]]
         total_days = (e - s).days + 1
@@ -121,8 +125,8 @@ def reallocate(quantities: list[dict], old_periods: list[dict], new_periods: lis
             overlap = (min(e, ne) - max(s, ns)).days + 1
             if overlap > 0:
                 share = vol * overlap / total_days
-                out[(q["block"], key)] = out.get((q["block"], key), 0) + share
+                out[(it, key)] = out.get((it, key), 0) + share
                 placed += share
         if vol - placed > 1e-9:
-            out[(q["block"], q["period"])] = out.get((q["block"], q["period"]), 0) + vol - placed
-    return [{"key": f"{b}|{p}", "block": b, "period": p, "volume": round(v, 6)} for (b, p), v in out.items()]
+            out[(it, q["period"])] = out.get((it, q["period"]), 0) + vol - placed
+    return [{"key": f"{b}|{p}", item: b, "period": p, measure: round(v, 6)} for (b, p), v in out.items()]
