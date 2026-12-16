@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import hashlib
 import io
 import json
@@ -36,6 +37,8 @@ from .filedialog import choose as choose_file
 from .mineplan import build_mine_plan, build_mine_plan_binary
 from .pricing import RF_INDICES, SPLIT_BY, build_rates, expand_item, mapping_options, preview_item
 from .results import summary
+from .review import Cancelled as ReviewCancelled
+from .review import override_impact, waterfall
 from .safety import backup_folder, list_backups, take_backup
 from .sample import sample_project
 from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
@@ -908,6 +911,68 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         da, ra = side(a)
         db, rb = side(b)
         return compare(da, ra, db, rb)
+
+    # Review jobs: a waterfall between two versions, and the effect of each override. Both build and
+    # recalculate models many times, so they run on their own thread with progress, like Monte Carlo.
+    review_jobs: dict[str, dict] = {}
+
+    def _review_job(total: int, fn) -> dict:
+        import threading
+        for j in [x for x, v in review_jobs.items() if v["state"] != "running"]:
+            review_jobs.pop(j)
+        job = {"id": secrets.token_hex(6), "state": "running", "done": 0, "total": total, "stop": False,
+               "result": None, "error": None, "started": time.time()}
+        review_jobs[job["id"]] = job
+
+        def tick(done: int, of: int) -> bool:
+            job["done"], job["total"] = done, of
+            return not job["stop"]
+
+        def work():
+            try:
+                job["result"] = _clean(fn(tick))
+                job["state"] = "done"
+            except ReviewCancelled:
+                job["state"] = "stopped"
+            except Exception as exc:
+                job["state"] = "failed"
+                job["error"] = str(exc)
+        threading.Thread(target=work, daemon=True).start()
+        return {"id": job["id"]}
+
+    @app.post("/api/review/waterfall/start")
+    def start_waterfall(a: str, b: str = "working", s: State = Depends(auth)):
+        p = s.require()
+
+        def doc(x: str) -> dict:
+            if x == "working":
+                return p.document()
+            return copy.deepcopy(p.version_document(int(x)))
+        da, db = doc(a), doc(b)
+        return _review_job(1, lambda tick: waterfall(da, db, tick))
+
+    @app.post("/api/review/overrides/start")
+    def start_override_impact(s: State = Depends(auth)):
+        p = s.require()
+        ovs = p.overrides()
+        first = prepare(p.model)
+        return _review_job(len(ovs), lambda tick: override_impact(p.model, ovs, tick, start=first))
+
+    @app.get("/api/review/jobs/{job_id}")
+    def review_job(job_id: str, s: State = Depends(auth)):
+        job = review_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "No such job")
+        took = time.time() - job["started"]
+        left = took / job["done"] * (job["total"] - job["done"]) if job["done"] else None
+        return {k: job[k] for k in ("id", "state", "done", "total", "result", "error")} | {"seconds_left": left}
+
+    @app.post("/api/review/jobs/{job_id}/stop")
+    def stop_review_job(job_id: str, s: State = Depends(auth)):
+        job = review_jobs.get(job_id)
+        if job:
+            job["stop"] = True
+        return {"ok": True}
 
     @app.get("/api/audit")
     def audit(limit: int = 500, entity: str | None = None, key: str | None = None, s: State = Depends(auth)):

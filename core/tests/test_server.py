@@ -439,3 +439,31 @@ def test_monte_carlo_runs_in_the_background_and_stops(client):
             break
         _t.sleep(0.05)
     assert st["state"] == "stopped"
+
+
+def test_review_jobs_waterfall_and_override_impact(client):
+    import time as _t
+
+    def wait(job):
+        for _ in range(600):
+            st = client.get(f"/api/review/jobs/{job}").json()
+            if st["state"] != "running":
+                return st
+            _t.sleep(0.05)
+        return st
+    first = client.post("/api/versions", json={"label": "Base"}).json()["number"]
+    r = client.post("/api/cell", json={"entity": "OperatingParameters", "key": "OperatingParameters",
+                                       "field": "diesel_price", "value": 1.95, "reason": "quote"})
+    assert r.status_code == 200, r.text
+    st = wait(client.post(f"/api/review/waterfall/start?a={first}&b=working").json()["id"])
+    assert st["state"] == "done", st["error"]
+    w = st["result"]
+    walked = w["start"]["total_cost"] + sum(s["total_cost_change"] or 0 for s in w["steps"])
+    assert abs(walked - w["end"]["total_cost"]) < 1
+    blk = client.get("/api/table/Block?limit=1").json()["keys"][0]
+    r = client.post("/api/override", json={"entity": "Block", "key": blk, "field": "trucks_assigned", "value": 9,
+                                           "reason": "client limit"})
+    assert r.status_code == 200, r.text
+    st = wait(client.post("/api/review/overrides/start").json()["id"])
+    assert st["state"] == "done", st["error"]
+    assert st["result"]["overrides"] and all("calculated" in o for o in st["result"]["overrides"])

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { api } from '../api'
 import type { Version } from '../api'
 import { Chart } from '../components/Chart'
+import { OverrideImpact, Waterfall } from '../components/Review'
 import { Card, Status, usePrompt } from '../components/ui'
 import { money, num, pct, smart, when } from '../format'
 import { useApp, useData } from '../state'
@@ -138,6 +139,7 @@ export function Versions() {
                   </div>
                   <div>{bridge && <Chart option={bridge} className="chart" />}<div className="small muted">Sell value bridge: what moved the price between the two.</div></div>
                 </div>
+                <Waterfall a={left} b={b} names={name} />
                 <h3 style={{ margin: '6px 0 0', fontSize: 14 }}>Rates</h3>
                 <table className="t">
                   <thead><tr><th>Item</th><th>Description</th><th>Unit</th><th className="num">Sell Rate before</th><th className="num">after</th><th className="num">%</th><th className="num">Amount difference</th></tr></thead>
@@ -168,6 +170,9 @@ export function Versions() {
             )}
           </Card>
         )}
+        <Card title="Overrides: typed against calculated" hint="what each override changes, so a reviewer sees which ones matter">
+          <OverrideImpact />
+        </Card>
       </div>
       {prompt.node}
     </div>
