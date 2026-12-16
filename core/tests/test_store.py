@@ -322,3 +322,46 @@ def test_rows_added_and_deleted_patch_the_model_in_place(project):
     _same_as_reloaded(project)
     project.redo()
     _same_as_reloaded(project)
+
+
+def test_file_safety_copies_lock_and_revert(tmp_path, monkeypatch):
+    from estimator import safety
+    from estimator.store import Project
+    from estimator.sample import sample_project
+    monkeypatch.setenv("ESTIMATOR_BACKUPS", str(tmp_path / "copies"))
+    folder = tmp_path / "Dropbox" / "Jobs"
+    folder.mkdir(parents=True)
+    path = folder / "Job.estimator"
+    p = Project.create(path, sample_project(), author="tester")
+    p.backups.wait()
+    assert len(safety.list_backups(path)) == 1          # a copy when it opens
+    info = p.file_safety()
+    assert info["sync"] == "Dropbox" and info["conflicts"] == []
+    (folder / "Job (Felipe's conflicted copy 2026-12-16).estimator").write_bytes(b"")
+    (folder / "Job v2.estimator").write_bytes(b"")
+    assert p.file_safety()["conflicts"] == ["Job (Felipe's conflicted copy 2026-12-16).estimator"]
+    # Revert one audit line: the value comes back, and a later change blocks reverting the earlier one.
+    blk = p.model.tables["Block"].keys[0]
+    before = p._row("Block", blk).get("loaded_haul_distance")
+    p.set_value("Block", blk, "loaded_haul_distance", 2.5, "t")
+    first = p.audit(limit=1)[0]["id"]
+    p.revert(first)
+    assert p._row("Block", blk).get("loaded_haul_distance") == before
+    p.set_value("Block", blk, "loaded_haul_distance", 2.6, "t")
+    p.set_value("Block", blk, "loaded_haul_distance", 2.7, "t")
+    import pytest
+    from estimator.store import ProjectError
+    with pytest.raises(ProjectError):
+        p.revert(p.audit(limit=2)[1]["id"])
+    # Another computer takes the project over: this window turns read-only instead of writing over it.
+    import json
+    lock = path.with_name(path.name + ".lock")
+    lock.write_text(json.dumps({"user": "someone", "host": "OTHER-PC", "pid": 1, "at": "2099-01-01T00:00:00+00:00"}))
+    p._lock_seen = 0
+    with pytest.raises(ProjectError, match="read-only"):
+        p.set_value("Block", blk, "loaded_haul_distance", 2.8, "t")
+    assert p.read_only
+    lock.unlink()
+    p.close()
+    safety.take_backup(path)
+    assert len(safety.list_backups(path)) >= 2

@@ -13,6 +13,7 @@ import io
 import json
 import math
 import secrets
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ from .filedialog import choose as choose_file
 from .mineplan import build_mine_plan, build_mine_plan_binary
 from .pricing import RF_INDICES, SPLIT_BY, build_rates, expand_item, mapping_options, preview_item
 from .results import summary
+from .safety import backup_folder, list_backups, take_backup
 from .sample import sample_project
 from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
 from .sensitivity import Cancelled, Driver, default_drivers, monte_carlo, prepare, spider, tornado
@@ -319,6 +321,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     @app.post("/api/heartbeat")
     def heartbeat(s: State = Depends(auth)):
         s.last_seen = time.monotonic()
+        if s.project is not None:
+            s.project.renew_lock()
         return {"ok": True}
 
     # Session and files -------------------------------------------------------------------
@@ -346,6 +350,44 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         _close(s)
         s.project = Project.open(resolve_path(body.path), author=s.author, read_only=body.read_only)
         return _project_info(s.project)
+
+    @app.get("/api/file-safety")
+    def file_safety(s: State = Depends(auth)):
+        p = s.require()
+        return {**p.file_safety(), "copies": list_backups(p.path)[:40]}
+
+    @app.post("/api/file-safety/backup")
+    def backup_now(s: State = Depends(auth)):
+        p = s.require()
+        got = take_backup(p.path)
+        if not got:
+            raise HTTPException(400, "The copy could not be made")
+        return {**p.file_safety(), "copies": list_backups(p.path)[:40]}
+
+    @app.post("/api/file-safety/open-copy")
+    def open_copy(body: OpenIn, s: State = Depends(auth)):
+        """Open one of the automatic copies: it is copied next to the project under a new name (the project
+        itself is left as it is) and that copy is opened."""
+        p = s.require()
+        src = Path(body.path)
+        if src.resolve().parent != backup_folder(p.path).resolve() or not src.exists():
+            raise HTTPException(400, "That is not one of this project's copies")
+        stamp = src.stem
+        dest = p.path.with_name(f"{p.path.stem} (copy of {stamp}).estimator")
+        n = 1
+        while dest.exists():
+            n += 1
+            dest = p.path.with_name(f"{p.path.stem} (copy of {stamp}, {n}).estimator")
+        shutil.copyfile(src, dest)
+        _close(s)
+        s.project = Project.open(dest, author=s.author)
+        return _project_info(s.project)
+
+    @app.post("/api/audit/{audit_id}/revert")
+    def revert(audit_id: int, s: State = Depends(auth)):
+        p = s.require()
+        done = p.revert(audit_id)
+        return {"done": done, "summary": _summary(p)}
 
     @app.post("/api/project/new")
     def new_project(body: NewIn, s: State = Depends(auth)):
@@ -1077,7 +1119,8 @@ def _project_info(p: Project) -> dict:
     return {"path": str(p.path), "name": meta.get("name", p.path.stem), "client": meta.get("client", ""),
             "currency": meta.get("currency", "AUD"), "calendar": meta.get("calendar"), "note": meta.get("note", ""),
             "read_only": p.read_only, "author": p.author, "versions": len(p.versions()),
-            "created_at": meta.get("created_at"), "created_by": meta.get("created_by")}
+            "created_at": meta.get("created_at"), "created_by": meta.get("created_by"),
+            "safety": p.file_safety()}
 
 
 def _summary(p: Project) -> dict:

@@ -486,3 +486,4 @@ th[data-tip], th { cursor: help; }
 .t.mv td.num, .t.mv th.num { overflow: hidden; text-overflow: ellipsis; }
 .t.mv thead tr:last-child th { white-space: normal; word-break: break-word; vertical-align: bottom; }
 .t.mv .hpad { padding: 0 !important; border: 0 !important; background: transparent !important; }
+.badge.click { cursor: pointer; }

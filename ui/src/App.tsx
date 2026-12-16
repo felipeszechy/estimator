@@ -109,6 +109,11 @@ export function App() {
           <h1>{p.name}</h1>
           <span className="sub">{p.client}</span>
           {p.read_only && <span className="badge warn">Read-only</span>}
+          {p.safety?.sync && <span className="badge click" title={p.safety.advice + ' Automatic copies are kept on this computer (Project and Calendar, File safety).'} onClick={() => go('settings')}>{p.safety.sync}</span>}
+          {!!p.safety?.conflicts.length && (
+            <span className="badge bad click" title={`${p.safety.sync || 'A sync service'} made ${p.safety.conflicts.length === 1 ? 'a conflicted copy' : 'conflicted copies'} of this project: ${p.safety.conflicts.join(', ')}. Two computers changed it at once; check which holds the work you want.`}
+              onClick={() => go('settings')}>{p.safety.conflicts.length} conflicted {p.safety.conflicts.length === 1 ? 'copy' : 'copies'}</span>
+          )}
           <span className="spacer" />
           <span className="row small muted" title="Every value shown reflects every input and override">
             <span className={'status-dot' + (busy || !current ? ' busy' : '')} />

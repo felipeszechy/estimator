@@ -65,6 +65,7 @@ export interface ProjectInfo {
   client: string
   currency: string
   read_only: boolean
+  safety?: FileSafety
   author: string
   versions: number
   note: string
@@ -72,6 +73,16 @@ export interface ProjectInfo {
   created_by?: string
   calendar?: { start: string; first_number: number; segments: { granularity: string; periods: number; phase: string }[] }
 }
+export interface FileSafety {
+  sync: string
+  conflicts: string[]
+  backup_folder: string
+  backups: number
+  last_backup: string | null
+  advice: string
+  copies?: { file: string; name: string; at: string; size: number }[]
+}
+
 export interface Session {
   app_version: string
   author: string

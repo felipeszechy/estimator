@@ -19,8 +19,9 @@ import json
 import os
 import socket
 import sqlite3
+import time
 import zlib
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -33,11 +34,13 @@ from .engine import Model
 from .engine.runtime import Override
 from .migrations import upgrade_document
 from .results import summary
+from .safety import Backups, file_safety
 
 SCHEMA_VERSION = 4
 
 STATUSES = ("Draft", "In Review", "Issued")
-LOCK_STALE_AFTER = timedelta(hours=12)
+LOCK_STALE_AFTER = timedelta(minutes=30)  # an open window renews its lock every few minutes
+LOCK_RENEW_AFTER = timedelta(minutes=5)
 
 # Changes to these alter which rows exist, so the model is rebuilt from the file.
 # Blocks are left out: a number typed on a block never changes which rows exist (its fleet, a reference, does),
@@ -142,7 +145,12 @@ class Project:
         self._replaying = False
         self._group: list | None = None
         self._replayed: list = []
+        self._lock_seen = 0.0
         self._reload()
+        # A copy on this computer when the project opens, then every few minutes while it changes.
+        self.backups = None if read_only else Backups(path)
+        if self.backups:
+            self.backups.start()
 
     # Opening and closing ------------------------------------------------------------
     @classmethod
@@ -200,9 +208,23 @@ class Project:
             raise
 
     def close(self) -> None:
+        if self.backups:
+            self.backups.wait()
+        if not self.read_only:
+            self._compact()
         self.db.close()
         if not self.read_only:
             _release_lock(self.path, self.author)
+
+    def _compact(self) -> None:
+        """Give back the space of deleted data when it is more than a quarter of a sizeable file."""
+        try:
+            pages = self.db.execute("PRAGMA page_count").fetchone()[0]
+            free = self.db.execute("PRAGMA freelist_count").fetchone()[0]
+            if pages > 2000 and free > pages / 4:
+                self.db.execute("VACUUM")
+        except sqlite3.Error:
+            pass
 
     def __enter__(self) -> Project:
         return self
@@ -871,6 +893,93 @@ class Project:
     def _writable(self) -> None:
         if self.read_only:
             raise ProjectError("This project is open read-only")
+        self._check_lock()
+        if self.backups:
+            self.backups.touch()
+
+    def _check_lock(self) -> None:
+        """Before a change, make sure the lock is still this window's. A computer that slept for a long time
+        may find that another computer has taken the project over (through a shared or synced folder):
+        then this window turns read-only rather than write over the other's work."""
+        now = time.monotonic()
+        if now - self._lock_seen < 2:
+            return
+        self._lock_seen = now
+        lp = _lock_path(self.path)
+        try:
+            holder = json.loads(lp.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            holder = None
+        except (OSError, ValueError):
+            return
+        mine = holder is not None and holder.get("user") == self.author and \
+            holder.get("host") == socket.gethostname() and holder.get("pid") in (None, os.getpid())
+        if holder is None:
+            with suppress(LockedError):
+                _take_lock(self.path, self.author)
+            return
+        if not mine:
+            self.read_only = True
+            raise ProjectError(f"{self.path.name} was opened by {holder.get('user')} on {holder.get('host')} "
+                               f"at {holder.get('at')}. This window is now read-only so the two do not write over "
+                               "each other; close it and open the project again to see their changes.")
+
+    def renew_lock(self) -> None:
+        """Keep the lock fresh while the window is open, so a lock left by a computer that went away
+        is known to be stale after LOCK_STALE_AFTER."""
+        if self.read_only:
+            return
+        lp = _lock_path(self.path)
+        try:
+            holder = json.loads(lp.read_text(encoding="utf-8"))
+            at = datetime.fromisoformat(holder["at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if holder.get("host") == socket.gethostname() and holder.get("pid") in (None, os.getpid()) \
+                and datetime.now(UTC) - at > LOCK_RENEW_AFTER:
+            lp.write_text(json.dumps({**holder, "at": _now()}), encoding="utf-8")
+
+    REVERTIBLE = ("input", "set_value", "override", "add_row", "delete_row")
+
+    def revert(self, audit_id: int, reason: str = "") -> str:
+        """Put back what one line of the audit trail changed, as a new change (audited, and undone with
+        Ctrl+Z like any other). Refused when the cell has changed again since, so a later change is never
+        lost without being seen."""
+        self._writable()
+        r = self.db.execute("SELECT action, entity, field, key, old, new FROM audit WHERE id=?", (audit_id,)).fetchone()
+        if not r:
+            raise ProjectError(f"No audit line {audit_id}")
+        action, entity, field, key, old, new = r
+        old = None if old is None else json.loads(old)
+        new = None if new is None else json.loads(new)
+        why = reason or f"Revert audit line {audit_id}"
+        if action not in self.REVERTIBLE:
+            raise ProjectError(f"A '{action.replace('_', ' ')}' line cannot be reverted from the audit trail")
+        if action in ("input", "set_value"):
+            now = self._row(entity, key).get(field)
+            if now != new and not (isinstance(now, int | float) and isinstance(new, int | float)
+                                   and abs(now - new) < 1e-12):
+                raise ProjectError(f"{entity} {key} {field} has changed again since (now {now!r}); "
+                                   "revert the later line first")
+            self.set_value(entity, key, field, old, why)
+            return f"{entity} {key} {field} put back to {old!r}"
+        if action == "override":
+            o = self._override(entity, key, field)
+            if not o or abs(float(o["value"]) - float(new)) > 1e-12:
+                raise ProjectError(f"The override on {entity} {key} {field} has changed since")
+            self.remove_override(entity, key, field, why)
+            return f"Override on {entity} {key} {field} removed"
+        if action == "add_row":
+            self.delete_row(entity, key, why)
+            return f"{entity} {key} deleted"
+        # delete_row: the row comes back, as it was.
+        if self.db.execute("SELECT 1 FROM row WHERE entity=? AND key=?", (entity, key)).fetchone():
+            raise ProjectError(f"{entity} {key} is there again")
+        self.add_row(entity, old, why)
+        return f"{entity} {key} added back"
+
+    def file_safety(self) -> dict:
+        return file_safety(self.path, self.backups)
 
     def _row(self, entity: str, key: str) -> dict:
         r = self.db.execute("SELECT data FROM row WHERE entity=? AND key=?", (entity, key)).fetchone()
