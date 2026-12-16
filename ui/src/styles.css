@@ -460,3 +460,11 @@ th[data-tip], th { cursor: help; }
 .t.mineplan td.otherfleet { color: #64748b; }
 .t.mineplan tr.tsect-fleet td { background: #eef3fb; }
 .t.mineplan tr.fleethead td { background: #f6f8fc; }
+.qchart { flex: 0 0 300px; display: flex; flex-direction: column; border-top: 2px solid var(--primary-soft, #dbe6fd); background: var(--card, #fff); min-height: 0; }
+.qchart-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-size: 12px; border-bottom: 1px solid #eef1f5; }
+.qchart-bar label { display: inline-flex; align-items: center; gap: 4px; }
+.qchart-bar .seg button { display: inline-flex; align-items: center; gap: 3px; }
+.qchart-body { flex: 1; min-height: 0; }
+.ctxmenu { position: fixed; z-index: 1000; background: #fff; border: 1px solid #d0d5dd; border-radius: 6px; box-shadow: 0 6px 18px rgba(16,24,40,.14); padding: 3px; min-width: 240px; max-width: 360px; }
+.ctxmenu button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: 0; padding: 5px 8px; font-size: 12px; border-radius: 4px; cursor: pointer; }
+.ctxmenu button:hover { background: var(--primary-soft, #eef4ff); }

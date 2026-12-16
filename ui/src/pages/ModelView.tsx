@@ -6,7 +6,7 @@
 // One row per schedule item (a block: bench, material, weathering...). The schedule moves the physical base
 // to the time base and back. Every value is read from the same tables as the Database view, and a change typed
 // here recalculates everything.
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Filter, Sigma, X } from 'lucide-react'
+import { BarChart3, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Filter, Sigma, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKey, ReactNode } from 'react'
 import { api } from '../api'
@@ -15,6 +15,8 @@ import type { AuditTarget } from '../components/AuditPanel'
 import { CellAudit, SidePanel, useAuditor } from '../components/AuditPanel'
 import { ScheduleImport } from '../components/ScheduleImport'
 import { PickMenu } from '../components/PickMenu'
+import type { ChartSpec } from '../components/QuickChart'
+import { QuickChart } from '../components/QuickChart'
 import { usePrompt } from '../components/ui'
 import { num, smart, unitLabel } from '../format'
 import { useApp, useData, useKept, useKeptScroll } from '../state'
@@ -116,6 +118,14 @@ const unitText = (u: string, cur: string) => (u === 'AUD' ? cur : unitLabel(u))
 // A cell of the grid: its item and its column, 'p:<period index>' for the schedule or 'f:<field>' for a physical.
 type Edit = { row: string; col: string; text: string }
 
+// What a chart shows: items' schedule by period (split by a level), rows by period, or a physical across the items.
+type ChartSrc =
+  | { kind: 'sched'; title: string; rows: string[] }
+  | { kind: 'series'; title: string; unit: string; series: { name: string; values: (number | null)[] }[]; adds: boolean }
+  | { kind: 'field'; col: string; title: string; rows: string[] }
+  | { kind: 'bars'; title: string; unit: string; labels: string[]; values: (number | null)[] }
+type MenuItem = { label: string; run: () => void }
+
 // A group of items at one level of the grouping (Pit, then Bench, then Fleet...), with the groups or items inside it.
 interface GroupNode { path: string; attr: string; value: string; depth: number; rows: Row[]; children: GroupNode[] }
 const SEP = '\u241f'
@@ -168,6 +178,10 @@ export function ModelView() {
   const [showAll, setShowAll] = useKept('mv.showAll', false)
   const [hideEmpty, setHideEmpty] = useKept('mv.hideEmpty', false)
   const [byFleet, setByFleet] = useKept('mv.byFleet', false)
+  // The chart under the grid, and the right-click menu that opens it.
+  const [chartSrc, setChartSrc] = useState<ChartSrc | null>(null)
+  const [chartSplit, setChartSplit] = useKept('mv.chartSplit', '')
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   // Sections of the time-based rows that are folded.
   const [tfold, setTfold] = useKept<Set<string>>('mv.tfold', new Set())
   // The cell the auditor explains.
@@ -176,9 +190,14 @@ export function ModelView() {
   const settled = useRef(false)
   const gridRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const close = (e: MouseEvent) => document.querySelectorAll('details.fmenu[open]').forEach((d) => { if (!d.contains(e.target as Node)) d.removeAttribute('open') })
+    const close = (e: MouseEvent) => {
+      document.querySelectorAll('details.fmenu[open]').forEach((d) => { if (!d.contains(e.target as Node)) d.removeAttribute('open') })
+      if (!(e.target as HTMLElement).closest?.('.ctxmenu')) setMenu(null)
+    }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
   }, [])
 
   const view = useMemo(() => {
@@ -434,6 +453,102 @@ export function ModelView() {
   }
 
   const colClass = (c: number) => (focus.col === c ? ' xcol' : '')
+
+  // Charts: one click (right-click, or the Chart button) from what is on screen to a picture of it.
+  const splitBy = (rows: Row[], attr: string) => {
+    const by = new Map<string, Row[]>()
+    for (const r of rows) { const k = attr ? (attr === 'fleet' && r.fleets?.length > 1 ? r.fleets.join('+') : r.attrs[attr] || '(blank)') : 'All'; if (!by.has(k)) by.set(k, []); by.get(k)!.push(r) }
+    return [...by.entries()].sort((a, b) => naturalSort(attr)(a[0], b[0]))
+  }
+  const chartSpec: ChartSpec | null = (() => {
+    if (!chartSrc) return null
+    const labels = view.cols.map((c) => data.periods[c].label)
+    if (chartSrc.kind === 'bars') return { title: chartSrc.title, unit: unitText(chartSrc.unit, cur), axis: 'items', labels: chartSrc.labels, adds: false, series: [{ name: chartSrc.title, values: chartSrc.values }] }
+    if (chartSrc.kind === 'series') return { title: chartSrc.title, unit: unitText(chartSrc.unit, cur), axis: 'period', labels, adds: chartSrc.adds, series: chartSrc.series.map((x) => ({ name: x.name, values: view.cols.map((c) => x.values[c]) })) }
+    const rows = chartSrc.rows.map(rowOf).filter((r): r is Row => !!r)
+    if (chartSrc.kind === 'sched') {
+      return { title: chartSrc.title, unit: unitText(m.unit, cur), axis: 'period', labels, adds: ADDS.has(m.unit),
+        series: splitBy(rows, chartSplit).map(([name, rs]) => ({ name, values: view.cols.map((c) => sum(rs.map((r) => r.values[c]))) })) }
+    }
+    const f = colOf(chartSrc.col)
+    if (!f) return null
+    const adds = ADDS.has(f.unit) && !PER_LOAD.has(f.field)
+    if (!chartSplit) return { title: chartSrc.title, unit: unitText(f.unit, cur), axis: 'items', labels: rows.map((r) => r.key), adds, series: [{ name: f.label, values: rows.map((r) => pv(r, f) ?? null) }] }
+    // By a level: the sum of a quantity, or the volume-weighted average of a rate, time or distance.
+    const groups = splitBy(rows, chartSplit)
+    const agg = (rs: Row[]) => {
+      if (adds) return sum(rs.map((r) => pv(r, f)))
+      const w = rs.map((r) => (pv(r, f) === null || pv(r, f) === undefined ? 0 : sum(view.cols.map((c) => r.values[c])) || 0))
+      const tw = sum(w)
+      return tw ? sum(rs.map((r, i) => (pv(r, f) ?? 0) * w[i])) / tw : null
+    }
+    return { title: `${chartSrc.title}${adds ? '' : ', weighted by the schedule shown'}`, unit: unitText(f.unit, cur), axis: 'items', labels: groups.map((g) => g[0]), adds, series: [{ name: f.label, values: groups.map((g) => agg(g[1])) }] }
+  })()
+  const levelName = (a: string) => (a ? attrLabel(a) : '')
+  const firstSplit = (exclude: string[] = []) => view.levels.find((l) => !exclude.includes(l)) ?? usedLevels.find((l) => !exclude.includes(l)) ?? ''
+  const openSched = (title: string, rows: Row[], split: string) => { setChartSplit(split); setChartSrc({ kind: 'sched', title, rows: rows.map((r) => r.key) }) }
+  const openField = (col: string, rows: Row[], split: string) => { const f = colOf(col); if (!f) return; setChartSplit(split); setChartSrc({ kind: 'field', col, title: `${f.label}${f.fleet ? ` with ${f.fleet}` : ''}`, rows: rows.map((r) => r.key) }) }
+  const selectedRows = () => (rect ? navRows.slice(rect.r0, rect.r1 + 1) : [])
+  const showMenu = (e: { clientX: number; clientY: number; preventDefault: () => void }, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }) }
+  const schedMenu = (r: Row | null, group: GroupNode | null) => {
+    const items: MenuItem[] = []
+    const sl = selectedRows()
+    if (r) items.push({ label: `Chart ${r.key} by period`, run: () => openSched(`${m.label}: ${r.key}`, [r], '') })
+    if (group) {
+      const next = view.levels[group.depth + 1] ?? ''
+      items.push({ label: `Chart ${attrLabel(group.attr)} ${group.value} by period${next ? `, split by ${attrLabel(next)}` : ''}`, run: () => openSched(`${m.label}: ${attrLabel(group.attr)} ${group.value}`, group.rows, next) })
+    }
+    if (sl.length > 1) items.push({ label: `Chart the ${sl.length} selected items by period`, run: () => openSched(`${m.label}: ${sl.length} selected items`, sl, firstSplit()) })
+    const s0 = firstSplit()
+    items.push({ label: `Chart all items shown by period${s0 ? `, split by ${levelName(s0)}` : ''}`, run: () => openSched(`${m.label}${nFilters ? ': items shown' : ''}`, view.rows, s0) })
+    if (usedAttrs.some((a) => a.name === 'fleet')) items.push({ label: 'Chart all items shown by period, split by Fleet', run: () => openSched(`${m.label} by fleet`, view.rows, 'fleet') })
+    return items
+  }
+  const fieldMenu = (col: string, group: GroupNode | null) => {
+    const f = colOf(col)
+    if (!f) return []
+    const name = `${f.label}${f.fleet ? ` with ${f.fleet}` : ''}`
+    const items: MenuItem[] = []
+    const scope = group ? group.rows : view.rows
+    const where = group ? ` in ${attrLabel(group.attr)} ${group.value}` : ''
+    const s0 = (group ? view.levels[group.depth + 1] : firstSplit()) ?? ''
+    if (s0) items.push({ label: `Chart ${name} by ${levelName(s0)}${where}`, run: () => openField(col, scope, s0) })
+    items.push({ label: `Chart ${name} for each item${where}`, run: () => openField(col, scope, '') })
+    if (f.fleet || data.rows[0]?.fleet_fields?.[f.field]) items.push({ label: `Compare ${f.label} across the fleets${where}`, run: () => {
+      const fl = data.fleets ?? []
+      const adds = ADDS.has(f.unit) && !PER_LOAD.has(f.field)
+      // Each fleet as if it loaded every item in scope: the sum of a quantity, the volume-weighted average of a rate.
+      const vals = fl.map((x) => {
+        const pairs = scope.map((r) => [r.fleet_fields?.[f.field]?.[x.key], r.fields.volume ?? sum(r.values)] as const).filter((p): p is readonly [number, number] => typeof p[0] === 'number')
+        if (adds) return sum(pairs.map((p) => p[0]))
+        const w = sum(pairs.map((p) => p[1] || 0))
+        return w ? sum(pairs.map((p) => p[0] * (p[1] || 0))) / w : pairs.length ? sum(pairs.map((p) => p[0])) / pairs.length : null
+      })
+      setChartSrc({ kind: 'bars', title: `${f.label}${where}, each fleet loading every item (${adds ? 'sum' : 'volume-weighted'})`, unit: f.unit, labels: fl.map((x) => `${x.key} ${x.name}`), values: vals })
+    } })
+    return items
+  }
+  const timeMenu = (t: { label: string; unit: string; field: string; values: (number | null)[] }, fleet?: FleetTime) => {
+    const adds = !PEAK.has(t.field) && !t.field.startsWith('average_') && (ADDS.has(t.unit) || t.unit === cur)
+    const items: MenuItem[] = [{ label: `Chart ${t.label}${fleet ? ` of ${fleet.fleet}` : ''} by period`, run: () => setChartSrc({ kind: 'series', title: `${t.label}${fleet ? `, ${fleet.name}` : ''}`, unit: t.unit, adds, series: [{ name: t.label, values: t.values }] }) }]
+    const ft = data.fleet_time ?? []
+    if (fleet || ft.some((x) => x.rows.some((y) => y.field === t.field))) {
+      items.push({ label: `Chart ${t.label} of every fleet by period`, run: () => setChartSrc({ kind: 'series', title: `${t.label} by fleet`, unit: t.unit, adds,
+        series: ft.map((x) => ({ name: x.fleet, values: x.rows.find((y) => y.field === t.field)?.values ?? [] })) }) })
+    }
+    // Every row of the same section and unit, side by side: cost against cost, hours against hours.
+    const same = data.time_based.filter((x) => x.unit === t.unit && x.field !== t.field)
+    if (!fleet && same.length) items.push({ label: `Chart ${t.label} with the other ${unitText(t.unit, cur)} rows`, run: () => setChartSrc({ kind: 'series', title: `Time-based rows in ${unitText(t.unit, cur)}`, unit: t.unit, adds: false,
+      series: [t, ...same].map((x) => ({ name: x.label, values: x.values })) }) })
+    return items
+  }
+  // The Chart button: the selection if there is one, else the cell in focus, else everything shown.
+  const chartNow = () => {
+    const sl = selectedRows()
+    if (at && !isPeriod(at.col)) { openField(at.col, sl.length > 1 ? sl : view.rows, firstSplit()); return }
+    if (sl.length > 1) { openSched(`${m.label}: ${sl.length} selected items`, sl, firstSplit()); return }
+    openSched(`${m.label}${nFilters ? ': items shown' : ''}`, view.rows, firstSplit())
+  }
   const columnsMenu = (lists: [string, Field[], string[], (v: string[]) => void, string[]][]) => (
     <PickMenu title="Choose the physicals, calculations and time-based rows shown"
       summary={<><Columns3 size={13} />Columns ({lists.reduce((a, l) => a + l[2].length, 0)})</>}
@@ -474,7 +589,7 @@ export function ModelView() {
         title={can ? 'Item physical: type to replace it, F2 or double-click to edit, Ctrl+V to paste from Excel'
           : f.fleet ? `${f.label} if ${f.fleet} loads this item${f.fleet === r.attrs.fleet ? ' (its own fleet, the one the estimate uses)' : ''}: double-click to see how, in the Database view`
           : 'Calculated from the item physicals: double-click to see how, in the Database view'}
-        {...cellProps(r, col)}>
+        {...cellProps(r, col)} onContextMenu={(e) => showMenu(e, fieldMenu(col, null))}>
         {fmt(v, f.unit, cur)}
       </td>
     )
@@ -488,7 +603,7 @@ export function ModelView() {
     const tag = ['block_name', 'material_class', 'weathering', 'fleet'].filter((a) => !view.levels.includes(a) && r.attrs[a]).map((a) => (a === 'fleet' && r.fleets?.length > 1 ? r.fleets.join('+') : r.attrs[a]))
     return (
       <tr key={r.key} className={xr}>
-        <td className="stick click" style={depth ? { paddingLeft: 8 + depth * 14 } : undefined} title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: usedLevels.filter((a) => r.attrs[a]).map((a) => `${attrLabel(a)} ${r.attrs[a]}`).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
+        <td className="stick click" style={depth ? { paddingLeft: 8 + depth * 14 } : undefined} onContextMenu={(e) => showMenu(e, schedMenu(r, null))} title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view · Right-click: chart it" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: usedLevels.filter((a) => r.attrs[a]).map((a) => `${attrLabel(a)} ${r.attrs[a]}`).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
           <span className="mono">{r.key}</span> <span className="small faint">{tag.join(' · ')}</span>
         </td>
         {view.cols.map((c, i) => {
@@ -499,7 +614,7 @@ export function ModelView() {
           return (
             <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + isAt(r, col) + (err ? ' up' : '') + (v ? '' : ' faint') + (scheduleEditable ? ' editable' : '')}
               title={scheduleEditable ? 'Type the volume of this item in this period (0 or Delete takes it out); Ctrl+V pastes a block from Excel' : 'Calculated: double-click to see how, in the Database view'}
-              {...cellProps(r, col)}>
+              {...cellProps(r, col)} onContextMenu={(e) => showMenu(e, schedMenu(r, null))}>
               {err ? '#ERROR' : v ? fmt(v, m.unit, cur) : '–'}
             </td>
           )
@@ -518,7 +633,11 @@ export function ModelView() {
     }
     return (
       <Fragment key={n.path}>
-        <tr className={'group click gdepth-' + Math.min(n.depth, 3)} title="Click: fold or open · Alt+click: fold or open every group of this level · Shift+click: select every row of the group" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={toggle}>
+        <tr className={'group click gdepth-' + Math.min(n.depth, 3)} title="Click: fold or open · Alt+click: fold or open every group of this level · Shift+click: select every row of the group" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={toggle} onContextMenu={(e) => {
+          const td = (e.target as HTMLElement).closest('td')
+          const idx = td ? [...td.parentElement!.children].indexOf(td) - (view.cols.length + 2) : -1
+          showMenu(e, idx >= 0 && phys[idx] ? [...fieldMenu(`f:${phys[idx].id}`, n), ...schedMenu(null, n)] : schedMenu(null, n))
+        }}>
           <td className="stick" style={{ paddingLeft: 6 + n.depth * 14 }}>{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{attrLabel(n.attr)} {n.value}</b> <span className="faint">{n.rows.length}</span></td>
           {view.cols.map((c, i) => { const v = colTotal(n.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
           <td className="num"><b>{fmt(sum(n.rows.map(rowTotal)), m.unit, cur)}</b></td>
@@ -549,6 +668,7 @@ export function ModelView() {
         {stats && <span className="selstat" title={`Of the numbers in the ${stats.n} selected cells: ${stats.count} numbers, min ${smart(stats.min)}, max ${smart(stats.max)}. Esc clears the selection.`}>{stats.n} cells · Σ {smart(stats.sum)} · avg {smart(stats.avg)}</span>}
         {!ro && <button className="btn small" title="Change every typed cell of the selection at once: set a value, add, scale or add a percentage. Select cells first (drag, Shift+click, a heading, Ctrl+A); typing a value and Ctrl+Enter also fills the selection." onClick={() => void apply()}><Sigma size={13} />Change…</button>}
         <ScheduleImport />
+        <button className={'btn small' + (chartSrc ? ' on' : '')} title="Chart the selection, the column in focus or every item shown, by period. Right-click any row, cell, group or heading for more charts." onClick={() => (chartSrc ? setChartSrc(null) : chartNow())}><BarChart3 size={13} />Chart</button>
         <button className="btn small icon" onClick={copy} title="Copy the grid to paste into Excel"><Copy size={13} /></button>
       </div>
       <div className="mv-bar">
@@ -632,13 +752,13 @@ export function ModelView() {
                 <tr>
                   {view.cols.map((c, i) => { const p = data.periods[c]; return <th key={p.key} className={'num band-s click' + (i === 0 ? ' bandstart' : '') + (p.phase === 'Pre-project' ? ' pre' : '') + colClass(c)} title={`${p.phase}, period ${p.number}\nClick: select the column · Shift+click: a run of columns`} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`p:${c}`, e.shiftKey)}>{p.label}</th> })}
                   <th className="num band-s">Total</th>
-                  {phys.map((f, i) => <th key={f.id} className={'num click' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '') + themeCls(i)} {...fieldTip(fieldInfo(f.fleet ? 'BlockFleet' : 'Block', f.field), cur)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`f:${f.id}`, e.shiftKey)}>{f.fleet ? <><span className="fleettag">{f.fleet}</span> {f.label}</> : f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
+                  {phys.map((f, i) => <th key={f.id} className={'num click' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '') + themeCls(i)} {...fieldTip(fieldInfo(f.fleet ? 'BlockFleet' : 'Block', f.field), cur)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`f:${f.id}`, e.shiftKey)} onContextMenu={(e) => showMenu(e, fieldMenu(`f:${f.id}`, null))}>{f.fleet ? <><span className="fleettag">{f.fleet}</span> {f.label}</> : f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
                 </tr>
               </thead>
               <tbody>
                 {view.levels.length ? view.tree.map((n) => renderNode(n)) : view.rows.map((r) => itemRow(r))}
                 {shown >= limit && <tr><td colSpan={2 + view.cols.length + nPhys} className="small">Showing the first {MAX_ROWS} items. <button className="btn small" onClick={() => setShowAll(true)}>Show all {view.rows.length}</button> or narrow the filters.</td></tr>}
-                <tr className="total">
+                <tr className="total" onContextMenu={(e) => showMenu(e, schedMenu(null, null))}>
                   <td className="stick">{nFilters ? 'Items shown' : 'All items'}</td>
                   {view.cols.map((c, i) => { const v = colTotal(view.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c)}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
                   <td className="num">{fmt(sum(view.rows.map(rowTotal)), m.unit, cur)}</td>
@@ -664,7 +784,7 @@ export function ModelView() {
                         {nPhys > 0 && <td className="void" colSpan={nPhys} />}
                       </tr>
                       {!closed && list.map((t) => (
-                        <tr key={t.field} className={'click trow-' + sec.id} onDoubleClick={() => go('grid', { entity: 'Period', field: t.field })} title="Double-click to open it in the Database view">
+                        <tr key={t.field} className={'click trow-' + sec.id} onContextMenu={(e) => showMenu(e, timeMenu(t))} onDoubleClick={() => go('grid', { entity: 'Period', field: t.field })} title="Double-click to open it in the Database view">
                           <td className="stick" {...fieldTip(fieldInfo('Period', t.field), cur)}>{t.label} <span className="faint">{unitText(t.unit, cur)}</span></td>
                           {view.cols.map((c, i) => <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + (isSel('Period', data.periods[c].key, t.field) ? ' asel' : '') + (t.values[c] ? '' : ' faint')} onClick={() => { setAt(null); setFocus({ row: null, col: c }); setSel({ entity: 'Period', key: data.periods[c].key, field: t.field }) }}>{t.values[c] ? fmt(t.values[c], t.unit, cur) : '–'}</td>)}
                           <td className="num"><b>{PEAK.has(t.field) ? `peak ${fmt(Math.max(...view.cols.map((c) => t.values[c] ?? 0)), t.unit, cur)}` : fmt(sum(view.cols.map((c) => t.values[c])), t.unit, cur)}</b></td>
@@ -698,7 +818,7 @@ export function ModelView() {
                               {nPhys > 0 && <td className="void" colSpan={nPhys} />}
                             </tr>
                             {!closed && ft.rows.map((t) => (
-                              <tr key={t.field} className="click trow-fleet" onDoubleClick={() => go('grid', { entity: 'FleetPeriod', field: t.field })} title="Double-click to open it in the Database view">
+                              <tr key={t.field} className="click trow-fleet" onContextMenu={(e) => showMenu(e, timeMenu(t, ft))} onDoubleClick={() => go('grid', { entity: 'FleetPeriod', field: t.field })} title="Double-click to open it in the Database view">
                                 <td className="stick" style={{ paddingLeft: 32 }} {...fieldTip(fieldInfo('FleetPeriod', t.field), cur)}>{t.label} <span className="faint">{unitText(t.unit, cur)}</span></td>
                                 {view.cols.map((c, i) => <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + (isSel('FleetPeriod', t.keys[c], t.field) ? ' asel' : '') + (t.values[c] ? '' : ' faint')} onClick={() => { setAt(null); setFocus({ row: null, col: c }); if (t.keys[c]) setSel({ entity: 'FleetPeriod', key: t.keys[c], field: t.field }) }}>{t.values[c] ? fmt(t.values[c], t.unit, cur) : '–'}</td>)}
                                 <td className="num"><b>{t.field.startsWith('average_') ? `peak ${fmt(Math.max(...view.cols.map((c) => t.values[c] ?? 0)), t.unit, cur)}` : fmt(sum(view.cols.map((c) => t.values[c])), t.unit, cur)}</b></td>
@@ -716,6 +836,14 @@ export function ModelView() {
         </div>
         <SidePanel open={auditor} onToggle={toggleAuditor}><CellAudit target={sel} /></SidePanel>
       </div>
+      {chartSpec && <QuickChart spec={chartSpec} onClose={() => setChartSrc(null)}
+        splits={chartSrc && (chartSrc.kind === 'sched' || chartSrc.kind === 'field') ? usedAttrs.map((a) => ({ name: a.name, label: a.label })) : undefined}
+        split={chartSplit} setSplit={setChartSplit} />}
+      {menu && (
+        <div className="ctxmenu" style={{ left: Math.min(menu.x, window.innerWidth - 340), top: Math.min(menu.y, window.innerHeight - 36 * menu.items.length - 10) }}>
+          {menu.items.map((it, i) => <button key={i} onClick={() => { setMenu(null); it.run() }}><BarChart3 size={12} />{it.label}</button>)}
+        </div>
+      )}
       {prompt.node}
     </div>
   )
