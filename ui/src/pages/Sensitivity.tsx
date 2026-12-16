@@ -14,7 +14,7 @@ interface Bar { driver: string; low: number; high: number; swing: number; low_ch
 interface Tornado { base: number; bars: Bar[] }
 interface Spider { base: number; steps: number[]; lines: { driver: string; points: { change: number; value: number; output_change: number }[] }[] }
 interface McOut { base: number; mean: number; p10: number; p50: number; p90: number; minimum: number; maximum: number; failed_runs: number; histogram: { counts: number[]; edges: number[] }; exceedance: { value: number; probability: number }[]; drivers: { driver: string; rank_correlation: number }[] }
-interface Mc { runs: number; seed: number; method: string; outputs: Record<string, McOut> }
+interface Mc { runs: number; seed: number; method: string; processes?: number; outputs: Record<string, McOut> }
 
 type Tab = 'tornado' | 'spider' | 'mc'
 
@@ -147,7 +147,7 @@ export function Sensitivity() {
             </Card>
             {tab === 'mc' && mcOut && result?.tab === 'mc' && (
               <div className="halves">
-                <Card title="Results" hint={`${mc!.runs} runs, seed ${mc!.seed}, ${mc!.method}`}>
+                <Card title="Results" hint={`${mc!.runs} runs, seed ${mc!.seed}, ${mc!.method}${(mc!.processes ?? 1) > 1 ? `, shared among ${mc!.processes} processors` : ''}`}>
                   <table className="t"><tbody>
                     {([['Base estimate', mcOut.base], ['Mean', mcOut.mean], ['P10', mcOut.p10], ['P50', mcOut.p50], ['P90', mcOut.p90], ['Minimum', mcOut.minimum], ['Maximum', mcOut.maximum]] as [string, number][]).map(([l, v]) => (
                       <tr key={l}><td>{l}</td><td className="num"><b>{fmt(v)}</b></td></tr>

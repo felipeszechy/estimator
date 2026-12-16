@@ -137,4 +137,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # The Monte Carlo workers start as copies of this program: let a copy run its work, not the application.
+    import multiprocessing
+
+    multiprocessing.freeze_support()
     raise SystemExit(main())

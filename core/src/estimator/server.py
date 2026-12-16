@@ -1083,7 +1083,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 return not job["stop"]
             try:
                 job["result"] = _clean(monte_carlo(model, drivers, outputs, runs=body.runs, seed=body.seed,
-                                                   progress=tick, start=copy_))
+                                                   progress=tick, start=copy_, source=str(p.path)))
                 job["state"] = "done"
             except Cancelled:
                 job["state"] = "stopped"
