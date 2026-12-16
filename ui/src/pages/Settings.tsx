@@ -1,8 +1,9 @@
-import { CalendarDays, Eye, Plus, Save, Trash2 } from 'lucide-react'
+import { CalendarDays, Eye, FolderOpen, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import type { FileSafety, ProjectInfo } from '../api'
 import { Card } from '../components/ui'
-import { useApp } from '../state'
+import { useApp, useData } from '../state'
 
 interface Segment { granularity: string; periods: number; phase: string }
 interface PeriodRow { key: string; number: number; label: string; granularity: string; phase: string; start_date: string; days: number }
@@ -98,7 +99,45 @@ export function Settings() {
             </div>
           </Card>
         </div>
+        <FileSafetyCard />
       </div>
     </div>
+  )
+}
+
+function FileSafetyCard() {
+  const { mutate, toast } = useApp()
+  const { data, reload } = useData<FileSafety>('/api/file-safety')
+  const copyNow = async () => {
+    try { await api.post('/api/file-safety/backup'); reload(); toast('Copy made') } catch (e) { toast(String(e), true) }
+  }
+  const open = (file: string) => mutate(() => api.post<ProjectInfo>('/api/file-safety/open-copy', { path: file }),
+    'The copy was saved next to the project under a new name and opened; the project itself is unchanged')
+  const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`
+  return (
+    <Card title={<span className="row"><ShieldCheck size={16} />File safety</span>}
+      hint="a copy is kept on this computer when the project opens and every 10 minutes while it changes: the newest 8 and one a day for a week"
+      actions={<button className="btn small" onClick={copyNow}><Save size={14} />Copy now</button>} pad={false}>
+      <div style={{ padding: '8px 12px' }} className="small">
+        {data?.sync ? <div><b>{data.sync} folder.</b> {data.advice}</div> : <div>Not in a sync folder.</div>}
+        {!!data?.conflicts.length && (
+          <div style={{ marginTop: 4, color: "var(--bad)" }}><b>Conflicted copies next to this project:</b> {data.conflicts.join(', ')}. Two computers changed it at once.
+            Open each to see which holds the work you want, then move the others away.</div>
+        )}
+        <div className="muted" style={{ marginTop: 4 }}>Copies are kept in <span className="mono">{data?.backup_folder}</span></div>
+      </div>
+      <div style={{ maxHeight: 260, overflow: 'auto' }}>
+        <table className="t">
+          <thead><tr><th>Copy taken</th><th className="num">Size</th><th /></tr></thead>
+          <tbody>
+            {(data?.copies ?? []).map((c) => (
+              <tr key={c.file}><td className="nowrap">{new Date(c.at).toLocaleString('en-GB')}</td><td className="num">{mb(c.size)}</td>
+                <td><button className="btn small" title="Open this copy as a new file next to the project" onClick={() => open(c.file)}><FolderOpen size={14} />Open copy</button></td></tr>
+            ))}
+          </tbody>
+        </table>
+        {data && !data.copies?.length && <div className="empty">No copies yet.</div>}
+      </div>
+    </Card>
   )
 }

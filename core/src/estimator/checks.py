@@ -22,6 +22,9 @@ class CheckResult:
     passed: bool
     detail: str = ""
     links: list | None = None
+    blocks: list | None = None   # the blocks concerned, to open in the Model View
+    area: str = ""               # the Model View area that shows the figures checked
+    pending: bool = False        # still being worked out in the background
 
 
 def _num(m: Model, entity: str, field: str) -> tuple[float, str]:
@@ -32,13 +35,28 @@ def _num(m: Model, entity: str, field: str) -> tuple[float, str]:
     return float(v), ""
 
 
-def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> list[CheckResult]:
+def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None, verify: bool | str = True) -> list[CheckResult]:
+    """Every check. verify=False skips the full recalculation of K01 (a second or more on a very large model) and
+    reports its last result instead (or "being checked" before the first run, which the server starts on a thread): the status bar after each change uses that, the Checks page and issuing a
+    version always verify."""
     now = now or datetime.now(UTC)
     out: list[CheckResult] = []
 
-    stale = m.verify_against_full_recalculation()
-    out.append(CheckResult("K01", "Every value is current (incremental equals full recalculation)", BLOCKING,
-                           not stale, f"{len(stale)} values differ" if stale else "", stale[:20]))
+    title = "Every value is current (incremental equals full recalculation)"
+    if verify is True:
+        stale = m.verify_against_full_recalculation()
+        m._last_stale = stale
+        out.append(CheckResult("K01", title, BLOCKING, not stale, f"{len(stale)} values differ" if stale else "",
+                               stale[:20]))
+    else:
+        # "background": the full recalculation runs on its own thread (see verify_in_background); until it
+        # reports, K01 shows the last result it had, marked as being checked again.
+        stale = getattr(m, "_last_stale", None)
+        pending = getattr(m, "_verifying", False)
+        detail = ("being checked" if stale is None else
+                  (f"{len(stale)} values differ" if stale else "")) + ("; checking again" if pending and stale is not None else "")
+        out.append(CheckResult("K01", title, BLOCKING, not stale, detail.strip("; "), (stale or [])[:20],
+                               pending=pending))
 
     errors = []
     for (e, f) in m.compiler.order:
@@ -50,14 +68,7 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
     out.append(CheckResult("K02", "No calculation errors", BLOCKING, not errors,
                            f"{len(errors)} cells with errors (first shown)" if errors else "", errors[:20]))
 
-    (vol, ev), (blk, eb) = _num(m, "Totals", "volume"), _num(m, "Totals", "block_volume")
-    if ev or eb:
-        out.append(CheckResult("K03", "Scheduled volume equals block volume", BLOCKING, False,
-                               f"cannot reconcile: {ev or eb}"))
-    else:
-        out.append(CheckResult("K03", "Scheduled volume equals block volume", BLOCKING,
-                               abs(vol - blk) <= 1e-6 * max(1, vol), f"schedule {vol:,.0f} bcm, blocks {blk:,.0f} bcm"))
-
+    out.append(_k03(m))
     unassigned = [k for k, r in zip(m.tables["BlockQuantity"].keys, m.tables["BlockQuantity"].refs["period"], strict=False) if r < 0]
     out.append(CheckResult("K04", "Every scheduled quantity falls in a project period", BLOCKING, not unassigned,
                            f"{len(unassigned)} quantities outside the calendar" if unassigned else "", unassigned[:20]))
@@ -90,7 +101,7 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
     limited = [m.tables["Block"].keys[i] for i in np.nonzero((req > mx) & (e == 0))[0]]
     out.append(CheckResult("K10", "No block is limited by its fleet's maximum trucks", WARNING, not limited,
                            f"{len(limited)} blocks need more trucks than the fleet allows" if limited else "",
-                           limited[:20]))
+                           limited[:20], limited, "haul"))
 
     n_over = sum(len(v) for v in m.overrides.values())
     old = [f"{e}.{f}[{k}]" for (e, f), d in m.overrides.items() for k, o in d.items()
@@ -182,7 +193,138 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
     out.append(CheckResult("K19", "No equipment is both support equipment and an indirect cost", WARNING,
                            not twice, f"{len(twice)} indirect items name equipment already in Support Equipment"
                            if twice else "", twice[:20]))
+
+    # The equipment register is optional: only models with registered units are compared with the peak.
+    reg, _ = m.column("EquipmentModel", "registered_units")
+    peak, _ = m.column("EquipmentModel", "peak_units")
+    em = m.tables["EquipmentModel"]
+    short_reg = [em.keys[i] for i in range(em.n) if reg[i] > 0 and reg[i] + 1e-9 < np.ceil(peak[i] - 1e-9)]
+    out.append(CheckResult("K20", "The equipment register holds the peak units of each registered model", INFORMATION,
+                           not short_reg, f"{len(short_reg)} models need more units than the register holds; "
+                           "the rest are to be bought or hired" if short_reg else "",
+                           [f"EquipmentModel.registered_units[{k}]" for k in short_reg[:20]]))
+    out += _physical_checks(m)
     return out
+
+
+def _k03(m: Model) -> CheckResult:
+    """The schedule against the block model: every block with a block model volume is scheduled in full,
+    and no more. A block scheduled only in part may be intended (mined after the horizon), so a warning."""
+    blocks = m.tables["Block"]
+    src, _ = m.column("Block", "source_volume")
+    vol, ev = m.column("Block", "volume")
+    given = np.nonzero(src > 0)[0]
+    title = "Scheduled volume of each block equals its block model volume"
+    if given.size == 0:
+        return CheckResult("K03", title, WARNING, True,
+                           "no block model volumes typed (Block, Block Model Volume): nothing to compare")
+    diff = vol[given] - src[given]
+    bad = given[(np.abs(diff) > 0.005 * src[given]) | (ev[given] != 0)]
+    over = float(np.clip(diff, 0, None).sum())
+    under = float(np.clip(-diff, 0, None).sum())
+    keys = [blocks.keys[i] for i in bad]
+    return CheckResult("K03", title, WARNING, not keys,
+                       (f"{len(keys)} of {given.size} blocks differ by more than 0.5%: {under:,.0f} bcm not scheduled, "
+                        f"{over:,.0f} bcm scheduled beyond the block model" if keys else
+                        f"{given.size} blocks match their block model volume"),
+                       [f"Block.source_volume[{k}]" for k in keys[:20]], keys, "overview")
+
+
+def _bench_number(s: str) -> float:
+    try:
+        return float(str(s).strip().replace(",", "."))
+    except ValueError:
+        return float("nan")
+
+
+def _physical_checks(m: Model) -> list[CheckResult]:
+    """Physical figures that are possible but unlikely, each a common typing or import slip."""
+    out: list[CheckResult] = []
+    blocks = m.tables["Block"]
+    vol, _ = m.column("Block", "volume")
+    live = vol > 0
+
+    dens, ed = m.column("Block", "dry_density_used")
+    odd = np.nonzero(live & (ed == 0) & ((dens < 1.2) | (dens > 4.5)))[0]
+    keys = [blocks.keys[i] for i in odd]
+    out.append(CheckResult("K21", "In-situ dry density is between 1.2 and 4.5 t/bcm", WARNING, not keys,
+                           f"{len(keys)} scheduled blocks outside the range (from {dens[odd].min():.2f} to "
+                           f"{dens[odd].max():.2f})" if keys else "",
+                           [f"Block.dry_density_used[{k}]" for k in keys[:20]], keys, "overview"))
+
+    # Haul times jump between neighbouring benches of the same pit, stage and destination: a slip in
+    # a haul profile (minutes typed as seconds, the wrong dump) shows as a step that the benches either
+    # side do not have.
+    t, _ = m.column("Block", "loaded_travel_time")
+    groups: dict[tuple, dict[float, list[int]]] = {}
+    tx = blocks.texts
+    for i in np.nonzero(live)[0]:
+        b = _bench_number(tx["bench"][i])
+        if np.isnan(b):
+            continue
+        g = (tx["pit"][i], tx["stage"][i], tx["destination"][i])
+        groups.setdefault(g, {}).setdefault(b, []).append(int(i))
+    jumps: list[int] = []
+    for benches in groups.values():
+        rls = sorted(benches)
+        if len(rls) < 3:
+            continue
+        mean = {b: float(np.mean(t[benches[b]])) for b in rls}
+        for j, b in enumerate(rls):
+            # Expected from the benches either side; at the top and bottom, carried on from the next two
+            # (haul times grow bench by bench, so the end bench is a step further than its neighbour).
+            if 0 < j < len(rls) - 1:
+                ref = (mean[rls[j - 1]] + mean[rls[j + 1]]) / 2
+            elif j == 0:
+                ref = 2 * mean[rls[1]] - mean[rls[2]]
+            else:
+                ref = 2 * mean[rls[j - 1]] - mean[rls[j - 2]]
+            for i in benches[b]:
+                if ref > 0 and abs(t[i] - ref) > max(2.0, 0.5 * ref):
+                    jumps.append(i)
+    keys = [blocks.keys[i] for i in jumps]
+    out.append(CheckResult("K22", "Haul times change smoothly from bench to bench", WARNING, not keys,
+                           f"{len(keys)} blocks whose loaded travel time differs by more than half (and 2 min) "
+                           "from the benches above and below, same pit, stage and destination" if keys else "",
+                           [f"Block.loaded_travel_time[{k}]" for k in keys[:20]], keys, "haul"))
+
+    # Productivity far from the rest of its fleet: a wrong dig rate, efficiency or material.
+    prod, ep = m.column("Block", "loader_productivity")
+    fl = blocks.refs["fleet"]
+    far: list[int] = []
+    ok = live & (ep == 0) & (prod > 0) & (fl >= 0)
+    for f in np.unique(fl[ok]):
+        rows = np.nonzero(ok & (fl == f))[0]
+        if rows.size < 5:
+            continue
+        mean = float(np.average(prod[rows], weights=vol[rows]))
+        bad = rows[(prod[rows] < 0.6 * mean) | (prod[rows] > 1.6 * mean)]
+        far += [int(i) for i in bad]
+    keys = [blocks.keys[i] for i in far]
+    out.append(CheckResult("K23", "Loader productivity is close to its fleet's average", WARNING, not keys,
+                           f"{len(keys)} blocks below 60% or above 160% of their fleet's volume-weighted "
+                           "average" if keys else "",
+                           [f"Block.loader_productivity[{k}]" for k in keys[:20]], keys, "haul"))
+    return out
+
+
+def verify_in_background(m: Model) -> bool:
+    """Start the full recalculation behind K01 on another thread, unless one is running. The result is
+    kept on the model (_last_stale); a change made meanwhile is checked by the next run. Returns whether
+    a run is going."""
+    import threading
+    if getattr(m, "_verifying", False):
+        return True
+    run = m.verify_later()
+    m._verifying = True
+
+    def work():
+        try:
+            m._last_stale = run()
+        finally:
+            m._verifying = False
+    threading.Thread(target=work, daemon=True).start()
+    return True
 
 
 def can_issue(results: list[CheckResult]) -> bool:

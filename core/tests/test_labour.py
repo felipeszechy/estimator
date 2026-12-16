@@ -110,11 +110,11 @@ def test_format_one_file_is_upgraded(tmp_path):
 
 def test_formula_terms_point_at_their_cells():
     m = load_sample()
-    text = m.compiler.rules[("Block", "truck_limit")].rule.text
-    terms = {text[t["start"]:t["end"]]: t for t in m.formula_terms("Block", "truck_limit", "B1")}
+    text = m.compiler.rules[("BlockFleet", "truck_limit")].rule.text
+    terms = {text[t["start"]:t["end"]]: t for t in m.formula_terms("BlockFleet", "truck_limit", "B1|F1")}
     payload = terms["fleet.truck.payload"]
     assert (payload["entity"], payload["key"], payload["value"]) == ("EquipmentModel", "RT136", 136.0)
-    assert terms["material.swell_factor"]["key"] == "FRW"
-    text = m.compiler.rules[("Fleet", "volume")].rule.text
-    agg = {text[t["start"]:t["end"]]: t for t in m.formula_terms("Fleet", "volume", "F1")}
-    assert agg["Block.volume"]["count"] == 2
+    assert terms["block.material.swell_factor"]["key"] == "FRW"
+    text = m.compiler.rules[("Block", "volume")].rule.text
+    agg = {text[t["start"]:t["end"]]: t for t in m.formula_terms("Block", "volume", "B1")}
+    assert agg["BlockQuantity.volume"]["count"] >= 1

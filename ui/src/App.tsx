@@ -1,6 +1,6 @@
-import { BarChart3, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
+import { BarChart3, Search, ChevronsLeft, ChevronsRight, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { money } from './format'
 import type { Page } from './state'
@@ -16,29 +16,38 @@ import { Sensitivity } from './pages/Sensitivity'
 import { Audit } from './pages/Audit'
 import { Settings } from './pages/Settings'
 import { Schedules } from './pages/Schedules'
-import { MinePlan } from './pages/MinePlan'
+import { ModelView } from './pages/ModelView'
 import { TipLayer } from './components/Tips'
+import { Palette } from './components/Palette'
 import { DrillBlast } from './pages/DrillBlast'
 
+// Simple mode keeps the menu to the pages for building and reading an estimate; the rest stay one Ctrl+K away.
+const ADVANCED = new Set<Page>(['grid', 'sensitivity', 'audit'])
+
 const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
-  { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} />, group: 'Estimate' },
-  { id: 'settings', label: 'Project and Calendar', icon: <Settings2 size={18} />, group: 'Estimate' },
-  { id: 'grid', label: 'Model Grid', icon: <Table2 size={18} />, group: 'Estimate' },
-  { id: 'mineplan', label: 'Mine Plan', icon: <Layers size={18} />, group: 'Estimate' },
-  { id: 'drillblast', label: 'Drill and Blast', icon: <Bomb size={18} />, group: 'Estimate' },
-  { id: 'fleets', label: 'Fleets', icon: <Truck size={18} />, group: 'Estimate' },
-  { id: 'schedules', label: 'Schedules', icon: <CalendarRange size={18} />, group: 'Estimate' },
-  { id: 'rates', label: 'Rate Builder', icon: <DollarSign size={18} />, group: 'Estimate' },
-  { id: 'checks', label: 'Checks', icon: <ClipboardCheck size={18} />, group: 'Review' },
-  { id: 'sensitivity', label: 'Sensitivity', icon: <BarChart3 size={18} />, group: 'Review' },
-  { id: 'versions', label: 'Versions', icon: <GitCompare size={18} />, group: 'Review' },
-  { id: 'audit', label: 'Audit Trail', icon: <History size={18} />, group: 'Review' },
+  { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={17} />, group: 'Estimate' },
+  { id: 'settings', label: 'Project and Calendar', icon: <Settings2 size={17} />, group: 'Estimate' },
+  { id: 'mineplan', label: 'Model View', icon: <Layers size={17} />, group: 'Estimate' },
+  { id: 'grid', label: 'Database', icon: <Table2 size={17} />, group: 'Estimate' },
+  { id: 'drillblast', label: 'Drill and Blast', icon: <Bomb size={17} />, group: 'Estimate' },
+  { id: 'fleets', label: 'Fleets', icon: <Truck size={17} />, group: 'Estimate' },
+  { id: 'schedules', label: 'Schedules', icon: <CalendarRange size={17} />, group: 'Estimate' },
+  { id: 'rates', label: 'Rate Builder', icon: <DollarSign size={17} />, group: 'Estimate' },
+  { id: 'checks', label: 'Checks', icon: <ClipboardCheck size={17} />, group: 'Review' },
+  { id: 'sensitivity', label: 'Sensitivity', icon: <BarChart3 size={17} />, group: 'Review' },
+  { id: 'versions', label: 'Versions', icon: <GitCompare size={17} />, group: 'Review' },
+  { id: 'audit', label: 'Audit Trail', icon: <History size={17} />, group: 'Review' },
 ]
 
 export function App() {
   const { session, summary, page, go, busy, mutate, toast } = useApp()
   const readOnly = session?.project?.read_only ?? true
   const waiting = useRef<boolean | null>(null)
+  // The menu folds to icons to give the pages the width; remembered between sessions.
+  const [folded, setFolded] = useState(() => localStorage.getItem('estimator.nav') === 'folded')
+  const [simple, setSimple] = useState(() => localStorage.getItem('estimator.simple') === '1')
+  const toggleSimple = () => setSimple((v) => { localStorage.setItem('estimator.simple', v ? '0' : '1'); return !v })
+  const fold = () => setFolded((f) => { localStorage.setItem('estimator.nav', f ? 'open' : 'folded'); return !f })
   const undo = useCallback((redo: boolean) => {
     const label = redo ? summary?.history?.redo : summary?.history?.undo
     if (readOnly) return
@@ -78,10 +87,13 @@ export function App() {
   return (
     <div className="shell">
       <TipLayer />
-      <nav className="nav" aria-label="Main">
-        <div className="brand"><Mountain size={26} color="#F59E0B" /><span>Estimator</span></div>
-        {PAGES.map((x) => {
-          const head = x.group !== lastGroup ? <div className="section">{x.group}</div> : null
+      <Palette pages={PAGES} />
+      <nav className={'nav' + (folded ? ' folded' : '')} aria-label="Main">
+        <div className="brand"><Mountain size={22} color="#F59E0B" /><span>Estimator</span>
+          <button className="fold" onClick={fold} title={folded ? 'Show the menu names' : 'Fold the menu to icons, to give the page more width'}>{folded ? <ChevronsRight size={15} /> : <ChevronsLeft size={15} />}</button>
+        </div>
+        {PAGES.filter((x) => !simple || !ADVANCED.has(x.id) || page === x.id).map((x) => {
+          const head = x.group !== lastGroup ? <><div className="section">{x.group}</div>{lastGroup && <div className="section-line" />}</> : null
           lastGroup = x.group
           return (
             <div key={x.id}>
@@ -97,6 +109,8 @@ export function App() {
           <b>{p.versions} {p.versions === 1 ? 'version' : 'versions'} saved</b>
           <div>{p.read_only ? 'Open read-only' : `Open by ${p.author}`}</div>
           <div style={{ opacity: 0.7 }}>Estimator {session.app_version} · {session.rules} rules</div>
+          <label className="simple-toggle" title="Simple mode hides Database, Sensitivity and Audit Trail from the menu; Ctrl+K still opens them">
+            <input type="checkbox" checked={simple} onChange={toggleSimple} /> Simple menu</label>
         </div>
       </nav>
       <div className="main">
@@ -104,7 +118,13 @@ export function App() {
           <h1>{p.name}</h1>
           <span className="sub">{p.client}</span>
           {p.read_only && <span className="badge warn">Read-only</span>}
+          {p.safety?.sync && <span className="badge click" title={p.safety.advice + ' Automatic copies are kept on this computer (Project and Calendar, File safety).'} onClick={() => go('settings')}>{p.safety.sync}</span>}
+          {!!p.safety?.conflicts.length && (
+            <span className="badge bad click" title={`${p.safety.sync || 'A sync service'} made ${p.safety.conflicts.length === 1 ? 'a conflicted copy' : 'conflicted copies'} of this project: ${p.safety.conflicts.join(', ')}. Two computers changed it at once; check which holds the work you want.`}
+              onClick={() => go('settings')}>{p.safety.conflicts.length} conflicted {p.safety.conflicts.length === 1 ? 'copy' : 'copies'}</span>
+          )}
           <span className="spacer" />
+          <button className="btn small search-btn" title="Search pages, tables, fields (also by spreadsheet name), blocks, saved views and commands. Press ? for every shortcut." onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true }))}><Search size={13} />Search<kbd>Ctrl K</kbd></button>
           <span className="row small muted" title="Every value shown reflects every input and override">
             <span className={'status-dot' + (busy || !current ? ' busy' : '')} />
             {busy ? 'Recalculating' : current ? 'All values current' : 'Recalculating'}
@@ -131,7 +151,7 @@ function PageView({ page }: { page: Page }) {
     case 'overview': return <Overview />
     case 'grid': return <ModelGrid />
     case 'fleets': return <Fleets />
-    case 'mineplan': return <MinePlan />
+    case 'mineplan': return <ModelView />
     case 'drillblast': return <DrillBlast />
     case 'schedules': return <Schedules />
     case 'rates': return <Rates />

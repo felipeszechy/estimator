@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import pairwise
 
 import numpy as np
 
@@ -88,6 +89,83 @@ class Model:
         self.tables[entity] = t
         self._dirty = None
 
+    # Rows of a table nothing points to (a schedule line), added and taken out without rebuilding the model ---
+    def _leaf(self, entity: str) -> None:
+        if any(f.kind == "ref" and f.target == entity for s in self.schema.entities.values() for f in s.fields.values()):
+            raise ValueError(f"Rows of {entity} are pointed to by other tables: reload the model instead")
+
+    def _mark_table(self, entity: str) -> None:
+        if self._dirty is None:
+            return
+        for name in self.schema[entity].fields:
+            self._dirty.add((entity, name))
+
+    def append_rows(self, entity: str, rows: list[dict], at: int | None = None, check: bool = True) -> None:
+        """Add rows at the end of a table (or before row number at); everything that reads the table is
+        recalculated on the next read. check=False is for a table others point to: the caller marks the
+        references to it so they are found again."""
+        if not rows:
+            return
+        if check:
+            self._leaf(entity)
+        t = self.tables[entity]
+        spec = self.schema[entity]
+        keys = [str(r["key"]) for r in rows]
+        if any(k in t.index for k in keys) or len(set(keys)) != len(keys):
+            raise ValueError(f"{entity} rows need unique keys")
+        at = t.n if at is None else max(0, min(int(at), t.n))
+        n = len(rows)
+
+        def put(a, b):
+            if isinstance(a, list):
+                return a[:at] + list(b) + a[at:]
+            return np.concatenate([a[:at], np.asarray(b, dtype=a.dtype), a[at:]])
+
+        t.keys = put(t.keys, keys)
+        t.index = {k: i for i, k in enumerate(t.keys)} if at < t.n - n else {**t.index, **{k: at + j for j, k in enumerate(keys)}}
+        for name, f in spec.fields.items():
+            if f.kind == "input":
+                vals = np.array([_num(r.get(name), f.default) for r in rows], dtype=float)
+                err = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0).astype(np.int32)
+                t.numbers[name] = put(t.numbers[name], vals)
+                t.errors[name] = put(t.errors[name], err)
+            elif f.kind == "ref":
+                t.ref_keys[name] = put(t.ref_keys[name], [str(r.get(name, "") or "") for r in rows])
+                t.refs.pop(name, None)
+            elif f.kind == "text":
+                t.texts[name] = put(t.texts[name], [str(r.get(name, "") or "") for r in rows])
+            elif name in t.numbers:
+                t.numbers[name] = put(t.numbers[name], np.full(n, np.nan))
+                t.errors[name] = put(t.errors[name], np.zeros(n, dtype=np.int32))
+        for name in list(t.calculated):
+            if len(t.calculated[name]) != t.n:
+                t.calculated[name] = put(t.calculated[name], np.zeros(n, dtype=t.calculated[name].dtype))
+        self._mark_table(entity)
+
+    def drop_rows(self, entity: str, keys: list[str], check: bool = True) -> None:
+        """Take rows out of a table nothing points to (check=False: the caller has made sure no row still
+        points to these and marks the references to the table so they are found again)."""
+        if not keys:
+            return
+        if check:
+            self._leaf(entity)
+        t = self.tables[entity]
+        keep = np.ones(t.n, dtype=bool)
+        keep[[t.index[k] for k in keys if k in t.index]] = False
+        t.keys = [k for k, ok in zip(t.keys, keep, strict=True) if ok]
+        t.index = {k: i for i, k in enumerate(t.keys)}
+        for d in (t.numbers, t.errors, t.calculated, t.refs):
+            for name in list(d):
+                d[name] = d[name][keep]
+        for d in (t.ref_keys, t.texts):
+            for name in list(d):
+                d[name] = [x for x, ok in zip(d[name], keep, strict=True) if ok]
+        for (ent, _f), ovs in self.overrides.items():
+            if ent == entity:
+                for k in keys:
+                    ovs.pop(k, None)
+        self._mark_table(entity)
+
     def set_input(self, entity: str, key: str, name: str, value, author: str = "", reason: str = "") -> None:
         spec = self.schema[entity].fields[name]
         t = self.tables[entity]
@@ -98,10 +176,30 @@ class Model:
             t.errors[name][i] = 0 if not np.isnan(t.numbers[name][i]) else self._eid(f"Missing value for {entity}.{name}", entity, name)
         elif spec.kind == "ref":
             old = t.ref_keys[name][i]
-            t.ref_keys[name][i] = str(value)
+            t.ref_keys[name][i] = str(value or "")
+        elif spec.kind == "text":
+            old = t.texts[name][i]
+            t.texts[name][i] = str(value or "")
         else:
             raise OverrideError(f"{entity}.{name} is calculated; use set_override")
         self._log("input", entity, name, key, old, value, author, reason)
+        self._mark((entity, name))
+
+    def set_inputs(self, entity: str, name: str, keys: list[str], values: list) -> None:
+        """Many cells of one numeric input at once (a schedule import); the store keeps their audit."""
+        spec = self.schema[entity].fields[name]
+        if spec.kind != "input":
+            for k, v in zip(keys, values, strict=True):
+                self.set_input(entity, k, name, v)
+            return
+        t = self.tables[entity]
+        rows = [t.index[k] for k in keys if k in t.index]
+        vals = np.array([_num(v, spec.default) for k, v in zip(keys, values, strict=True) if k in t.index], dtype=float)
+        if not rows:
+            return
+        idx = np.asarray(rows, dtype=np.int64)
+        t.numbers[name][idx] = vals
+        t.errors[name][idx] = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0)
         self._mark((entity, name))
 
     def set_override(self, entity: str, key: str, name: str, value: float, reason: str, author: str) -> None:
@@ -130,6 +228,9 @@ class Model:
         missing = [f"{e}" for e in self.schema.entities if e not in self.tables]
         if missing:
             raise ValueError(f"Load these entities before calculating: {', '.join(missing)}")
+        if self._dirty is None or self._dirty:
+            # Counts the states the model has been in: what is worked out from it can be kept until it moves.
+            self.stamp = getattr(self, "stamp", 0) + 1
         if self._dirty is None:
             todo = self.compiler.order
         else:
@@ -175,6 +276,11 @@ class Model:
 
         Used by tests and by the Check before Issue: an empty list proves no value is stale.
         """
+        return self.verify_later()()
+
+    def verify_later(self):
+        """Take what the full recalculation needs now (inputs, and the values to compare) and return a function
+        that does the work later, on another thread if wanted: the model can go on changing meanwhile."""
         self._ensure_current()
         fresh = Model(self.schema, self.compiler)
         for entity, t in self.tables.items():
@@ -190,15 +296,19 @@ class Model:
                     ft.texts[name] = list(t.texts[name])
             fresh.tables[entity] = ft
         fresh.overrides = {k: dict(v) for k, v in self.overrides.items()}
-        fresh.calculate()
-        diffs = []
-        for (entity, name) in self.compiler.order:
-            a, ea = self.tables[entity].numbers[name], self.tables[entity].errors[name]
-            b, eb = fresh.tables[entity].numbers[name], fresh.tables[entity].errors[name]
-            same = np.isclose(a, b, rtol=1e-12, atol=1e-9, equal_nan=True) & ((ea != 0) == (eb != 0))
-            for i in np.nonzero(~same)[0]:
-                diffs.append(f"{entity}.{name}[{self.tables[entity].keys[i]}]: {a[i]} vs {b[i]}")
-        return diffs
+        expected = {(e, n): (self.tables[e].numbers[n].copy(), self.tables[e].errors[n].copy())
+                    for (e, n) in self.compiler.order}
+
+        def run() -> list[str]:
+            fresh.calculate()
+            diffs = []
+            for (entity, name), (a, ea) in expected.items():
+                b, eb = fresh.tables[entity].numbers[name], fresh.tables[entity].errors[name]
+                same = np.isclose(a, b, rtol=1e-12, atol=1e-9, equal_nan=True) & ((ea != 0) == (eb != 0))
+                for i in np.nonzero(~same)[0]:
+                    diffs.append(f"{entity}.{name}[{fresh.tables[entity].keys[i]}]: {a[i]} vs {b[i]}")
+            return diffs
+        return run
 
     # Trace ----------------------------------------------------------------
     def trace(self, entity: str, name: str, key: str | None = None, depth: int = 3) -> dict:
@@ -239,6 +349,50 @@ class Model:
                     else:
                         node["inputs"].append(self.trace(ent, fld, k, depth - 1))
         return node
+
+    def contributions(self, entity: str, name: str, key: str) -> list[dict]:
+        """What each row adds to the aggregates of a calculated value: for every sum, maximum, average or count over
+        rows in its rule, the rows it reads and what each one gives (the expression inside the aggregate, row by
+        row), so a total over many cells can be taken apart and checked."""
+        self._ensure_current()
+        cr = self.compiler.rules.get((entity, name))
+        if not cr:
+            return []
+        i = self.tables[entity].index[key]
+        out: list[dict] = []
+
+        def walk(c: C, ent: str, row: int) -> None:
+            if c.kind == "agg":
+                fn, child_ent, by = c.payload
+                ct = self.tables[child_ent]
+                rows = np.nonzero(ct.refs[by] == row)[0]
+                if c.children:
+                    v, e = self._eval(c.children[0], child_ent)
+                    v = np.broadcast_to(np.asarray(v, dtype=float), (ct.n,))
+                    e = np.broadcast_to(np.asarray(e), (ct.n,))
+                else:
+                    v, e = np.ones(ct.n), np.zeros(ct.n, dtype=np.int32)
+                fields = sorted({f"{a}.{b}" for a, b in _fields_in(c.children[0])}) if c.children else []
+                out.append({"function": fn, "entity": child_ent, "by": by, "fields": fields,
+                            "keys": [ct.keys[r] for r in rows],
+                            "values": [None if e[r] else float(v[r]) for r in rows]})
+                return
+            if c.kind == "gather":
+                src, ref, target = c.payload
+                j = int(self.tables[src].refs[ref][row])
+                if j >= 0:
+                    for ch in c.children:
+                        walk(ch, target, j)
+                return
+            if c.kind == "single":
+                for ch in c.children:
+                    walk(ch, c.payload, 0)
+                return
+            for ch in c.children:
+                walk(ch, ent, row)
+
+        walk(cr.root, entity, i)
+        return out
 
     def formula_terms(self, entity: str, name: str, key: str) -> list[dict]:
         """Each reference in the rule text with what it points at for this row: its value, or the rows it adds up.
@@ -460,20 +614,34 @@ class Model:
             out_v = np.zeros(n)
             out_e = np.zeros(n, dtype=np.int32)
             order = np.argsort(groups, kind="stable")  # rows of a group keep their order
-            run_v, run_e, last_g = 0.0, 0, None
-            prev_v, prev_e = 0.0, 0
-            for i in order:
-                g = groups[i]
-                if g != last_g:
-                    run_v, run_e, prev_v, prev_e, last_g = (0.0 if fn == "running_sum" else -np.inf), 0, 0.0, 0, g
+            if fn == "remaining_max":  # the largest value from this row to the last row of its group
+                order = order[::-1]
+            # Each group in one go with numpy (the rows of a group are a run in this order), not row by row.
+            gs = groups[order]
+            vs = np.asarray(v, dtype=float)[order]
+            es = np.asarray(e, dtype=np.int32)[order]
+            m = len(order)
+            if m:
+                start = np.r_[True, gs[1:] != gs[:-1]]
+                pos = np.arange(m)
+                bounds = np.r_[np.nonzero(start)[0], m]
                 if fn == "previous":
-                    out_v[i], out_e[i] = prev_v, prev_e
-                    prev_v, prev_e = v[i], e[i]
-                    continue
-                if e[i] and not run_e:
-                    run_e = e[i]
-                run_v = run_v + v[i] if fn == "running_sum" else max(run_v, v[i])
-                out_v[i], out_e[i] = run_v, run_e
+                    res_v = np.where(start, 0.0, np.r_[0.0, vs[:-1]])
+                    res_e = np.where(start, 0, np.r_[0, es[:-1]])
+                else:
+                    res_v = np.empty(m)
+                    seen = np.empty(m, dtype=np.int64)
+                    epos = np.where(es != 0, pos, m)
+                    for a0, a1 in pairwise(bounds):
+                        if fn == "running_sum":
+                            res_v[a0:a1] = np.cumsum(vs[a0:a1])
+                        else:
+                            res_v[a0:a1] = np.fmax.accumulate(np.r_[-np.inf, vs[a0:a1]])[1:]
+                        # The first error met in the group so far is carried on.
+                        seen[a0:a1] = np.minimum.accumulate(epos[a0:a1])
+                    res_e = np.where(seen < m, es[np.minimum(seen, m - 1)], 0)
+                out_v[order] = res_v
+                out_e[order] = res_e
             return out_v, out_e
         if k == "fn":
             name = c.payload

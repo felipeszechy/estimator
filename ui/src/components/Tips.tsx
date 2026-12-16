@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { EntityInfo, FieldInfo } from '../api'
-import { useData } from '../state'
+import type { FieldInfo } from '../api'
+import { useSchema } from '../state'
 import { unitLabel } from '../format'
 import { HEADER_HELP } from './headerHelp'
 
@@ -15,7 +15,7 @@ export function fieldTip(f: FieldInfo | undefined, currency = 'AUD'): Record<str
   const out: Record<string, string> = {
     'data-tip': f.help ?? '',
     'data-tip-title': f.label,
-    'data-tip-meta': [kind, unit].filter(Boolean).join(' · '),
+    'data-tip-meta': [kind, unit, f.sheet ? `Spreadsheet: ${f.sheet}` : ''].filter(Boolean).join(' · '),
   }
   if (f.kind === 'calc' && f.rule) out['data-tip-rule'] = f.rule.split('=').slice(1).join('=').trim()
   if (f.used_by?.length) out['data-tip-used'] = f.used_by.join(', ')
@@ -85,6 +85,6 @@ export function TipLayer() {
 
 // Look up a field of the model by table and name, for headings outside the Model Grid.
 export function useFields(): (entity: string, field: string) => FieldInfo | undefined {
-  const { data } = useData<EntityInfo[]>('/api/schema')
+  const { data } = useSchema()
   return (entity, field) => data?.find((e) => e.name === entity)?.fields.find((f) => f.name === field)
 }

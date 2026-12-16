@@ -38,6 +38,12 @@ export const api = {
   get: <T = Record<string, unknown>>(p: string) => call<T>('GET', p),
   post: <T = Record<string, unknown>>(p: string, b?: unknown) => call<T>('POST', p, b ?? {}),
   put: <T = Record<string, unknown>>(p: string, b?: unknown) => call<T>('PUT', p, b ?? {}),
+  /** A binary answer (the Model View's columns of numbers), as raw bytes. */
+  async bin(path: string): Promise<ArrayBuffer> {
+    const res = await fetch(path, { headers: { 'x-estimator-token': token() } })
+    if (!res.ok) throw new ApiError(res.status, res.statusText)
+    return res.arrayBuffer()
+  },
   async download(path: string, fallbackName: string) {
     const res = await fetch(path, { headers: { 'x-estimator-token': token() } })
     if (!res.ok) throw new ApiError(res.status, res.statusText)
@@ -59,6 +65,7 @@ export interface ProjectInfo {
   client: string
   currency: string
   read_only: boolean
+  safety?: FileSafety
   author: string
   versions: number
   note: string
@@ -66,6 +73,16 @@ export interface ProjectInfo {
   created_by?: string
   calendar?: { start: string; first_number: number; segments: { granularity: string; periods: number; phase: string }[] }
 }
+export interface FileSafety {
+  sync: string
+  conflicts: string[]
+  backup_folder: string
+  backups: number
+  last_backup: string | null
+  advice: string
+  copies?: { file: string; name: string; at: string; size: number }[]
+}
+
 export interface Session {
   app_version: string
   author: string
@@ -85,6 +102,8 @@ export interface FieldInfo {
   option_label_field?: string | null
   suggestions?: string[] | null
   help?: string
+  /** Where the field lives in the legacy spreadsheet, when known. */
+  sheet?: string | null
   used_by?: string[]
   rule: string | null
   source: string | null
@@ -117,8 +136,16 @@ export interface Summary {
   coverage: Record<string, { total: number; unrecovered: number; recovered_twice: number }>
   current: boolean
   checks: { passed: number; failed_blocking: number; warnings: number; can_issue: boolean }
+  elements?: Elements | null
   history?: { undo: string | null; redo: string | null }
   elapsed_ms?: number
+}
+export interface Elements {
+  areas: { id: string; label: string }[]
+  rows: { element: string; label: string; cells: Record<string, number>; total: number; kind: string }[]
+  wet_mass: number | null
+  volume: number | null
+  depreciation: number | null
 }
 export interface RateResult {
   description: string
@@ -136,6 +163,9 @@ export interface CheckResult {
   passed: boolean
   detail: string
   links: string[] | null
+  blocks?: string[] | null
+  area?: string
+  pending?: boolean
 }
 export interface TraceNode {
   entity: string

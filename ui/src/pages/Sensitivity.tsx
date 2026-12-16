@@ -1,18 +1,20 @@
-import { Play } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Play, Square } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Chart } from '../components/Chart'
+import { PickMenu } from '../components/PickMenu'
 import { Card } from '../components/ui'
 import { money, num } from '../format'
 import { useApp, useData } from '../state'
 
-interface DriverDef { entity: string; field: string; label: string; key: string | null; low: number; high: number; most_likely: number }
+interface DriverDef { entity: string; field: string; label: string; key: string | null; low: number; high: number; most_likely: number; where?: Record<string, string[]> }
+interface Level { name: string; label: string; level: boolean; values: string[] }
 interface Meta { drivers: DriverDef[]; inputs: { entity: string; field: string; label: string }[]; outputs: { entity: string; field: string; label: string }[] }
 interface Bar { driver: string; low: number; high: number; swing: number; low_change: number; high_change: number }
 interface Tornado { base: number; bars: Bar[] }
 interface Spider { base: number; steps: number[]; lines: { driver: string; points: { change: number; value: number; output_change: number }[] }[] }
 interface McOut { base: number; mean: number; p10: number; p50: number; p90: number; minimum: number; maximum: number; failed_runs: number; histogram: { counts: number[]; edges: number[] }; exceedance: { value: number; probability: number }[]; drivers: { driver: string; rank_correlation: number }[] }
-interface Mc { runs: number; seed: number; method: string; outputs: Record<string, McOut> }
+interface Mc { runs: number; seed: number; method: string; processes?: number; outputs: Record<string, McOut> }
 
 type Tab = 'tornado' | 'spider' | 'mc'
 
@@ -20,6 +22,7 @@ export function Sensitivity() {
   const { session, revision, toast } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
   const meta = useData<Meta>('/api/sensitivity/drivers')
+  const levels = useData<{ attributes: Level[] }>('/api/levels')
   const [tab, setTab] = useState<Tab>('tornado')
   const [output, setOutput] = useState('sell_value')
   const [drivers, setDrivers] = useState<(DriverDef & { on: boolean })[]>([])
@@ -27,6 +30,9 @@ export function Sensitivity() {
   const [seed, setSeed] = useState(1)
   const [result, setResult] = useState<{ tab: Tab; data: Tornado | Spider | Mc; revision: number } | null>(null)
   const [running, setRunning] = useState(false)
+  // A Monte Carlo simulation runs in the background: how far it has gone, and a way to stop it.
+  const [job, setJob] = useState<{ id: string; done: number; runs: number; left: number | null } | null>(null)
+  const stopJob = useRef<string | null>(null)
 
   useEffect(() => {
     if (meta.data && drivers.length === 0) setDrivers(meta.data.drivers.map((d) => ({ ...d, low: -10, high: 10, most_likely: 0, on: true })))
@@ -36,15 +42,32 @@ export function Sensitivity() {
     setRunning(true)
     try {
       const body = { output_entity: 'Totals', output_field: output, runs, seed, drivers: drivers.filter((d) => d.on).map(({ on: _on, ...d }) => d) }
-      const path = t === 'tornado' ? '/api/sensitivity/tornado' : t === 'spider' ? '/api/sensitivity/spider' : '/api/sensitivity/monte-carlo'
+      if (t === 'mc') {
+        const { id } = await api.post<{ id: string }>('/api/sensitivity/monte-carlo/start', body)
+        stopJob.current = id
+        setJob({ id, done: 0, runs, left: null })
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 400))
+          const st = await api.get<{ state: string; done: number; runs: number; seconds_left: number | null; result: Mc | null; error: string | null }>(`/api/sensitivity/jobs/${id}`)
+          setJob({ id, done: st.done, runs: st.runs, left: st.seconds_left })
+          if (st.state === 'done' && st.result) { setResult({ tab: t, data: st.result, revision }); break }
+          if (st.state === 'stopped') { toast('Simulation stopped'); break }
+          if (st.state === 'failed') { toast(st.error ?? 'The simulation failed', true); break }
+        }
+        return
+      }
+      const path = t === 'tornado' ? '/api/sensitivity/tornado' : '/api/sensitivity/spider'
       const data = await api.post<Tornado | Spider | Mc>(path, body)
       setResult({ tab: t, data, revision })
     } catch (e) {
       toast(String(e), true)
     } finally {
       setRunning(false)
+      setJob(null)
+      stopJob.current = null
     }
   }
+  const stop = () => { if (stopJob.current) void api.post(`/api/sensitivity/jobs/${stopJob.current}/stop`) }
   const outLabel = meta.data?.outputs.find((o) => o.field === output)?.label ?? output
   const stale = result && result.revision !== revision
   const isMoney = !output.includes('volume') && !output.includes('mass') && !output.includes('hours') && !output.includes('headcount')
@@ -111,14 +134,20 @@ export function Sensitivity() {
           <div className="stack">
             <Card title={tab === 'mc' ? `${outLabel}: probability` : `${outLabel}: what moves it most`}
               hint={stale ? 'Inputs changed since this run: run again' : result ? `base ${fmt(result.tab === 'mc' ? mcOut?.base ?? 0 : (result.data as Tornado).base)}` : 'Run to see the result'}
-              actions={<button className="btn small primary" disabled={running} onClick={() => run()}><Play size={13} />{running ? 'Running…' : 'Run'}</button>}>
+              actions={job ? (
+                <span className="row" style={{ gap: 8 }}>
+                  <progress max={job.runs} value={job.done} style={{ width: 140 }} />
+                  <span className="small nowrap">{job.done} of {job.runs} runs{job.left !== null ? ` · about ${Math.ceil(job.left)} s left` : ''}</span>
+                  <button className="btn small" onClick={stop}><Square size={12} />Stop</button>
+                </span>
+              ) : <button className="btn small primary" disabled={running} onClick={() => run()}><Play size={13} />{running ? 'Running…' : 'Run'}</button>}>
               {result?.tab === tab && tab !== 'mc' && chart && <Chart option={chart} className="chart tall" />}
               {result?.tab === tab && tab === 'mc' && hist && <Chart option={hist} className="chart tall" />}
               {(!result || result.tab !== tab) && <div className="empty">Choose the drivers and ranges on the right, then run.</div>}
             </Card>
             {tab === 'mc' && mcOut && result?.tab === 'mc' && (
               <div className="halves">
-                <Card title="Results" hint={`${mc!.runs} runs, seed ${mc!.seed}, ${mc!.method}`}>
+                <Card title="Results" hint={`${mc!.runs} runs, seed ${mc!.seed}, ${mc!.method}${(mc!.processes ?? 1) > 1 ? `, shared among ${mc!.processes} processors` : ''}`}>
                   <table className="t"><tbody>
                     {([['Base estimate', mcOut.base], ['Mean', mcOut.mean], ['P10', mcOut.p10], ['P50', mcOut.p50], ['P90', mcOut.p90], ['Minimum', mcOut.minimum], ['Maximum', mcOut.maximum]] as [string, number][]).map(([l, v]) => (
                       <tr key={l}><td>{l}</td><td className="num"><b>{fmt(v)}</b></td></tr>
@@ -140,7 +169,7 @@ export function Sensitivity() {
               </div>
             )}
           </div>
-          <Card title="Drivers" hint="change applied to every row of the input">
+          <Card title="Drivers" hint="change applied to every row of the input, or only to the items picked under Items">
             <label className="field" style={{ marginBottom: 12 }}>Result
               <select className="input" value={output} onChange={(e) => setOutput(e.target.value)}>
                 {(meta.data?.outputs ?? []).map((o) => <option key={o.field} value={o.field}>{o.label}</option>)}
@@ -153,12 +182,20 @@ export function Sensitivity() {
               </div>
             )}
             <table className="t compact">
-              <thead><tr><th /><th>Driver</th><th className="num">Low %</th>{tab === 'mc' && <th className="num">Likely %</th>}<th className="num">High %</th></tr></thead>
+              <thead><tr><th /><th>Driver</th><th title="Move only the items of some pits, stages, benches, materials... (block and schedule drivers)">Items</th><th className="num">Low %</th>{tab === 'mc' && <th className="num">Likely %</th>}<th className="num">High %</th></tr></thead>
               <tbody>
                 {drivers.map((d, i) => (
-                  <tr key={d.entity + d.field + (d.key ?? '')}>
+                  <tr key={i}>
                     <td><input type="checkbox" checked={d.on} onChange={(e) => setDrivers(drivers.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} /></td>
                     <td className="small">{d.label}</td>
+                    <td className="small">{['Block', 'BlockQuantity'].includes(d.entity) && levels.data ? (() => {
+                      const w = d.where ?? {}
+                      const n = Object.values(w).filter((v) => v.length).length
+                      const text = n ? Object.entries(w).filter(([, v]) => v.length).map(([k, v]) => `${levels.data!.attributes.find((a) => a.name === k)?.label ?? k}: ${v.length === 1 ? v[0] : v.length}`).join('; ') : 'All'
+                      return <PickMenu filter on={n > 0} title="Move only the items with these attributes; nothing ticked moves every item" summary={<>{text}</>}
+                        groups={levels.data.attributes.map((a) => ({ label: a.label, chosen: w[a.name] ?? [], items: a.values.map((v) => ({ value: v, label: v })),
+                          set: (v: string[]) => setDrivers(drivers.map((x, j) => (j === i ? { ...x, where: { ...w, [a.name]: v } } : x))) }))} />
+                    })() : <span className="faint">all</span>}</td>
                     {(['low', ...(tab === 'mc' ? ['most_likely'] : []), 'high'] as ('low' | 'high' | 'most_likely')[]).map((k) => (
                       <td key={k} className="num"><input className="input" style={{ width: 58, padding: '3px 5px', textAlign: 'right' }} type="number" value={d[k]}
                         onChange={(e) => setDrivers(drivers.map((x, j) => (j === i ? { ...x, [k]: Number(e.target.value) } : x)))} /></td>

@@ -46,3 +46,35 @@ def test_bad_driver_is_refused():
     m = load_sample()
     with pytest.raises(ValueError):
         tornado(m, [Driver("Totals", "total_cost")])
+
+
+def test_a_driver_can_move_only_the_items_of_one_level():
+    from estimator.mineplan import block_attribute
+    from estimator.sample import sample_project
+    from estimator.sensitivity import Driver, tornado
+    from estimator.store import model_from_document
+    m = model_from_document(sample_project())
+    pits = sorted({p for p in block_attribute(m, "pit") if p})
+    assert len(pits) >= 2
+    every = tornado(m, [Driver("Block", "loaded_travel_time", "Haul")])["bars"][0]
+    one = tornado(m, [Driver("Block", "loaded_travel_time", "Haul", where={"pit": [pits[0]]})])["bars"][0]
+    assert 0 < abs(one["swing"]) < abs(every["swing"])
+    assert pits[0] in one["driver"]
+    rest = tornado(m, [Driver("Block", "loaded_travel_time", "Haul", where={"pit": pits[1:]})])["bars"][0]
+    assert abs(one["swing"] + rest["swing"] - every["swing"]) < 0.05 * abs(every["swing"])
+
+
+def test_monte_carlo_shared_among_worker_processes_gives_the_same_answer(tmp_path):
+    from estimator.demo import demo_document
+    from estimator.sensitivity import default_drivers, monte_carlo, prepare
+    from estimator.store import Project
+    p = Project.create(tmp_path / "mc.estimator", demo_document())
+    m = p.model
+    dr = default_drivers(m)
+    one = monte_carlo(m, dr, runs=40, seed=7, start=prepare(m))
+    many = monte_carlo(m, dr, runs=40, seed=7, start=prepare(m), source=str(p.path), workers=2)
+    assert one["processes"] == 1 and many["processes"] == 2
+    for k in one["outputs"]:
+        assert one["outputs"][k]["p50"] == many["outputs"][k]["p50"]
+        assert one["outputs"][k]["mean"] == many["outputs"][k]["mean"]
+    p.close()

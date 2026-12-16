@@ -7,9 +7,14 @@ interface can never show a stale number: each change returns the new totals and 
 from __future__ import annotations
 
 import asyncio
+import base64
+import copy
+import hashlib
 import io
+import json
 import math
 import secrets
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -20,22 +25,25 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__
-from .checks import can_issue, run_checks
-from .compare import compare
+from . import __version__, clientschedule
+from .checks import can_issue, run_checks, verify_in_background
+from .compare import compare, compare_rows_as_text
 from .domain.project import CROSS, rule_count
 from .engine.runtime import CellError, OverrideError
-from .fieldhelp import describe, used_by
+from .fieldhelp import describe, sheet_name, used_by
 from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
-from .mineplan import build_mine_plan
-from .pricing import build_rates, mapping_options, preview_item
+from .mineplan import build_mine_plan, build_mine_plan_binary
+from .pricing import RF_INDICES, SPLIT_BY, build_rates, expand_item, mapping_options, preview_item
 from .results import summary
+from .review import Cancelled as ReviewCancelled
+from .review import override_impact, waterfall
+from .safety import backup_folder, list_backups, take_backup
 from .sample import sample_project
 from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
-from .sensitivity import Driver, default_drivers, monte_carlo, spider, tornado
-from .store import LockedError, Project, ProjectError, parse_number
+from .sensitivity import Cancelled, Driver, default_drivers, monte_carlo, prepare, spider, tornado
+from .store import LockedError, Project, ProjectError, canonical, parse_number
 
 ACRONYMS = {"sor": "SoR", "bcm": "bcm", "lcm": "lcm", "wmt": "wmt", "id": "ID", "it": "IT", "rom": "ROM"}
 
@@ -91,6 +99,45 @@ class RowIn(BaseModel):
     reason: str = ""
 
 
+class ScheduleCell(BaseModel):
+    block: str
+    period: str
+    volume: float = 0
+    fleet: str = ""
+
+
+class ClientScheduleIn(BaseModel):
+    filename: str
+    content_base64: str
+    unit: str = "bcm"
+    mode: str = "replace"
+    sheet: str | None = None
+    preview: bool = True
+    reason: str = ""
+
+
+class ScheduleIn(BaseModel):
+    changes: list[ScheduleCell]
+    reason: str = ""
+
+
+class DesignShare(BaseModel):
+    pattern: str
+    share: float
+
+
+class SplitByDesignIn(BaseModel):
+    block: str
+    parts: list[DesignShare]
+    reason: str = ""
+
+
+class RowsDeleteIn(BaseModel):
+    entity: str
+    keys: list[str]
+    reason: str = ""
+
+
 class BrowseIn(BaseModel):
     kind: str
     start: str = ""
@@ -130,6 +177,7 @@ class DriverIn(BaseModel):
     low: float = -10
     high: float = 10
     most_likely: float = 0
+    where: dict[str, list[str]] | None = None
 
 
 class SensitivityIn(BaseModel):
@@ -145,6 +193,11 @@ class SensitivityIn(BaseModel):
 class SorPreviewIn(BaseModel):
     item: dict
     index: int = -1
+
+
+class SorExpandIn(BaseModel):
+    item: dict
+    by: list[str]
 
 
 class SorIn(BaseModel):
@@ -206,7 +259,7 @@ def _label_field(m, f) -> str | None:
 
 # Text fields that name a category used for filters, grouping and the Schedule of Rates: a typing error
 # would silently move a cost, so the values in use are offered and a new one must be confirmed.
-CATEGORY_FIELDS = ("pit", "stage", "bench", "destination", "department", "scope", "group", "material_class",
+CATEGORY_FIELDS = ("mine", "pit", "mat_code", "commodity", "owner", "capacity_class", "stage", "bench", "destination", "department", "scope", "group", "material_class",
                    "maker", "kind", "item", "unit", "section", "topic")
 
 
@@ -284,6 +337,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     @app.post("/api/heartbeat")
     def heartbeat(s: State = Depends(auth)):
         s.last_seen = time.monotonic()
+        if s.project is not None:
+            s.project.renew_lock()
         return {"ok": True}
 
     # Session and files -------------------------------------------------------------------
@@ -312,6 +367,44 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         s.project = Project.open(resolve_path(body.path), author=s.author, read_only=body.read_only)
         return _project_info(s.project)
 
+    @app.get("/api/file-safety")
+    def file_safety(s: State = Depends(auth)):
+        p = s.require()
+        return {**p.file_safety(), "copies": list_backups(p.path)[:40]}
+
+    @app.post("/api/file-safety/backup")
+    def backup_now(s: State = Depends(auth)):
+        p = s.require()
+        got = take_backup(p.path)
+        if not got:
+            raise HTTPException(400, "The copy could not be made")
+        return {**p.file_safety(), "copies": list_backups(p.path)[:40]}
+
+    @app.post("/api/file-safety/open-copy")
+    def open_copy(body: OpenIn, s: State = Depends(auth)):
+        """Open one of the automatic copies: it is copied next to the project under a new name (the project
+        itself is left as it is) and that copy is opened."""
+        p = s.require()
+        src = Path(body.path)
+        if src.resolve().parent != backup_folder(p.path).resolve() or not src.exists():
+            raise HTTPException(400, "That is not one of this project's copies")
+        stamp = src.stem
+        dest = p.path.with_name(f"{p.path.stem} (copy of {stamp}).estimator")
+        n = 1
+        while dest.exists():
+            n += 1
+            dest = p.path.with_name(f"{p.path.stem} (copy of {stamp}, {n}).estimator")
+        shutil.copyfile(src, dest)
+        _close(s)
+        s.project = Project.open(dest, author=s.author)
+        return _project_info(s.project)
+
+    @app.post("/api/audit/{audit_id}/revert")
+    def revert(audit_id: int, s: State = Depends(auth)):
+        p = s.require()
+        done = p.revert(audit_id)
+        return {"done": done, "summary": _summary(p)}
+
     @app.post("/api/project/new")
     def new_project(body: NewIn, s: State = Depends(auth)):
         _close(s)
@@ -335,7 +428,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
 
     @app.post("/api/calendar")
     def set_calendar(body: CalendarIn, s: State = Depends(auth)):
-        """Preview or apply a calendar. Quantities keep their period numbers."""
+        """Preview or apply a calendar. Scheduled quantities are shared onto the new periods by days,
+        unless reallocate is off; period numbers typed elsewhere (start and end periods) are kept."""
         from .sample import period_rows
         cal = {"start": body.start, "first_number": body.first_number,
                "segments": [seg.model_dump() for seg in body.segments]}
@@ -351,6 +445,9 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 data = p.data()
                 moved = reallocate(data.get("BlockQuantity", []), data.get("Period", []), rows)
                 p.replace_entity("BlockQuantity", moved, "Quantities shared onto the new calendar by days")
+                if data.get("MiscQuantity"):
+                    misc = reallocate(data["MiscQuantity"], data.get("Period", []), rows, "activity", "quantity")
+                    p.replace_entity("MiscQuantity", misc, "Quantities shared onto the new calendar by days")
             p.replace_entity("Period", rows, body.reason or "Calendar changed")
             p.set_meta("calendar", cal, body.reason or "Calendar changed")
         t0 = time.perf_counter()
@@ -358,8 +455,16 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
 
     # Model structure -----------------------------------------------------------------------
     @app.get("/api/schema")
-    def schema(s: State = Depends(auth)):
-        p = s.require()
+    def schema(request: Request, s: State = Depends(auth)):
+        """The tables and fields. It changes only with the rows and the words typed, so the page keeps its copy
+        and is told when it is still good (304) instead of being sent it again after every edit."""
+        body = json.dumps(_schema(s.require()), separators=(",", ":")).encode()
+        tag = '"' + hashlib.sha1(body).hexdigest() + '"'
+        if request.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers={"ETag": tag})
+        return Response(body, media_type="application/json", headers={"ETag": tag, "Cache-Control": "no-cache"})
+
+    def _schema(p):
         m = p.model
         out = []
         readers = used_by(m.compiler)
@@ -374,12 +479,15 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 cr = m.compiler.rules.get((name, f.name))
                 fields.append({"name": f.name, "label": f.label or humanise(f.name), "unit": f.unit, "kind": f.kind,
                                "target": f.target or None, "choices": list(f.choices) or None,
-                               "derived": bool(f.derived) or (f.kind == "ref" and m.schema[f.target].singleton),
+                               # Generated rows ("by Period") are built from their item and period: never typed.
+                               "derived": bool(f.derived) or (f.kind == "ref" and (m.schema[f.target].singleton
+                                                                                    or name in CROSS)),
                                "options": _ref_options(m, f),
                                "option_labels": _ref_option_labels(m, f),
                                "option_label_field": _label_field(m, f),
                                "suggestions": _suggestions(m, f),
                                "help": describe(name, f),
+                               "sheet": sheet_name(name, f.name),
                                "used_by": sorted({label_of(e, x) for e, x in readers.get((name, f.name), [])})[:12],
                                "rule": cr.rule.text if cr else None,
                                "source": cr.rule.source if cr else None})
@@ -401,9 +509,26 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             raise HTTPException(404, str(exc)) from exc
 
     @app.get("/api/mine-plan")
-    def mine_plan(measure: str = "volume", fields: str = "", s: State = Depends(auth)):
+    def mine_plan(measure: str = "volume", fields: str = "", time: str = "", s: State = Depends(auth)):
         p = s.require()
-        return build_mine_plan(p.model, measure, tuple(f for f in fields.split(",") if f))
+        return build_mine_plan(p.model, measure, tuple(f for f in fields.split(",") if f),
+                               tuple(f for f in time.split(",") if f))
+
+    @app.get("/api/mv-data")
+    def mv_data(measure: str = "volume", fields: str = "", time: str = "", fleets: int = 0, have: str = "",
+                item_time: int = 0, s: State = Depends(auth)):
+        p = s.require()
+        body = build_mine_plan_binary(p.model, measure, tuple(f for f in fields.split(",") if f),
+                                      tuple(f for f in time.split(",") if f), bool(fleets), have, bool(item_time))
+        return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/row-keys")
+    def row_keys(entity: str, index: str, s: State = Depends(auth)):
+        """Keys of rows by their position, for a view that carries positions rather than keys."""
+        t = s.require().model.tables.get(entity)
+        if t is None:
+            raise HTTPException(404, f"No table {entity}")
+        return [t.keys[i] if 0 <= i < t.n else None for i in (int(x) for x in index.split(",") if x.strip())][:5000]
 
     @app.get("/api/dayworks")
     def dayworks(s: State = Depends(auth)):
@@ -429,6 +554,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         spec = m.schema[entity]
         sl = slice(max(0, offset), max(0, offset) + max(1, min(limit, 20_000)))
         keys = t.keys[sl]
+        shown = set(keys)
         cols = {}
         for f in spec.fields.values():
             if f.kind in ("input", "calc"):
@@ -439,7 +565,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 ovs = m.overrides.get((entity, f.name), {})
                 cols[f.name] = {"values": vals, "errors": errs,
                                 "overrides": {k: {"reason": o.reason, "author": o.author, "set_at": o.set_at}
-                                              for k, o in ovs.items() if k in set(keys)}}
+                                              for k, o in ovs.items() if k in shown}}
             elif f.kind == "ref":
                 cols[f.name] = {"values": t.ref_keys[f.name][sl],
                                 "errors": {str(j): f"No {f.target} '{t.ref_keys[f.name][i]}'"
@@ -450,6 +576,16 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return {"entity": entity, "total_rows": t.n, "offset": sl.start, "keys": keys, "columns": cols,
                 "current": m.is_current}
 
+    @app.get("/api/table-keys/{entity}")
+    def table_keys(entity: str, s: State = Depends(auth)):
+        """Every key of a table, for a view that reads its values a page at a time."""
+        m = s.require().model
+        if entity not in m.schema.entities:
+            raise HTTPException(404, f"There is no table {entity}")
+        m.calculate()
+        t = m.tables[entity]
+        return {"entity": entity, "total_rows": t.n, "keys": list(t.keys), "current": m.is_current}
+
     @app.get("/api/trace")
     def trace(entity: str, field: str, key: str | None = None, depth: int = 2, s: State = Depends(auth)):
         p = s.require()
@@ -457,6 +593,64 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         terms = p.model.formula_terms(entity, field, node["key"])
         return {**_clean(node), "terms": _clean(terms), "used_by": p.model.used_by(entity, field),
                 "affects": len(p.model.affected_by(entity, field))}
+
+    @app.get("/api/contributions")
+    def contributions(entity: str, field: str, key: str, s: State = Depends(auth)):
+        """The rows behind each aggregate of a calculated value, with what each gives and its share, and the same
+        broken down by period, fleet, block, pit, bench... so a total over a matrix of cells can be checked."""
+        p = s.require()
+        m = p.model
+        out = []
+        for agg in m.contributions(entity, field, key):
+            ce = agg["entity"]
+            ct = m.tables[ce]
+            spec = m.schema[ce]
+            vals = agg["values"]
+            total = float(sum(v for v in vals if v is not None))
+            idx = [ct.index[k] for k in agg["keys"]]
+            # Ways to break the rows down: each reference of the row, and the item levels of its block.
+            dims: list[tuple[str, str, list[str]]] = []
+            for rname, f in spec.fields.items():
+                if f.kind != "ref" or f.derived:
+                    continue
+                target = m.tables.get(f.target)
+                keys = [ct.ref_keys[rname][i] for i in idx]
+                names = [keys[n] for n in range(len(keys))]
+                if target is not None:
+                    for tf in ("label", "name", "description"):
+                        if tf in target.texts:
+                            col = target.texts[tf]
+                            names = [f"{k} · {col[target.index[k]]}" if k in target.index and col[target.index[k]] and col[target.index[k]] != k else k
+                                     for k in keys]
+                            break
+                dims.append((rname, f.label or rname, names))
+                if f.target == "Block" and target is not None:
+                    for lv, lab in (("mine", "Site"), ("pit", "Pit"), ("stage", "Stage"), ("bench", "Bench"), ("block_name", "Block"),
+                                    ("material", "Material Type"), ("fleet", "Fleet")):
+                        col = target.texts.get(lv) or target.ref_keys.get(lv)
+                        if col is None:
+                            continue
+                        lvals = [col[target.index[k]] if k in target.index else "" for k in keys]
+                        if any(lvals):
+                            dims.append((f"{rname}.{lv}", lab, lvals))
+            breakdowns = []
+            for dname, dlabel, labels in dims:
+                acc: dict[str, list[float]] = {}
+                for lab, v in zip(labels, vals, strict=True):
+                    a = acc.setdefault(lab or "(blank)", [0.0, 0])
+                    a[0] += v or 0.0
+                    a[1] += 1
+                if len(acc) < 2 and len(vals) > 1:
+                    continue
+                breakdowns.append({"name": dname, "label": dlabel,
+                                   "groups": sorted(({"label": k, "value": a[0], "count": a[1]} for k, a in acc.items()),
+                                                    key=lambda g: -abs(g["value"]))})
+            order = sorted(range(len(vals)), key=lambda n: -abs(vals[n] or 0))
+            out.append({"function": agg["function"], "entity": ce, "by": agg["by"], "fields": agg["fields"],
+                        "count": len(vals), "total": total,
+                        "rows": [{"key": agg["keys"][n], "value": vals[n]} for n in order[:300]],
+                        "breakdowns": breakdowns})
+        return _clean({"entity": entity, "field": field, "key": key, "aggregates": out})
 
     # Changes ---------------------------------------------------------------------------------
     @app.post("/api/cell")
@@ -472,6 +666,52 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         t0 = time.perf_counter()
         n = p.set_values([(c.entity, c.key, c.field, c.value) for c in body.changes], body.reason)
         return {**_after_change(p, t0), "changed": n}
+
+    @app.post("/api/schedule")
+    def set_schedule(body: ScheduleIn, s: State = Depends(auth)):
+        p = s.require()
+        t0 = time.perf_counter()
+        done = p.set_schedule([(c.block, c.period, c.volume, c.fleet) for c in body.changes], body.reason)
+        return {**_after_change(p, t0), "schedule": done}
+
+    @app.post("/api/blocks/split-by-design")
+    def split_by_design(body: SplitByDesignIn, s: State = Depends(auth)):
+        """Blast a block with several designs: the block keeps the first, each other design gets a block of its own."""
+        p = s.require()
+        t0 = time.perf_counter()
+        try:
+            made = p.split_by_design(body.block, [(x.pattern, x.share) for x in body.parts], body.reason)
+        except ProjectError as e:
+            raise HTTPException(400, str(e)) from e
+        return {**_after_change(p, t0), "blocks": made}
+
+    @app.post("/api/schedule/import")
+    def import_client_schedule(body: ClientScheduleIn, s: State = Depends(auth)):
+        """A client schedule with the periods across: preview what it matches, then apply it in one step."""
+        p = s.require()
+        content = base64.b64decode(body.content_base64)
+        try:
+            table = clientschedule.read_table(content, body.filename, body.sheet)
+            m = p.model
+            pt = m.tables["Period"]
+            days = m.column("Period", "days")[0]
+            periods = [{"key": k, "label": pt.texts["label"][i], "start_date": pt.texts["start_date"][i],
+                        "days": None if not days[i] > 0 else int(days[i])} for i, k in enumerate(pt.keys)]
+            read = clientschedule.read_schedule(m, {"Period": periods}, table, body.unit)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        bq = p.model.tables["BlockQuantity"]
+        existing = [{"block": b, "period": q} for b, q in zip(bq.ref_keys["block"], bq.ref_keys["period"], strict=True)]
+        changes = clientschedule.schedule_changes(read["cells"], existing, body.mode)
+        current = float(np.nansum(p.model.column("BlockQuantity", "volume")[0]))
+        info = {k: v for k, v in read.items() if k != "cells"} | {
+            "sheets": clientschedule.sheets(content, body.filename), "cells": len(read["cells"]),
+            "changes": len(changes), "current_volume": current}
+        if body.preview:
+            return info
+        t0 = time.perf_counter()
+        done = p.set_schedule(changes, body.reason or f"Client schedule {body.filename}")
+        return {**_after_change(p, t0), "schedule": done, "import": info}
 
     @app.post("/api/undo")
     def undo(s: State = Depends(auth)):
@@ -519,6 +759,13 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p.delete_row(body.entity, body.key, body.reason)
         return _after_change(p, t0)
 
+    @app.post("/api/rows/delete")
+    def delete_rows(body: RowsDeleteIn, s: State = Depends(auth)):
+        p = s.require()
+        t0 = time.perf_counter()
+        n = p.delete_rows(body.entity, body.keys, body.reason)
+        return {**_after_change(p, t0), "deleted": n}
+
     # Results -----------------------------------------------------------------------------------
     @app.get("/api/summary")
     def get_summary(s: State = Depends(auth)):
@@ -526,16 +773,40 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return _summary(p)
 
     @app.get("/api/checks")
-    def checks(s: State = Depends(auth)):
+    def checks(verify: str = "true", s: State = Depends(auth)):
+        """verify: true runs the full recalculation of K01 now, false reuses its last result, background
+        starts it on another thread and answers at once; poll answers with what it has, starting nothing (the Checks
+        page asks so until the run is done)."""
         p = s.require()
-        res = run_checks(p.model, p.sor())
-        return {"can_issue": can_issue(res), "checks": [r.__dict__ for r in res]}
+        how: bool | str = "background" if verify in ("background", "poll") else verify.lower() not in ("false", "0")
+        m = p.model
+        if verify == "poll" and getattr(m, "_verifying", False):
+            return {"pending": True}
+        start = verify == "background" and not getattr(m, "_verifying", False)
+        if start:
+            m._verifying = True  # reported as being checked; the run itself starts after this answer is ready
+        try:
+            res = _quick_checks(p) if how is False else run_checks(m, p.sor(), verify=how)
+        finally:
+            if start:
+                m._verifying = False
+                verify_in_background(m)
+        return {"can_issue": can_issue(res), "checks": [r.__dict__ for r in res],
+                "pending": any(r.pending for r in res)}
 
     @app.get("/api/rates")
     def rates(s: State = Depends(auth)):
         p = s.require()
-        lines, cov = build_rates(p.model, p.sor())
-        return {"lines": [ln.__dict__ for ln in lines], "coverage": cov, "items": p.sor()}
+        lines, cov = build_rates(p.model, p.sor(), detail=True)
+        pt = p.model.tables["Period"]
+        return _clean({"lines": [ln.__dict__ for ln in lines], "coverage": cov, "items": p.sor(),
+                       "periods": {"keys": pt.keys, "labels": pt.texts["label"]}, "indices": list(RF_INDICES),
+                       "split_by": list(SPLIT_BY)})
+
+    @app.post("/api/sor/expand")
+    def sor_expand(body: SorExpandIn, s: State = Depends(auth)):
+        """The lines one item would become, split by the chosen block attributes (not saved)."""
+        return {"items": expand_item(s.require().model, body.item, body.by)}
 
     @app.get("/api/sor/options")
     def sor_options(s: State = Depends(auth)):
@@ -567,8 +838,53 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             out["series"][f] = [None if e[i] else _f(v[i]) for i in range(t.n)]
         return out
 
+    @app.get("/api/fleets/compare")
+    def fleets_compare(blocks: bool = True, s: State = Depends(auth)):
+        """Each block in every fleet (cost per bcm, productivity, trucks, cycle) and each fleet by period."""
+        p = s.require()
+        m = p.model
+        m.calculate()
+        bf, blk, fp = m.tables["BlockFleet"], m.tables["Block"], m.tables["FleetPeriod"]
+        fleets = m.tables["Fleet"].keys
+        fields = ("load_and_haul_rate", "fleet_productivity", "trucks_assigned", "truck_cycle_time")
+        cols = {f: m.column("BlockFleet", f) for f in fields} if blocks else {}
+        pos = {k: i for i, k in enumerate(bf.keys)} if blocks else {}
+        rows = []
+        for i, b in enumerate(blk.keys if blocks else []):
+            row = {"key": b, "fleet": blk.ref_keys["fleet"][i], "pit": blk.texts["pit"][i], "bench": blk.texts["bench"][i],
+                   "material": blk.ref_keys["material"][i], "volume": _f(m.column("Block", "volume")[0][i]), "by": {}}
+            for f in fleets:
+                j = pos.get(f"{b}|{f}")
+                if j is not None:
+                    row["by"][f] = {k: (None if cols[k][1][j] else _f(cols[k][0][j])) for k in fields}
+            rows.append(row)
+        pt = m.tables["Period"]
+        ppos = {k: i for i, k in enumerate(fp.keys)}
+        by_period = {}
+        for f in fleets:
+            by_period[f] = {}
+            for name in ("volume", "average_loaders", "average_trucks"):
+                v, e = m.column("FleetPeriod", name)
+                by_period[f][name] = [None if (ppos.get(f"{f}|{k}") is None or e[ppos[f"{f}|{k}"]])
+                                      else _f(v[ppos[f"{f}|{k}"]]) for k in pt.keys]
+        return {"fleets": fleets, "blocks": rows, "periods": {"keys": pt.keys, "labels": pt.texts["label"]},
+                "by_period": by_period}
+
+    @app.get("/api/fleets/trucks")
+    def fleet_trucks(fleet: str, s: State = Depends(auth)):
+        """The trucks each block of a fleet needs and is given, for the fleet's chart."""
+        m = s.require().model
+        ft, bt = m.tables["Fleet"], m.tables["Block"]
+        if fleet not in ft.index:
+            raise HTTPException(404, f"No fleet '{fleet}'")
+        idx = np.nonzero(np.asarray(bt.refs["fleet"]) == ft.index[fleet])[0]
+        req, _ = m.column("Block", "trucks_required")
+        asg, _ = m.column("Block", "trucks_assigned")
+        return {"block_keys": [bt.keys[j] for j in idx], "trucks_required": [_f(req[j]) for j in idx],
+                "trucks_assigned": [_f(asg[j]) for j in idx]}
+
     @app.get("/api/fleets")
-    def fleets(s: State = Depends(auth)):
+    def fleets(blocks: bool = True, s: State = Depends(auth)):
         p = s.require()
         m = p.model
         ft, bt, et = m.tables["Fleet"], m.tables["Block"], m.tables["EquipmentModel"]
@@ -579,12 +895,13 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             for f, spec in m.schema["Fleet"].fields.items():
                 if spec.kind in ("input", "calc"):
                     row[f] = _f(m.value("Fleet", f, k))
-            idx = np.nonzero(bt.refs["fleet"] == i)[0]
-            row["block_keys"] = [bt.keys[j] for j in idx]
-            req, _ = m.column("Block", "trucks_required")
-            asg, _ = m.column("Block", "trucks_assigned")
-            row["trucks_required"] = [_f(req[j]) for j in idx]
-            row["trucks_assigned"] = [_f(asg[j]) for j in idx]
+            if blocks:
+                idx = np.nonzero(bt.refs["fleet"] == i)[0]
+                row["block_keys"] = [bt.keys[j] for j in idx]
+                req, _ = m.column("Block", "trucks_required")
+                asg, _ = m.column("Block", "trucks_assigned")
+                row["trucks_required"] = [_f(req[j]) for j in idx]
+                row["trucks_assigned"] = [_f(asg[j]) for j in idx]
             out.append(row)
         equipment = [{"key": k, "description": et.texts.get("description", [""] * et.n)[i],
                       "group": et.texts.get("group", [""] * et.n)[i],
@@ -618,6 +935,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p.restore_version(number, body.reason)
         return _project_info(p)
 
+    version_docs: dict[tuple[str, int, str], dict] = {}
+
     @app.get("/api/compare")
     def compare_versions(a: str, b: str = "working", s: State = Depends(auth)):
         p = s.require()
@@ -625,11 +944,94 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         def side(x: str):
             if x == "working":
                 return p.document(), summary(p.model, p.sor())
-            return p.version_document(int(x)), p.version_results(int(x))
+            # A saved version never changes: its document is read once and kept for the next comparison.
+            h = p.db.execute("SELECT content_hash FROM version WHERE number=?", (int(x),)).fetchone()
+            ck = (str(p.path), int(x), h[0] if h else "")
+            if ck not in version_docs:
+                if len(version_docs) >= 2:
+                    version_docs.pop(next(iter(version_docs)))
+                version_docs[ck] = p.version_document(int(x))
+            return version_docs[ck], p.version_results(int(x))
 
+        if b == "working" and a != "working":
+            # The working copy as stored, row by row, against the version's rows: only rows that differ are read.
+            h = p.db.execute("SELECT content_hash FROM version WHERE number=?", (int(a),)).fetchone()
+            ck = (str(p.path), int(a), h[0] if h else "", "text")
+            if ck not in version_docs:
+                if len(version_docs) >= 2:
+                    version_docs.pop(next(iter(version_docs)))
+                doc = p.version_document(int(a))
+                version_docs[ck] = ({(e, str(r.get("key", e))): canonical(r) for e, rows in doc.get("data", {}).items()
+                                     for r in rows}, {"sor": doc.get("sor", []), "overrides": doc.get("overrides", [])})
+            text_a, rest_a = version_docs[ck]
+            text_b = {(e, k): d for e, k, d in p.db.execute("SELECT entity, key, data FROM row")}
+            return compare_rows_as_text(text_a, text_b, rest_a, {"sor": p.sor(), "overrides": p.overrides()},
+                                        p.version_results(int(a)), summary(p.model, p.sor()))
         da, ra = side(a)
         db, rb = side(b)
         return compare(da, ra, db, rb)
+
+    # Review jobs: a waterfall between two versions, and the effect of each override. Both build and
+    # recalculate models many times, so they run on their own thread with progress, like Monte Carlo.
+    review_jobs: dict[str, dict] = {}
+
+    def _review_job(total: int, fn) -> dict:
+        import threading
+        for j in [x for x, v in review_jobs.items() if v["state"] != "running"]:
+            review_jobs.pop(j)
+        job = {"id": secrets.token_hex(6), "state": "running", "done": 0, "total": total, "stop": False,
+               "result": None, "error": None, "started": time.time()}
+        review_jobs[job["id"]] = job
+
+        def tick(done: int, of: int) -> bool:
+            job["done"], job["total"] = done, of
+            return not job["stop"]
+
+        def work():
+            try:
+                job["result"] = _clean(fn(tick))
+                job["state"] = "done"
+            except ReviewCancelled:
+                job["state"] = "stopped"
+            except Exception as exc:
+                job["state"] = "failed"
+                job["error"] = str(exc)
+        threading.Thread(target=work, daemon=True).start()
+        return {"id": job["id"]}
+
+    @app.post("/api/review/waterfall/start")
+    def start_waterfall(a: str, b: str = "working", s: State = Depends(auth)):
+        p = s.require()
+
+        def doc(x: str) -> dict:
+            if x == "working":
+                return p.document()
+            return copy.deepcopy(p.version_document(int(x)))
+        da, db = doc(a), doc(b)
+        return _review_job(1, lambda tick: waterfall(da, db, tick))
+
+    @app.post("/api/review/overrides/start")
+    def start_override_impact(s: State = Depends(auth)):
+        p = s.require()
+        ovs = p.overrides()
+        first = prepare(p.model)
+        return _review_job(len(ovs), lambda tick: override_impact(p.model, ovs, tick, start=first))
+
+    @app.get("/api/review/jobs/{job_id}")
+    def review_job(job_id: str, s: State = Depends(auth)):
+        job = review_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "No such job")
+        took = time.time() - job["started"]
+        left = took / job["done"] * (job["total"] - job["done"]) if job["done"] else None
+        return {k: job[k] for k in ("id", "state", "done", "total", "result", "error")} | {"seconds_left": left}
+
+    @app.post("/api/review/jobs/{job_id}/stop")
+    def stop_review_job(job_id: str, s: State = Depends(auth)):
+        job = review_jobs.get(job_id)
+        if job:
+            job["stop"] = True
+        return {"ok": True}
 
     @app.get("/api/audit")
     def audit(limit: int = 500, entity: str | None = None, key: str | None = None, s: State = Depends(auth)):
@@ -651,6 +1053,18 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 "outputs": [{"entity": "Totals", "field": f, "label": x.label or humanise(f)}
                             for f, x in p.model.schema["Totals"].fields.items() if x.kind == "calc"]}
 
+    @app.get("/api/levels")
+    def levels(s: State = Depends(auth)):
+        """The attributes items can be narrowed by (levels first), each with the values the model uses."""
+        from .mineplan import ATTRIBUTES, LEVELS, block_attribute
+        m = s.require().model
+        out = []
+        for name, (label, _w) in ATTRIBUTES.items():
+            vals = sorted({v for v in block_attribute(m, name) if v})
+            if vals:
+                out.append({"name": name, "label": label, "level": name in LEVELS, "values": vals})
+        return {"attributes": out}
+
     @app.post("/api/sensitivity/tornado")
     def run_tornado(body: SensitivityIn, s: State = Depends(auth)):
         p = s.require()
@@ -668,6 +1082,63 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         outputs = list(dict.fromkeys(outputs))
         return _clean(monte_carlo(p.model, _drivers(p, body), outputs, runs=body.runs, seed=body.seed))
 
+    # A simulation runs in the background on its own copy of the model, so the project stays usable,
+    # and reports how far it has gone; it can be stopped.
+    jobs: dict[str, dict] = {}
+
+    @app.post("/api/sensitivity/monte-carlo/start")
+    def start_mc(body: SensitivityIn, s: State = Depends(auth)):
+        import threading
+
+        p = s.require()
+        outputs = list(dict.fromkeys([("Totals", "total_cost"), (body.output_entity, body.output_field)]))
+        drivers = _drivers(p, body)
+        if not 10 <= body.runs <= 20_000:
+            raise HTTPException(400, "Runs must be between 10 and 20,000")
+        for j in [x for x, v in jobs.items() if v["state"] != "running"]:
+            jobs.pop(j)
+        for v in jobs.values():
+            v["stop"] = True
+        job = {"id": secrets.token_hex(6), "state": "running", "done": 0, "runs": body.runs, "stop": False,
+               "result": None, "error": None, "started": time.time()}
+        jobs[job["id"]] = job
+        copy_ = prepare(p.model)
+        model = p.model
+
+        def work():
+            def tick(done: int) -> bool:
+                job["done"] = done
+                return not job["stop"]
+            try:
+                job["result"] = _clean(monte_carlo(model, drivers, outputs, runs=body.runs, seed=body.seed,
+                                                   progress=tick, start=copy_, source=str(p.path)))
+                job["state"] = "done"
+            except Cancelled:
+                job["state"] = "stopped"
+            except Exception as exc:
+                job["state"] = "failed"
+                job["error"] = str(exc)
+
+        threading.Thread(target=work, daemon=True).start()
+        return {"id": job["id"]}
+
+    @app.get("/api/sensitivity/jobs/{job_id}")
+    def job_status(job_id: str, s: State = Depends(auth)):
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "No such simulation")
+        took = time.time() - job["started"]
+        # No estimate while the workers start: the first runs are done here, at a pace the rest will not have.
+        left = took / job["done"] * (job["runs"] - job["done"]) if job["done"] >= max(5, job["runs"] * 0.05) else None
+        return {k: job[k] for k in ("id", "state", "done", "runs", "result", "error")} | {"seconds_left": left}
+
+    @app.post("/api/sensitivity/jobs/{job_id}/stop")
+    def job_stop(job_id: str, s: State = Depends(auth)):
+        job = jobs.get(job_id)
+        if job is not None:
+            job["stop"] = True
+        return {"ok": True}
+
     @app.post("/api/import/{entity}")
     def import_rows(entity: str, body: ImportIn, s: State = Depends(auth)):
         import base64
@@ -681,7 +1152,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         existing = {r["key"]: r for r in p.data().get(entity, [])}
         added = [r["key"] for r in rows if r["key"] not in existing]
         updated = [r["key"] for r in rows if r["key"] in existing]
-        removed = [k for k in existing if k not in {r["key"] for r in rows}] if body.mode == "replace" else []
+        incoming = {r["key"] for r in rows}
+        removed = [k for k in existing if k not in incoming] if body.mode == "replace" else []
         summary_ = {"rows": len(rows), "added": len(added), "updated": len(updated), "removed": len(removed),
                     "warnings": warnings}
         if body.preview:
@@ -737,6 +1209,17 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p = s.require()
         data = export_workbook(p)
         name = f"{p.meta.get('name', 'Estimate')} - Schedule of Rates.xlsx".replace("/", "-")
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/export/package.xlsx")
+    def export_package(s: State = Depends(auth)):
+        """Everything in one workbook: summary, Schedule of Rates, results by period, fleets, cost by level,
+        overrides, checks and every schedule."""
+        from .output import package_workbook
+        p = s.require()
+        data = package_workbook(p, export_workbook)
+        name = f"{p.meta.get('name', 'Estimate')} - Output Package.xlsx".replace("/", "-")
         return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -801,12 +1284,34 @@ def _project_info(p: Project) -> dict:
     return {"path": str(p.path), "name": meta.get("name", p.path.stem), "client": meta.get("client", ""),
             "currency": meta.get("currency", "AUD"), "calendar": meta.get("calendar"), "note": meta.get("note", ""),
             "read_only": p.read_only, "author": p.author, "versions": len(p.versions()),
-            "created_at": meta.get("created_at"), "created_by": meta.get("created_by")}
+            "created_at": meta.get("created_at"), "created_by": meta.get("created_by"),
+            "safety": p.file_safety()}
+
+
+def _quick_checks(p: Project, sor: list[dict] | None = None):
+    """The checks without K01's full recalculation, kept while the model, the Schedule of Rates, the day and
+    K01's last result stay the same: the summary after each change and the Overview ask for them often."""
+    import datetime as _dt
+    m = p.model
+    m.calculate()
+    sor = p.sor() if sor is None else sor
+    key = (getattr(m, "stamp", 0), hashlib.sha1(json.dumps(sor, sort_keys=True, default=str).encode()).hexdigest(),
+           _dt.date.today().isoformat(), id(getattr(m, "_last_stale", None)))
+    got = getattr(m, "_quick_checks", None)
+    if got is not None and got[0] == key:
+        return got[1]
+    res = run_checks(m, sor, verify=False)
+    m._quick_checks = (key, res)
+    # Never checked yet (just opened): K01's full recalculation runs on its own thread, not in this answer.
+    if getattr(m, "_last_stale", None) is None and not getattr(m, "_verifying", False):
+        verify_in_background(m)
+    return res
 
 
 def _summary(p: Project) -> dict:
-    res = summary(p.model, p.sor())
-    checks = run_checks(p.model, p.sor())
+    sor = p.sor()
+    res = summary(p.model, sor)
+    checks = _quick_checks(p, sor)
     return {**_clean(res), "current": p.model.is_current, "history": p.undo_state(),
             "checks": {"passed": sum(c.passed for c in checks), "failed_blocking":
                        sum((not c.passed) and c.severity == "Blocking" for c in checks),
@@ -868,14 +1373,36 @@ def export_workbook(p: Project) -> bytes:
                 cell.number_format = fmt
         ws.freeze_panes = "A2"
 
-    lines, _ = build_rates(p.model, p.sor())
+    lines, _ = build_rates(p.model, p.sor(), detail=True)
     meta = p.meta
+    # Items in the client's order, with a subtotal after each schedule, as the client forms show them.
+    rows, sched = [], None
+    for i, ln in enumerate(lines):
+        if ln.schedule != sched:
+            sched = ln.schedule
+            if sched:
+                rows.append([sched])
+        mt = ln.metrics or {}
+        rows.append([ln.code, ln.description, ln.unit, _f(ln.quantity), _f(ln.cost_rate), _f(ln.sell_rate), _f(ln.amount),
+                     _f(mt.get("haul_distance")), _f(mt.get("dig_rate")), ln.error])
+        nxt = lines[i + 1].schedule if i + 1 < len(lines) else None
+        if sched and nxt != sched:
+            rows.append(["", f"Subtotal {sched}", "", None, None, None,
+                         sum(_f(x.amount) or 0 for x in lines if x.schedule == sched)])
+    rows += [[], ["", "Total", "", None, None, None, sum(_f(ln.amount) or 0 for ln in lines)]]
     sheet(wb.active, "Schedule of Rates",
-          ["Item", "Description", "Unit", "Quantity", "Cost Rate", "Sell Rate", "Amount", "Note"],
-          [[ln.code, ln.description, ln.unit, _f(ln.quantity), _f(ln.cost_rate), _f(ln.sell_rate), _f(ln.amount),
-            ln.error] for ln in lines] + [[], ["", "Total", "", None, None, None,
-                                                sum(_f(ln.amount) or 0 for ln in lines)]],
-          [10, 48, 8, 16, 14, 14, 18, 30], {"D": "#,##0.00", "E": "#,##0.00", "F": "#,##0.00", "G": "#,##0"})
+          ["Item", "Description", "Unit", "Quantity", "Cost Rate", "Sell Rate", "Amount", "Haul Distance (km)",
+           "Dig Rate (bcm/h)", "Note"], rows,
+          [10, 48, 8, 16, 14, 14, 18, 12, 12, 30],
+          {"D": "#,##0.00", "E": "#,##0.00", "F": "#,##0.00", "G": "#,##0", "H": "0.00", "I": "#,##0"})
+    pt = p.model.tables["Period"]
+    sheet(wb.create_sheet(), "Cash Flow", ["Item", "Description", "Schedule", *pt.texts["label"], "Total"],
+          [[ln.code, ln.description, ln.schedule, *[_f(ln.by_period.get(k)) for k in pt.keys], _f(ln.amount)]
+           for ln in lines], [10, 40, 14, *[12] * pt.n, 16],
+          {get_column_letter(c): "#,##0" for c in range(4, pt.n + 5)})
+    sheet(wb.create_sheet(), "Rise and Fall", ["Item", "Description", *[i.title() for i in RF_INDICES]],
+          [[ln.code, ln.description, *[_f(ln.rise_and_fall.get(i)) for i in RF_INDICES]] for ln in lines],
+          [10, 48, *[12] * len(RF_INDICES)], {get_column_letter(c): "0.0%" for c in range(3, len(RF_INDICES) + 3)})
     res = summary(p.model, p.sor())
     from .results import TOTAL_FIELDS
     sheet(wb.create_sheet(), "Summary", ["Measure", "Value", "Unit"],

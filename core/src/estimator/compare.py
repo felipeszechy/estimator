@@ -20,6 +20,8 @@ def compare_inputs(a: dict, b: dict) -> list[dict]:
         for k in rb.keys() - ra.keys():
             out.append({"entity": ent, "key": k, "change": "Added"})
         for k in ra.keys() & rb.keys():
+            if ra[k] == rb[k]:
+                continue
             for f in sorted((set(ra[k]) | set(rb[k])) - {"key"}):
                 if ra[k].get(f) != rb[k].get(f):
                     out.append({"entity": ent, "key": k, "field": f, "change": "Changed",
@@ -77,3 +79,27 @@ def compare_results(a: dict, b: dict) -> dict:
 def compare(doc_a: dict, res_a: dict, doc_b: dict, res_b: dict) -> dict:
     inputs = compare_inputs(doc_a, doc_b)
     return {"inputs": inputs, "input_changes": len(inputs), **compare_results(res_a, res_b)}
+
+
+def compare_rows_as_text(text_a: dict[tuple[str, str], str], text_b: dict[tuple[str, str], str],
+                         rest_a: dict, rest_b: dict, res_a: dict, res_b: dict) -> dict:
+    """compare() for two sides given as each row's stored text (entity, key -> canonical JSON): rows whose text
+    is the same are equal without being read, so a model of a hundred thousand rows compares in a blink.
+    rest_a and rest_b carry the Schedule of Rates and the overrides, as in a document."""
+    import json
+    out = []
+    for e, k in sorted(text_a.keys() - text_b.keys()):
+        out.append({"entity": e, "key": k, "change": "Removed"})
+    for e, k in sorted(text_b.keys() - text_a.keys()):
+        out.append({"entity": e, "key": k, "change": "Added"})
+    get = text_b.get
+    differ = [key for key, sa in text_a.items() if (sb := get(key)) is not None and sb != sa]
+    for ent, k in sorted(differ):
+        ra, rb = json.loads(text_a[(ent, k)]), json.loads(text_b[(ent, k)])
+        for f in sorted((set(ra) | set(rb)) - {"key"}):
+            if ra.get(f) != rb.get(f):
+                out.append({"entity": ent, "key": k, "field": f, "change": "Changed",
+                            "before": ra.get(f), "after": rb.get(f)})
+    out += compare_inputs({"sor": rest_a.get("sor", []), "overrides": rest_a.get("overrides", [])},
+                          {"sor": rest_b.get("sor", []), "overrides": rest_b.get("overrides", [])})
+    return {"inputs": out, "input_changes": len(out), **compare_results(res_a, res_b)}

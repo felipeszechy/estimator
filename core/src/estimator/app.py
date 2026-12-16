@@ -38,10 +38,18 @@ def ui_directory() -> Path | None:
     return None
 
 
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+PREFERRED_PORT = 8730  # the same address every time, so the window keeps its layout choices between runs
+
+
+def free_port(preferred: int = PREFERRED_PORT) -> int:
+    for want in (preferred, 0):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", want))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+    raise OSError("no free port")
 
 
 def browser_command() -> list[str] | None:
@@ -69,7 +77,7 @@ def open_window(url: str) -> None:
     if cmd:
         profile = app_data() / "Browser"
         profile.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen([*cmd, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,900",
+        subprocess.Popen([*cmd, f"--app={url}", f"--user-data-dir={profile}", "--start-maximized",
                           "--no-first-run", "--no-default-browser-check"])
     else:
         webbrowser.open(url)
@@ -129,4 +137,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # The Monte Carlo workers start as copies of this program: let a copy run its work, not the application.
+    import multiprocessing
+
+    multiprocessing.freeze_support()
     raise SystemExit(main())

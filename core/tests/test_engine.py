@@ -163,3 +163,15 @@ def test_trace_through_aggregates_does_not_fail():
     for e, f in [("Totals", "total_cost"), ("Period", "total_cost"), ("Fleet", "cost")]:
         node = m.trace(e, f, depth=3)
         assert node["inputs"]
+
+
+def test_remaining_max_looks_ahead_within_each_group():
+    from estimator.engine import Model
+    s, c = compile_text("Child.ahead [bcm] = remaining_max(volume, parent)\nChild.behind [bcm] = running_max(volume, parent)")
+    m = Model(s, c)
+    m.load("P", [{"rate": 1}])
+    m.load("Parent", [{"key": "A", "cap": 1}, {"key": "B", "cap": 1}])
+    vols = [("a1", "A", 1), ("a2", "A", 3), ("a3", "A", 0), ("a4", "A", 2), ("a5", "A", 0), ("b1", "B", 5), ("b2", "B", 1)]
+    m.load("Child", [{"key": k, "parent": p, "volume": v, "mass": 0, "hours": 0} for k, p, v in vols])
+    assert [m.value("Child", "ahead", k) for k, _, _ in vols] == [3, 3, 2, 2, 0, 5, 1]
+    assert [m.value("Child", "behind", k) for k, _, _ in vols] == [1, 3, 3, 3, 3, 5, 5]

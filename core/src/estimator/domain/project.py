@@ -31,8 +31,10 @@ CROSS = {
     "IndirectPeriod": ("item", "IndirectItem", "period", "Period"),
     "EstablishmentPeriod": ("item", "EstablishmentItem", "period", "Period"),
     "FleetPeriod": ("fleet", "Fleet", "period", "Period"),
+    "BlockFleet": ("block", "Block", "fleet", "Fleet"),
     "PatternPeriod": ("pattern", "BlastPattern", "period", "Period"),
     "PreSplitPeriod": ("design", "PreSplitDesign", "period", "Period"),
+    "PatternDrillPeriod": ("item", "PatternDrill", "period", "Period"),
     "FleetAncillaryPeriod": ("item", "FleetAncillary", "period", "Period"),
     "SupportEquipmentPeriod": ("item", "SupportEquipment", "period", "Period"),
     "MiscActivityPeriod": ("activity", "MiscActivity", "period", "Period"),
@@ -44,12 +46,18 @@ CROSS = {
 # entity -> field -> (entity of the row it is built from, field there, how to find that row)
 #   ("self", f)            the value of field f of this row
 #   ("via", ref, f)        field f of the row that this row's ref points to
+#   ("pair", a, b)         "<a>|<b>" of this row, "key" meaning its own key (a row of a cross entity)
+#   ("own_or_via", f, ref, g)  field f of this row, or else field g of the row its ref points to
 DERIVED_REFS: dict[str, dict[str, tuple]] = {
-    "BlockQuantity": {"fleet_period": ("via", "block", "fleet"), "pattern_period": ("via", "block", "blast_pattern"),
+    "BlockQuantity": {"fleet_period": ("own_or_via", "fleet", "block", "fleet"),
+                      "block_fleet": ("own_or_via", "fleet", "block", "fleet"),
+                      "pattern_period": ("via", "block", "blast_pattern"),
                       "presplit_period": ("via", "block", "presplit_design")},
+    "Block": {"home": ("pair", "key", "fleet")},
     "MiscQuantity": {"activity_period": ("self", "activity")},
     "FleetPeriod": {"loader_period": ("via", "fleet", "loader"), "truck_period": ("via", "fleet", "truck")},
     "PatternPeriod": {"drill_period": ("via", "pattern", "drill")},
+    "PatternDrillPeriod": {"pattern_period": ("via", "item", "pattern"), "equipment_period": ("via", "item", "drill")},
     "PreSplitPeriod": {"drill_period": ("via", "design", "drill")},
     "FleetAncillaryPeriod": {"fleet_period": ("via", "item", "fleet"), "equipment_period": ("via", "item", "equipment")},
     "SupportEquipmentPeriod": {"equipment_period": ("via", "item", "equipment")},
@@ -60,6 +68,7 @@ DERIVED_REFS: dict[str, dict[str, tuple]] = {
 }
 # Target of each derived reference: the "something by period" it points into.
 DERIVED_TARGETS = {
+    "home": "BlockFleet", "block_fleet": "BlockFleet",
     "fleet_period": "FleetPeriod", "pattern_period": "PatternPeriod", "presplit_period": "PreSplitPeriod",
     "activity_period": "MiscActivityPeriod", "loader_period": "EquipmentPeriod", "truck_period": "EquipmentPeriod",
     "drill_period": "EquipmentPeriod", "equipment_period": "EquipmentPeriod",
@@ -72,15 +81,22 @@ SINGLETONS = ("OperatingParameters", "MarkupSet", "Totals")
 PAY_TYPES = ("Salary", "Wages")
 PAY_BASES = ("Yearly", "Monthly", "Weekly", "Daily", "Hourly")
 YES_NO = ("Yes", "No")
+# Blast crew sized by the work: shotfirers while there is blasting, chargers by the holes charged each day.
+BLASTING_ROLES = ("None", "Shotfirer", "Production Charging", "Pre-split Charging")
+UNDERCARRIAGE = ("Tyres", "Tracks", "")
 WEATHERING = ("Oxide", "Transitional", "Fresh")
 LOSS_BASES = ("Per Shift", "Per Week")
 OWNERSHIP_BASES = ("Variable", "Fixed")
-DEMOBILISATION = ("End of Project", "When Not Required")
+DEMOBILISATION = ("End of Project", "When Not Required", "When No Longer Needed")
 CONDITIONS = ("New", "Used", "Hired")
 RESPONSIBILITY = ("S", "I", "S/I", "X", "")
+EXPLOSIVE_CLASSES = ("ANFO", "HANFO", "Emulsion", "Packaged", "Other")
+ACCESSORY_KINDS = ("Booster", "Downhole Delay", "Surface Delay", "Lead-in Line", "Initiator", "Other")
+SUPPLY = ("Contractor", "Client")
 # On Cost: sell = cost x (1 + margin), as the estimating spreadsheets do. On Sell: margin is a share of the sell price.
 MARGIN_BASES = ("On Cost", "On Sell")
-INDIRECT_BASES = ("Per Month", "Per Manday", "Per Camp Manday", "Per Person per Month")
+INDIRECT_BASES = ("Per Month", "Per Year", "Per Manday", "Per Camp Manday", "Per Person per Month", "Per Dig Shift",
+                  "Per bcm", "Per wmt", "Per Equipment Hour", "Per Labour Hour")
 
 
 def schema() -> Schema:
@@ -92,7 +108,17 @@ def schema() -> Schema:
         .input("dayworks_factor", "", "Dayworks Factor") \
         .input("shifts_per_day", "shift/d", "Shifts per Day") \
         .input("hours_per_shift", "h/shift", "Hours per Shift") \
-        .input("base_availability", "%", "Default Mechanical Availability", default=100.0)
+        .input("base_availability", "%", "Default Mechanical Availability", default=100.0) \
+        .input("explosive_loss", "%", "Default Explosive Loss") \
+        .input("stemming_loss", "%", "Default Stemming Loss") \
+        .optional("blast_consumables_per_hole", "AUD", "Blasting Consumables per Hole") \
+        .input("penetration_slide", "%", "Penetration Rate Slide (lower to higher)", default=50.0) \
+        .text("commodity", "Commodity") \
+        .input("fuel_sg", "kg/L", "Diesel Specific Gravity", default=0.84) \
+        .optional("wacc", "%", "WACC (discount rate per year)") \
+        .optional("establishment_interest", "%", "Interest on Establishment (per year)") \
+        .optional("personnel_water", "L/d", "Water per Person per Day") \
+        .optional("drill_water", "L/m", "Water per Metre Drilled")
     # Time lost from every shift or every week (start of shift, meals, blasting, weather...).
     s.entity("ShiftLoss") \
         .ref("parameters", "OperatingParameters") \
@@ -104,7 +130,12 @@ def schema() -> Schema:
         .input("insurance", "%", "Insurance") \
         .input("contingency", "%", "Contingency") \
         .input("margin", "%", "Margin") \
-        .text("margin_basis", "Margin Applied", MARGIN_BASES)
+        .text("margin_basis", "Margin Applied", MARGIN_BASES) \
+        .input("variable_margin", "%", "Margin on Variable Cost") \
+        .input("fixed_margin", "%", "Margin on Fixed Cost") \
+        .input("establishment_margin", "%", "Margin on Establishment and Mobilisation") \
+        .input("labour_markup", "%", "Labour Hire Markup (dayworks)") \
+        .input("plant_hire_markup", "%", "Plant Hire Markup (dayworks)")
     s.entity("Totals", singleton=True)
     s.entity("Period") \
         .ref("totals", "Totals") \
@@ -146,7 +177,10 @@ def schema() -> Schema:
         .input("headcount", "", "Fixed Headcount") \
         .input("start_period", "", "Start Period") \
         .input("end_period", "", "End Period") \
-        .text("round_headcount", "Round Equipment Headcount Up", YES_NO)
+        .text("round_headcount", "Round Equipment Headcount Up", YES_NO) \
+        .text("blasting_role", "Blasting Role", BLASTING_ROLES) \
+        .optional("holes_per_person_day", "1/d", "Holes Charged per Person per Day") \
+        .optional("blasting_headcount", "", "Headcount while Blasting")
     s.entity("MaterialType") \
         .text("material_class", "Material Class") \
         .text("weathering", "Weathering", WEATHERING) \
@@ -176,14 +210,21 @@ def schema() -> Schema:
         .optional("mobilisation_cost", "AUD", "Mobilisation Cost") \
         .optional("demobilisation_cost", "AUD", "Demobilisation Cost") \
         .text("demobilisation", "Demobilise", DEMOBILISATION) \
+        .input("maximum_units", "", "Most Units on Site") \
         .optional("minors_rate", "AUD/h", "Minor Repairs") \
         .optional("majors_rate", "AUD/h", "Major Repairs") \
         .optional("attachment_rate", "AUD/h", "Attachments") \
         .optional("oil_and_lubricants_rate", "AUD/h", "Oil and Lubricants") \
-        .optional("wear_oxide", "AUD/h", "Wear Parts and Tyres, Oxide") \
-        .optional("wear_transitional", "AUD/h", "Wear Parts and Tyres, Transitional") \
-        .optional("wear_fresh", "AUD/h", "Wear Parts and Tyres, Fresh") \
+        .optional("wear_oxide", "AUD/h", "GET and Tray Wear, Oxide") \
+        .optional("wear_transitional", "AUD/h", "GET and Tray Wear, Transitional") \
+        .optional("wear_fresh", "AUD/h", "GET and Tray Wear, Fresh") \
+        .optional("tyre_oxide", "AUD/h", "Tyres or Tracks, Oxide") \
+        .optional("tyre_transitional", "AUD/h", "Tyres or Tracks, Transitional") \
+        .optional("tyre_fresh", "AUD/h", "Tyres or Tracks, Fresh") \
         .text("indirect_weathering", "Weathering for Support Work", WEATHERING) \
+        .text("undercarriage", "Undercarriage", UNDERCARRIAGE) \
+        .text("capacity_class", "Size Class") \
+        .optional("water_per_hour", "L/h", "Water Delivered per Operating Hour") \
         .optional("fuel_burn", "L/h", "Fuel Burn") \
         .input("efficiency", "%", "Job Efficiency") \
         .input("bucket_capacity", "lcm", "Bucket Capacity") \
@@ -192,7 +233,19 @@ def schema() -> Schema:
         .input("heaped_capacity", "lcm", "Heaped Capacity") \
         .input("max_bank_volume", "bcm", "Maximum Bank Volume") \
         .input("spot_time", "min", "Spot Time") \
-        .input("dump_time", "min", "Dump Time")
+        .input("dump_time", "min", "Dump Time") \
+        .optional("flat_loaded_speed", "km/h", "Flat Speed, Loaded") \
+        .optional("flat_unloaded_speed", "km/h", "Flat Speed, Empty") \
+        .optional("ramp_loaded_speed", "km/h", "Ramp Speed, Loaded") \
+        .optional("ramp_unloaded_speed", "km/h", "Ramp Speed, Empty")
+    # The equipment register: each unit with its asset number, year and hour meter.
+    s.entity("EquipmentUnit") \
+        .ref("model", "EquipmentModel", "Equipment Model") \
+        .text("serial", "Serial Number") \
+        .text("year", "Year of Manufacture") \
+        .optional("hour_meter", "h", "Hour Meter") \
+        .text("owner", "Owner") \
+        .text("notes", "Notes")
     s.entity("Fleet") \
         .text("name", "Fleet Name") \
         .ref("loader", "EquipmentModel", "Loader Model") \
@@ -200,7 +253,8 @@ def schema() -> Schema:
         .input("min_trucks", "", "Minimum Trucks") \
         .input("max_trucks", "", "Maximum Trucks") \
         .input("round_trucks", "", "Round Trucks Up") \
-        .optional("truck_rounding_threshold", "", "Round Up Above Fraction")
+        .optional("truck_rounding_threshold", "", "Round Up Above Fraction") \
+        .optional("dig_rate", "wmt/h", "Dig Rate (typed)")
     # Ancillary equipment that works with each loader: dozers, graders, water carts...
     s.entity("FleetAncillary") \
         .ref("fleet", "Fleet", "Fleet") \
@@ -228,11 +282,48 @@ def schema() -> Schema:
         .input("life_oxide", "m", "Life in Oxide") \
         .input("life_transitional", "m", "Life in Transitional") \
         .input("life_fresh", "m", "Life in Fresh")
+    # Catalogues shared by every pattern: bulk and packaged explosives, initiating accessories and
+    # penetration rates by rock and bit, as in the Materials and Drilling sheets.
+    s.entity("Explosive") \
+        .text("description", "Description") \
+        .text("explosive_class", "Class", EXPLOSIVE_CLASSES) \
+        .input("density", "g/cm**3", "Density (SG)") \
+        .input("price", "AUD/kg", "Price") \
+        .optional("diesel_per_tonne", "L/t", "Diesel in the Explosive") \
+        .text("supplier", "Supplier")
+    s.entity("BlastAccessory") \
+        .text("description", "Description") \
+        .text("kind", "Kind", ACCESSORY_KINDS) \
+        .input("price", "AUD", "Unit Price") \
+        .text("supplier", "Supplier")
+    s.entity("StemmingMaterial") \
+        .text("description", "Description") \
+        .input("density", "t/m**3", "Density (SG)") \
+        .input("price", "AUD/t", "Price") \
+        .text("supplier", "Supplier")
+    # One line per drill, rock, bit and weathering: the rate is read between the lower and higher rates.
+    s.entity("PenetrationRate") \
+        .text("description", "Description") \
+        .ref("drill", "EquipmentModel", "Drill Model") \
+        .text("rock", "Rock") \
+        .optional("bit_size", "mm", "Bit Size") \
+        .text("weathering", "Weathering", WEATHERING) \
+        .input("higher_rate", "m/h", "Higher Penetration Rate") \
+        .input("lower_rate", "m/h", "Lower Penetration Rate") \
+        .input("modifier", "", "Modifier (1 = no change)", default=1.0)
     s.entity("BlastPattern") \
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
         .ref("drill_string", "DrillString", "Drill String") \
         .text("weathering", "Weathering", WEATHERING) \
+        .ref("explosive", "Explosive", "Explosive (catalogue)") \
+        .text("explosive_supply", "Explosive Supplied by", SUPPLY) \
+        .ref("penetration", "PenetrationRate", "Penetration Rate (table)") \
+        .ref("stemming_material", "StemmingMaterial", "Stemming Material (catalogue)") \
+        .input("explosive_loss", "%", "Explosive Loss") \
+        .input("stemming_loss", "%", "Stemming Loss") \
+        .optional("charging_labour_per_hole", "AUD", "Charging Labour per Hole") \
+        .optional("drilling_labour_per_metre", "AUD/m", "Drilling Labour per Metre") \
         .input("hole_diameter", "mm", "Hole Diameter") \
         .input("burden", "m", "Burden") \
         .input("spacing", "m", "Spacing") \
@@ -253,12 +344,27 @@ def schema() -> Schema:
         .optional("accessories_per_hole", "AUD", "Other Accessories per Hole") \
         .input("penetration_rate", "m/h", "Penetration Rate") \
         .input("drill_string_cost", "AUD/m", "Drill String Cost (without a drill string)")
+    # Accessories from the catalogue, by count per hole, on top of those typed on the pattern.
+    s.entity("PatternAccessory") \
+        .ref("pattern", "BlastPattern", "Blast Pattern") \
+        .ref("accessory", "BlastAccessory", "Accessory") \
+        .input("per_hole", "", "Units per Hole")
+    # More drills on one pattern: each takes a share of the metres at its own penetration rate.
+    s.entity("PatternDrill") \
+        .ref("pattern", "BlastPattern", "Blast Pattern") \
+        .ref("drill", "EquipmentModel", "Drill Model") \
+        .input("share", "%", "Share of Metres") \
+        .input("penetration_rate", "m/h", "Penetration Rate")
     # Pre-split: a line of closely spaced, lightly charged holes along the final wall.
     s.entity("PreSplitDesign") \
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
         .ref("drill_string", "DrillString", "Drill String") \
         .text("weathering", "Weathering", WEATHERING) \
+        .ref("explosive", "Explosive", "Packaged Explosive (catalogue)") \
+        .text("explosive_supply", "Explosive Supplied by", SUPPLY) \
+        .ref("penetration", "PenetrationRate", "Penetration Rate (table)") \
+        .input("explosive_loss", "%", "Explosive Loss") \
         .input("hole_diameter", "mm", "Hole Diameter") \
         .input("hole_angle", "deg", "Hole Angle from Horizontal", default=90.0) \
         .input("spacing", "m", "Spacing") \
@@ -269,15 +375,25 @@ def schema() -> Schema:
         .input("charge_per_metre", "kg/m", "Charge per Metre") \
         .input("explosive_price", "AUD/kg", "Explosive Price") \
         .optional("accessories_per_hole", "AUD", "Accessories per Hole") \
+        .optional("charging_labour_per_hole", "AUD", "Charging Labour per Hole") \
         .input("penetration_rate", "m/h", "Penetration Rate") \
         .input("drill_string_cost", "AUD/m", "Drill String Cost (without a drill string)")
     s.entity("Block") \
         .ref("totals", "Totals") \
+        .text("project", "Project") \
+        .text("mine", "Site") \
         .text("pit", "Pit") \
         .text("stage", "Stage") \
         .text("bench", "Bench RL") \
+        .text("block_name", "Block") \
         .text("destination", "Destination") \
         .ref("material", "MaterialType", "Material Type") \
+        .text("mat_code", "Material Code") \
+        .optional("source_volume", "bcm", "Block Model Volume (blank: not compared)") \
+        .input("dry_density", "dmt/bcm", "In-situ Dry Density (blank: the material's)") \
+        .input("moisture", "%", "Moisture Content (blank: the material's)") \
+        .optional("dilution", "%", "Dilution") \
+        .input("recovery", "%", "Mining Recovery", default=100.0) \
         .ref("fleet", "Fleet", "Load and Haul Fleet") \
         .ref("blast_pattern", "BlastPattern", "Blast Pattern") \
         .input("blast_share", "%", "Share Blasted") \
@@ -288,12 +404,16 @@ def schema() -> Schema:
         .optional("other_cycle_time", "min", "Other Cycle Time (queue, ramp, crossing)") \
         .optional("loaded_haul_distance", "km", "Loaded Haul Distance") \
         .optional("unloaded_haul_distance", "km", "Unloaded Haul Distance") \
+        .optional("ramp_distance", "km", "Ramp Distance") \
         .input("loader_efficiency_override", "%", "Loader Efficiency Override") \
-        .input("truck_efficiency_override", "%", "Truck Efficiency Override")
+        .input("truck_efficiency_override", "%", "Truck Efficiency Override") \
+        .input("truck_fuel_burn", "L/h", "Truck Fuel Burn") \
+        .optional("dig_rate_override", "wmt/h", "Dig Rate Override")
     s.entity("BlockQuantity") \
         .ref("block", "Block", "Block") \
         .ref("period", "Period", "Period") \
-        .input("volume", "bcm", "Scheduled Volume")
+        .input("volume", "bcm", "Scheduled Volume") \
+        .ref("fleet", "Fleet", "Fleet in this Period (blank: the block's fleet)")
     # Miscellaneous work priced by its own quantity: clearing, topsoil, roads, rehandle...
     # A team of machines works at the activity's rate, as in the estimating spreadsheets.
     s.entity("MiscActivity") \
@@ -312,18 +432,27 @@ def schema() -> Schema:
         .ref("period", "Period", "Period") \
         .input("quantity", "", "Quantity")
     s.entity("IndirectItem") \
+        .text("code", "Code") \
         .text("description", "Description") \
         .text("department", "Department") \
         .text("scope", "Scope") \
         .text("basis", "Cost Basis", INDIRECT_BASES) \
         .optional("monthly_cost", "AUD/month", "Monthly Cost") \
-        .optional("unit_rate", "AUD", "Rate per Manday or Person") \
+        .optional("unit_rate", "AUD", "Rate per Unit of the Basis") \
+        .optional("quantity", "", "Quantity") \
         .input("start_period", "", "Start Period") \
         .input("end_period", "", "End Period")
     s.entity("EstablishmentItem") \
+        .text("code", "Code") \
+        .text("group", "Group") \
         .text("description", "Description") \
         .text("kind", "Kind") \
         .text("scope", "Scope") \
+        .optional("quantity", "", "Quantity") \
+        .optional("unit_cost", "AUD", "Unit Cost") \
+        .optional("sunk_cost", "AUD", "Sunk Cost") \
+        .optional("sunk_share", "%", "Sunk Share") \
+        .input("end_period", "", "Spread to Period") \
         .input("cost", "AUD", "Cost") \
         .input("period_number", "", "Period")
     # Schedules of dayworks rates for the tender: each item is a labour position or an equipment model.
@@ -389,23 +518,43 @@ def build_cross_rows(data: dict[str, list[dict]]) -> dict[str, list[dict]]:
                 rows.append({"key": f"{a['key']}|{b['key']}", lref: a["key"], rref: b["key"]})
         out[name] = rows
     index = {ent: {str(r.get("key")): r for r in rows} for ent, rows in out.items()}
-    sch = _compiled()[0]
-    for ent, refs in DERIVED_REFS.items():
-        spec = sch[ent]
-        rows = []
-        for r in out.get(ent, []):
-            r = dict(r)
-            period = r.get("period", "")
-            for name, how in refs.items():
-                if how[0] == "self":
-                    left = r.get(how[1]) or ""
-                else:
-                    target = spec.fields[how[1]].target
-                    left = (index.get(target, {}).get(str(r.get(how[1]))) or {}).get(how[2]) or ""
-                r[name] = f"{left}|{period}" if left else ""
-            rows.append(r)
-        out[ent] = rows
+
+    def lookup(target: str, key: str, field: str):
+        return (index.get(target, {}).get(key) or {}).get(field)
+
+    for ent in DERIVED_REFS:
+        out[ent] = [derive_refs(ent, r, lookup) for r in out.get(ent, [])]
     return out
+
+
+def derive_refs(ent: str, r: dict, lookup) -> dict:
+    """A row with its derived references filled in (a schedule line's fleet by period, pattern by period...).
+    lookup(entity, key, field) reads a field of the row another reference points to."""
+    refs = DERIVED_REFS.get(ent)
+    r = {**r, **AUTO_REFS.get(ent, {})}
+    if not refs:
+        return r
+    spec = _compiled()[0][ent]
+    period = r.get("period", "")
+    for name, how in refs.items():
+        if how[0] == "pair":
+            a = r.get(how[1]) or ""
+            b = r.get(how[2]) or ""
+            r[name] = f"{a}|{b}" if a and b else ""
+            continue
+        if how[0] == "self":
+            left = r.get(how[1]) or ""
+        elif how[0] == "own_or_via":
+            left = r.get(how[1]) or ""
+            if not left:
+                left = lookup(spec.fields[how[2]].target, str(r.get(how[2])), how[3]) or ""
+        else:
+            left = lookup(spec.fields[how[1]].target, str(r.get(how[1])), how[2]) or ""
+        if name == "block_fleet":
+            r[name] = f"{r.get('block')}|{left}" if left else ""
+        else:
+            r[name] = f"{left}|{period}" if left else ""
+    return r
 
 
 def load_project(model: Model, data: dict[str, list[dict]]) -> Model:

@@ -79,6 +79,8 @@ def main() -> int:
     problems = []
     for where, text in texts():
         for m in pattern.finditer(text):
+            if m.group(0).lower().startswith(banned[m.group(1).lower()].lower()):
+                continue  # the British form itself, such as 'catalogue' for 'catalog'
             problems.append(f"{where}: '{m.group(0)}' should use '{banned[m.group(1).lower()]}'")
     for p in problems:
         print(p)

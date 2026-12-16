@@ -62,6 +62,43 @@ def test_cannot_delete_a_row_in_use(project):
         project.delete_row("Fleet", fleet, "Try")
 
 
+def test_delete_several_rows_in_one_step(project):
+    keys = [r["key"] for r in project.data()["IndirectItem"]][:2]
+    order = [r["key"] for r in project.data()["IndirectItem"]]
+    before = project.model.value("Totals", "indirect_cost")
+    assert project.delete_rows("IndirectItem", keys, "Out of scope") == 2
+    assert project.model.tables["IndirectItem"].n == len(order) - 2
+    assert project.undo_state()["undo"] == "Delete 2 rows of IndirectItem"
+    project.undo()  # one Ctrl+Z puts every row back, in its place
+    assert [r["key"] for r in project.data()["IndirectItem"]] == order
+    assert project.model.value("Totals", "indirect_cost") == pytest.approx(before)
+
+
+def test_delete_several_rows_refuses_all_if_one_is_in_use(project):
+    fleets = [r["key"] for r in project.data()["Fleet"]]
+    with pytest.raises(ProjectError, match="Nothing was deleted"):
+        project.delete_rows("Fleet", fleets, "Try")
+    assert project.model.tables["Fleet"].n == len(fleets)
+
+
+def test_pasted_numbers_recalculate_like_a_full_rebuild(project):
+    blocks = [r["key"] for r in project.data()["Block"]][:4]
+    before = project.model.value("Totals", "total_cost")
+    n = project.set_values([("Block", k, "loaded_travel_time", "9,5") for k in blocks], "Paste")
+    assert n == 4 and project.model.value("Totals", "total_cost") > before
+    assert project.model.verify_against_full_recalculation() == []
+    project.undo()
+    assert project.model.value("Totals", "total_cost") == pytest.approx(before)
+
+
+def test_undo_of_a_new_setting_is_audited(project):
+    project.set_meta("reviewer", "J. Smith", "Reviewer named")
+    project.undo()
+    assert "reviewer" not in project.meta
+    last = project.audit(limit=1)[0]
+    assert last["action"] == "project_setting" and last["field"] == "reviewer" and last["reason"].startswith("Undo")
+
+
 def test_calculated_fields_need_an_override(project):
     with pytest.raises(ProjectError, match="override"):
         project.set_value("Totals", "Totals", "total_cost", 1)
@@ -134,6 +171,26 @@ def test_lock_blocks_a_second_user(project):
             ro.set_value("MarkupSet", "MarkupSet", "margin", 1)
 
 
+def test_lock_blocks_a_second_window_of_the_same_user(project):
+    """Another Estimator process on this computer, for the same user, must not write alongside the first."""
+    import json
+    import subprocess
+    import sys
+    lock = project.path.with_name(project.path.name + ".lock")
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        holder = json.loads(lock.read_text(encoding="utf-8"))
+        lock.write_text(json.dumps({**holder, "pid": other.pid}), encoding="utf-8")
+        with pytest.raises(LockedError):
+            Project.open(project.path, author=holder["user"])
+        # Closing the project here leaves the other process's lock in place.
+        project.close()
+        assert json.loads(lock.read_text(encoding="utf-8"))["pid"] == other.pid
+    finally:
+        other.kill()
+        other.wait()
+
+
 def test_newer_file_format_is_refused(project):
     project.db.execute("UPDATE meta SET value = '99' WHERE name = 'schema_version'")
     project.close()
@@ -171,3 +228,171 @@ def test_numbers_in_either_convention():
     assert parse_number(" 12 ") == 12
     with pytest.raises(ValueError):
         parse_number("abc")
+
+
+def _same_as_reloaded(p):
+    """The model patched in place gives what a model rebuilt from the file gives."""
+    import numpy as np
+    patched = p.model
+    patched.calculate()
+    p._reload()
+    fresh = p.model
+    fresh.calculate()
+    for ent in ("BlockQuantity", "Block", "BlockFleet", "Period", "FleetPeriod", "Totals"):
+        a, b = patched.tables[ent], fresh.tables[ent]
+        assert a.keys == b.keys, ent
+        order = [a.index[k] for k in b.keys]
+        for f, spec in patched.schema[ent].fields.items():
+            if spec.kind in ("input", "calc"):
+                assert np.allclose(a.numbers[f][order], b.numbers[f], equal_nan=True, rtol=1e-9), f"{ent}.{f}"
+            elif spec.kind == "ref":
+                assert [a.ref_keys[f][i] for i in order] == b.ref_keys[f], f"{ent}.{f}"
+
+
+def test_schedule_changes_patch_the_model_in_place(project):
+    m = project.model
+    bq = m.tables["BlockQuantity"]
+    b0, p0 = bq.ref_keys["block"][0], bq.ref_keys["period"][0]
+    blocks = m.tables["Block"].keys
+    periods = m.tables["Period"].keys
+    # A block and period with nothing scheduled yet.
+    have = set(zip(bq.ref_keys["block"], bq.ref_keys["period"], strict=True))
+    nb, np_ = next((b, q) for b in blocks for q in periods if (b, q) not in have)
+    before = project.model.value("Totals", "sell_value")
+    r = project.set_schedule([(b0, p0, 1234.5), (nb, np_, 777.0)], "test")
+    assert r == {"added": 1, "changed": 1, "removed": 0}
+    _same_as_reloaded(project)
+    project.set_schedule([(nb, np_, 0)], "take it out")
+    _same_as_reloaded(project)
+    # Undo puts the row back, undo again puts both cells as they were.
+    project.undo()
+    _same_as_reloaded(project)
+    project.undo()
+    _same_as_reloaded(project)
+    assert abs(project.model.value("Totals", "sell_value") - before) < 1e-6 * abs(before)
+    project.redo()
+    _same_as_reloaded(project)
+
+
+def test_text_and_reference_changes_patch_the_model_in_place(project):
+    m = project.model
+    blocks = m.tables["Block"]
+    fleets = m.tables["Fleet"].keys
+    patterns = m.tables["BlastPattern"].keys
+    key = blocks.keys[0]
+    i = blocks.index[key]
+    other = next(f for f in fleets if f != blocks.ref_keys["fleet"][i])
+    # An override on a load and haul figure of the block follows it to the new fleet.
+    home = next((f for (e, f), r in m.compiler.rules.items()
+                 if e == "Block" and r.rule.text.split("=", 1)[-1].strip() == f"home.{f}"), None)
+    if home:
+        project.set_override("Block", key, home, 12.5, "test")
+    project.set_value("Block", key, "fleet", other)
+    _same_as_reloaded(project)
+    if len(patterns) > 1:
+        cur = blocks.ref_keys["blast_pattern"][blocks.index[key]]
+        project.set_value("Block", key, "blast_pattern", next(p for p in patterns if p != cur))
+        _same_as_reloaded(project)
+    project.undo()
+    _same_as_reloaded(project)
+    project.undo()
+    _same_as_reloaded(project)
+
+
+def test_rows_added_and_deleted_patch_the_model_in_place(project):
+    data = project.data()
+    src = dict(data["Block"][0])
+    # A new block, and its lines of Block by Fleet, at the end.
+    project.add_row("Block", {**src, "key": "NEW-1"}, "test")
+    _same_as_reloaded(project)
+    project.add_row("Block", {**src, "key": "NEW-2"}, "test")
+    project.add_row("BlockQuantity", {"key": "NEW-1|q", "block": "NEW-1", "period": data["Period"][0]["key"],
+                                      "volume": 1000}, "test")
+    _same_as_reloaded(project)
+    project.delete_row("BlockQuantity", "NEW-1|q", "test")
+    project.delete_row("Block", "NEW-1", "test")
+    _same_as_reloaded(project)
+    # Undo puts the block back where it was, not at the end.
+    project.undo()
+    _same_as_reloaded(project)
+    assert project.model.tables["Block"].keys[-2:] == ["NEW-1", "NEW-2"]
+    project.delete_rows("Block", ["NEW-1", "NEW-2"], "test")
+    _same_as_reloaded(project)
+    project.undo()
+    _same_as_reloaded(project)
+    project.redo()
+    _same_as_reloaded(project)
+
+
+def test_file_safety_copies_lock_and_revert(tmp_path, monkeypatch):
+    from estimator import safety
+    from estimator.sample import sample_project
+    from estimator.store import Project
+    monkeypatch.setenv("ESTIMATOR_BACKUPS", str(tmp_path / "copies"))
+    folder = tmp_path / "Dropbox" / "Jobs"
+    folder.mkdir(parents=True)
+    path = folder / "Job.estimator"
+    p = Project.create(path, sample_project(), author="tester")
+    p.backups.wait()
+    assert len(safety.list_backups(path)) == 1          # a copy when it opens
+    info = p.file_safety()
+    assert info["sync"] == "Dropbox" and info["conflicts"] == []
+    (folder / "Job (Felipe's conflicted copy 2026-12-16).estimator").write_bytes(b"")
+    (folder / "Job v2.estimator").write_bytes(b"")
+    assert p.file_safety()["conflicts"] == ["Job (Felipe's conflicted copy 2026-12-16).estimator"]
+    # Revert one audit line: the value comes back, and a later change blocks reverting the earlier one.
+    blk = p.model.tables["Block"].keys[0]
+    before = p._row("Block", blk).get("loaded_haul_distance")
+    p.set_value("Block", blk, "loaded_haul_distance", 2.5, "t")
+    first = p.audit(limit=1)[0]["id"]
+    p.revert(first)
+    assert p._row("Block", blk).get("loaded_haul_distance") == before
+    p.set_value("Block", blk, "loaded_haul_distance", 2.6, "t")
+    p.set_value("Block", blk, "loaded_haul_distance", 2.7, "t")
+    import pytest
+
+    from estimator.store import ProjectError
+    with pytest.raises(ProjectError):
+        p.revert(p.audit(limit=2)[1]["id"])
+    # Another computer takes the project over: this window turns read-only instead of writing over it.
+    import json
+    lock = path.with_name(path.name + ".lock")
+    lock.write_text(json.dumps({"user": "someone", "host": "OTHER-PC", "pid": 1, "at": "2099-01-01T00:00:00+00:00"}))
+    p._lock_seen = 0
+    with pytest.raises(ProjectError, match="read-only"):
+        p.set_value("Block", blk, "loaded_haul_distance", 2.8, "t")
+    assert p.read_only
+    lock.unlink()
+    p.close()
+    safety.take_backup(path)
+    assert len(safety.list_backups(path)) >= 2
+
+
+def test_a_block_blasted_with_several_designs_is_split_by_share(tmp_path):
+    from estimator.demo import demo_document
+    p = Project.create(tmp_path / "s.estimator", demo_document())
+    m = p.model
+    blk = m.tables["Block"]
+    i = next(j for j in range(blk.n) if m.column("Block", "blasted_volume")[0][j] > 0)
+    key = blk.keys[i]
+    pats = m.tables["BlastPattern"].keys
+    a = blk.ref_keys["blast_pattern"][i]
+    b = next(x for x in pats if x != a)
+    vol = float(m.column("Block", "volume")[0][i])
+    holes_a = float(m.column("Block", "drill_holes")[0][i])
+    total0 = float(m.column("Totals", "total_cost")[0][0])
+    made = p.split_by_design(key, [(a, 70), (b, 30)])
+    m = p.model
+    blk = m.tables["Block"]
+    j = blk.index[made[0]]
+    assert blk.ref_keys["blast_pattern"][j] == b and blk.ref_keys["blast_pattern"][blk.index[key]] == a
+    v = m.column("Block", "volume")[0]
+    assert abs(v[blk.index[key]] - 0.7 * vol) < 1e-6 * vol and abs(v[j] - 0.3 * vol) < 1e-6 * vol
+    assert abs(m.column("Block", "drill_holes")[0][blk.index[key]] - 0.7 * holes_a) < 1e-6 * max(1, holes_a)
+    # The model in memory is the one the file gives, and one undo puts everything back.
+    _same_as_reloaded(p)
+    p.undo()
+    assert made[0] not in p.model.tables["Block"].index
+    assert abs(float(p.model.column("Totals", "total_cost")[0][0]) - total0) < 1e-6 * total0
+    _same_as_reloaded(p)
+    p.close()

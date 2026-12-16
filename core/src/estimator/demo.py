@@ -25,7 +25,7 @@ def demo_document() -> dict:
         equipment_row("RT100", "Rigid Truck 100 t", "Truck", "Production", "TRO", 0.23, 2_250_000, 380_000,
                       minors=27, majors=35, oil=10, wear=(18, 25, 32), fuel_burn=61, efficiency=86, hours=440,
                       mob=(28_000, 24_000), payload=100, heaped_capacity=64, max_bank_volume=45,
-                      spot_time=0.7, dump_time=0.9),
+                      spot_time=0.7, dump_time=0.9, flat_loaded_speed=32, flat_unloaded_speed=45, ramp_loaded_speed=11, ramp_unloaded_speed=24),
     ]
     d["FleetAncillary"].append({"key": "F3-DZ", "fleet": "F3", "equipment": "DZ65", "units_per_loader": 0.5})
     d["Fleet"].append({"key": "F3", "name": "Fleet 3 (East Pit)", "loader": "EX190", "truck": "RT100",
@@ -47,6 +47,33 @@ def demo_document() -> dict:
                 p = periods[min(start + j, len(periods) - 1)]
                 d["BlockQuantity"].append({"key": f"{key}|{p['key']}|{j}", "block": key, "period": p["key"],
                                            "volume": round(total / 3, 1)})
+    # Drill and blast catalogues, at the same density, price and rates as the patterns, so they read the same.
+    d["Explosive"] = [
+        {"key": "ANFO", "description": "ANFO, dry holes", "explosive_class": "ANFO", "density": 0.85, "price": 0.95,
+         "diesel_per_tonne": 66, "supplier": "Explosives supplier"},
+        {"key": "HANFO-115", "description": "Heavy ANFO 30/70", "explosive_class": "HANFO", "density": 1.15, "price": 1.05,
+         "diesel_per_tonne": 47, "supplier": "Explosives supplier"},
+        {"key": "HANFO-120", "description": "Heavy ANFO 50/50", "explosive_class": "HANFO", "density": 1.20, "price": 1.05,
+         "diesel_per_tonne": 34, "supplier": "Explosives supplier"},
+        {"key": "EMUL-125", "description": "Gassed emulsion, wet holes", "explosive_class": "Emulsion", "density": 1.25,
+         "price": 1.05, "diesel_per_tonne": 20, "supplier": "Explosives supplier"},
+        {"key": "PKG-PS", "description": "Packaged pre-split product", "explosive_class": "Packaged", "density": 1.15,
+         "price": 4.20, "supplier": "Explosives supplier"},
+    ]
+    d["BlastAccessory"] = [
+        {"key": "BST-400", "description": "Cast booster 400 g", "kind": "Booster", "price": 9.80},
+        {"key": "DHD-500", "description": "Downhole delay 500 ms", "kind": "Downhole Delay", "price": 11.20},
+        {"key": "TLD-42", "description": "Surface delay 42 ms", "kind": "Surface Delay", "price": 6.40},
+        {"key": "LIL", "description": "Lead-in line, per shot", "kind": "Lead-in Line", "price": 85.0},
+    ]
+    d["PenetrationRate"] = [
+        {"key": f"DR165-GR-{w[:2].upper()}", "description": f"165 mm rotary in granite, {w.lower()}", "drill": "DR165",
+         "rock": "Granite", "bit_size": 165, "weathering": w, "higher_rate": hi, "lower_rate": lo, "modifier": 1}
+        for w, hi, lo in (("Oxide", 48, 36), ("Transitional", 38, 28), ("Fresh", 28, 20))]
+    for bp, ex, pr in (("BP-OX", "HANFO-115", "DR165-GR-OX"), ("BP-TR", "HANFO-120", "DR165-GR-TR"), ("BP-FR", "EMUL-125", "DR165-GR-FR")):
+        next(r for r in d["BlastPattern"] if r["key"] == bp).update(explosive=ex, explosive_supply="Contractor", penetration=pr)
+    d["StemmingMaterial"] = [{"key": "AGG-20", "description": "Crushed aggregate 20 mm", "density": 1.6, "price": 32,
+                              "supplier": "Local quarry"}]
     last = periods[-1]["number"]
     d["Labour"] += [
         labour_row("HSE", "Health and Safety Advisor", "Management", "Salary", 155_000, headcount=1, start=-1,
@@ -64,6 +91,30 @@ def demo_document() -> dict:
             for c in item["cost"]:
                 c["fleet"] = "F1,F2"
             item["quantity"]["fleet"] = "F1,F2"
+    # Client schedules, in the client's order, so the Rate Builder shows a subtotal for each.
+    names = {"A": "Schedule A, Mobilisation", "B": "Schedule B, Drill and Blast", "C": "Schedule C, Load and Haul",
+             "D": "Schedule D, Fixed Monthly", "E": "Schedule E, Civil Works"}
+    for item in doc["sor"]:
+        item["schedule"] = names.get(item["code"][0], "")
+    doc["sor"].sort(key=lambda it: it["code"])
+    # Project identity, water, the discount rate and the ore blocks' dilution and recovery.
+    d["OperatingParameters"][0].update(commodity="Gold", wacc=10, establishment_interest=7.5, personnel_water=180,
+                                       drill_water=12)
+    for e in d["EquipmentModel"]:
+        e["undercarriage"] = "Tracks" if e["group"] in ("Excavator", "Dozer", "Drill") else "Tyres"
+        if e["key"] == "WC50":
+            e["water_per_hour"] = 25_000
+    for b in d["Block"]:
+        b["mine"] = "Granite Ridge"
+        if b["material"].endswith("O"):
+            b.update(dilution=8, recovery=95)
+    d["EquipmentUnit"] = [
+        {"key": "EX250-01", "model": "EX250", "serial": "DEMO-4410", "year": "2019", "hour_meter": 21_450, "owner": "Company"},
+        {"key": "EX250-02", "model": "EX250", "serial": "DEMO-4417", "year": "2021", "hour_meter": 12_300, "owner": "Company"},
+        {"key": "RT136-01", "model": "RT136", "serial": "DEMO-7720", "year": "2018", "hour_meter": 33_900, "owner": "Company"},
+        {"key": "RT136-02", "model": "RT136", "serial": "DEMO-7731", "year": "2020", "hour_meter": 24_100, "owner": "Company"},
+        {"key": "WC50-01", "model": "WC50", "serial": "DEMO-1105", "year": "2017", "hour_meter": 29_800, "owner": "Hire"},
+    ]
     return doc
 
 

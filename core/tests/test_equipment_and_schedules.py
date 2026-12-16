@@ -114,6 +114,17 @@ def test_presplit_only_where_a_wall_area_is_given(m):
     assert m.value("PreSplitDesign", "hole_length", "PS-102") == pytest.approx(10.5 / math.sin(math.radians(75)))
 
 
+def test_presplit_charging_labour_per_hole_adds_to_the_wall_cost(doc):
+    base = load_project(build_model(), doc["data"])
+    d = copy.deepcopy(doc["data"])
+    ps = next(r for r in d["PreSplitDesign"] if r["key"] == "PS-102")
+    ps["charging_labour_per_hole"] = 30.0
+    m2 = load_project(build_model(), d)
+    holes = m2.value("PreSplitDesign", "holes_per_square_metre", "PS-102")
+    assert m2.value("PreSplitDesign", "cost_per_square_metre", "PS-102") == pytest.approx(
+        base.value("PreSplitDesign", "cost_per_square_metre", "PS-102") + 30.0 * holes)
+
+
 def test_miscellaneous_work_is_priced_and_recovered(m, doc):
     clearing = m.value("MiscActivity", "cost", "M-CLR")
     rate = m.value("EquipmentModel", "operating_rate", "DZ65")

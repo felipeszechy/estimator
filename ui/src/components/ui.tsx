@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
@@ -41,6 +41,12 @@ export function Status({ status }: { status: string }) {
 }
 
 export function Modal({ title, children, onClose, onOk, okLabel = 'Save', okDisabled, wide }: { title: string; children: ReactNode; onClose: () => void; onOk: () => void; okLabel?: string; okDisabled?: boolean; wide?: boolean }) {
+  // Esc closes the window without saving, as everywhere else.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={wide ? 'modal wide' : 'modal'} role="dialog" aria-label={title}>

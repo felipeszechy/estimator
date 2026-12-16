@@ -16,7 +16,8 @@ export function smart(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '–'
   const a = Math.abs(v)
   if (a === 0) return '0'
-  if (a >= 1000) return num(v, 0)
+  // Whole numbers (period numbers, days, units, headcount) show no decimals, as in Excel's General format.
+  if (a >= 1000 || Number.isInteger(v)) return num(v, 0)
   if (a >= 100) return num(v, 1)
   if (a >= 1) return num(v, 2)
   return num(v, 4)

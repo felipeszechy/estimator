@@ -1,21 +1,25 @@
 import { createPortal } from 'react-dom'
-import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
+import { ArrowLeft, Calculator, Columns3, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload, Network } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
+import { ScheduleImport } from '../components/ScheduleImport'
+import { SidePanel, useAuditor } from '../components/AuditPanel'
 import { fieldTip } from '../components/Tips'
 import { api } from '../api'
-import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNode } from '../api'
+import type { AuditEntry, FieldInfo, FormulaTerm, TraceNode } from '../api'
 import { Modal, usePrompt } from '../components/ui'
 import { smart, unitLabel, when } from '../format'
-import { useApp, useData } from '../state'
+import { useApp, useData, useKept, useKeptScroll, useSchema } from '../state'
+import { PickMenu } from '../components/PickMenu'
+import { usePagedTable } from '../components/tablepages'
 
 const GROUPS: [string, string[]][] = [
   ['Project Settings', ['OperatingParameters', 'ShiftLoss', 'MarkupSet', 'Totals']],
   ['Calendar', ['Period']],
-  ['Resources', ['Labour', 'EquipmentModel', 'MaterialType']],
+  ['Resources', ['Labour', 'EquipmentModel', 'EquipmentUnit', 'MaterialType']],
   ['Load and Haul', ['Fleet', 'FleetAncillary']],
-  ['Drill and Blast', ['BlastPattern', 'DrillString', 'DrillStringComponent', 'PreSplitDesign']],
+  ['Drill and Blast', ['BlastPattern', 'PatternAccessory', 'PatternDrill', 'PreSplitDesign', 'Explosive', 'BlastAccessory', 'PenetrationRate', 'DrillString', 'DrillStringComponent']],
   ['Mining Schedule', ['Block', 'BlockQuantity']],
   ['Support and Other Work', ['SupportEquipment', 'MiscActivity', 'MiscActivityEquipment', 'MiscQuantity']],
   ['Overheads', ['IndirectItem', 'EstablishmentItem']],
@@ -30,37 +34,42 @@ const BLAST = 'blast_period'
 type Show = 'all' | 'input' | 'calc'
 
 export function ModelGrid() {
-  const { target, mutate, session, toast } = useApp()
-  const schema = useData<EntityInfo[]>('/api/schema')
-  const [entity, setEntity] = useState(target?.entity ?? 'Block')
-  const [sel, setSel] = useState<{ row: number; col: number }>({ row: 0, col: 0 })
+  const { target, mutate, session, toast, back: pageBack, canBack } = useApp()
+  const schema = useSchema()
+  const [entity, setEntity] = useKept('grid.entity', target?.entity ?? 'Block')
+  const [sel, setSel] = useKept<{ row: number; col: number }>('grid.sel', { row: 0, col: 0 })
   // The other corner of a selected range, as in Excel: null when only the active cell is selected.
   const [anchor, setAnchor] = useState<{ row: number; col: number } | null>(null)
   const dragging = useRef(false)
-  const [show, setShow] = useState<Show>('all')
-  const [filter, setFilter] = useState('')
+  const [show, setShow] = useKept<Show>('grid.show', 'all')
+  // Columns taken out of view with the Columns menu, by table.
+  const [hidden, setHidden] = useKept<Record<string, string[]>>('grid.hidden', {})
+  const [filter, setFilter] = useKept('grid.filter', '')
   const [editing, setEditing] = useState<string | null>(null)
   const [hi, setHi] = useState(0)
   const editCell = useRef<HTMLTableCellElement | null>(null)
   // The cell being edited, as state so the list opens on the first render of the editor.
   const [editEl, setEditEl] = useState<HTMLTableCellElement | null>(null)
-  const table = useData<TableData>(`/api/table/${entity}?limit=20000`)
+  const table = usePagedTable(entity)
   const prompt = usePrompt()
   const wrap = useRef<HTMLDivElement>(null)
   // Set once Enter or Escape has settled the edit, so the blur that follows neither saves again nor saves a cancelled value.
   const settled = useRef(false)
   const [scroll, setScroll] = useState({ top: 0, height: 600 })
+  // Coming back to the page (Back, or the menu) shows the grid scrolled as it was left.
+  useKeptScroll(wrap, 'grid.scroll', !!table.data && table.data.entity === entity)
   const readOnly = session?.project?.read_only ?? false
 
   const info = schema.data?.find((e) => e.name === entity)
   const fields: FieldInfo[] = useMemo(() => {
-    const list = (info?.fields ?? []).filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && (show === 'all' || (show === 'input' ? typed(f) : !typed(f))))
+    const off = new Set(hidden[entity] ?? [])
+    const list = (info?.fields ?? []).filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && !off.has(f.name) && (show === 'all' || (show === 'input' ? typed(f) : !typed(f))))
     // Blasting and pre-split of a block are one piece of work: show where it adds up in one Blast Period column.
     const i = list.findIndex((f) => f.name === 'pattern_period')
     if (i < 0 || !list.some((f) => f.name === 'presplit_period')) return list
     const merged = { ...list[i], name: BLAST, label: 'Blast Period', target: 'PatternPeriod + PreSplitPeriod' }
     return list.filter((f) => f.name !== 'presplit_period').map((f, j) => (j === i ? merged : f))
-  }, [info, show])
+  }, [info, show, hidden, entity])
   const rows: number[] = useMemo(() => {
     const keys = table.data?.keys ?? []
     const q = filter.trim().toLowerCase()
@@ -79,8 +88,16 @@ export function ModelGrid() {
     const r = t.key ? rows.indexOf(table.data.keys.indexOf(t.key)) : 0
     const want = t.field === 'pattern_period' || t.field === 'presplit_period' ? BLAST : t.field
     const c = want ? fields.findIndex((f) => f.name === want) : 0
+    if (c < 0 && want && hidden[entity]?.includes(want)) {
+      setHidden({ ...hidden, [entity]: hidden[entity].filter((x) => x !== want) }) // taken out with the Columns menu: put it back
+      return
+    }
     if (c < 0 && show !== 'all') {
       setShow('all') // the column is hidden by the Inputs or Calculated filter; show every column and try again
+      return
+    }
+    if (r < 0 && t.key && filter) {
+      setFilter('') // the row is hidden by Find a key
       return
     }
     if (r >= 0) {
@@ -88,13 +105,22 @@ export function ModelGrid() {
       reveal.current = true
     }
     pending.current = null
-  }, [table.data, entity, rows, fields, show])
+  }, [table.data, entity, rows, fields, show, hidden, filter])
 
+  const backTo = useRef<{ top: number; left: number } | null>(null)
   // After a jump, bring the selected cell into view, both down and across
   const reveal = useRef(false)
   useEffect(() => {
     if (!reveal.current) return
     reveal.current = false
+    // Back puts the grid exactly as it was, scrolled the same way, not just with the cell somewhere in view.
+    const b = backTo.current
+    if (b && wrap.current) {
+      backTo.current = null
+      wrap.current.scrollTop = b.top
+      wrap.current.scrollLeft = b.left
+      return
+    }
     // Rows are virtual: scroll down to the row first so it is drawn, then bring the cell across into view.
     const el = wrap.current
     if (el) el.scrollTop = Math.max(0, sel.row * ROW_H - el.clientHeight / 2)
@@ -105,6 +131,9 @@ export function ModelGrid() {
   const selField = fields[sel.col] ?? null
   const trace = useData<TraceNode>(selKey && selField && selField.kind !== 'text' && selField.kind !== 'ref' ? `/api/trace?entity=${entity}&field=${selField.name}&key=${encodeURIComponent(selKey)}&depth=2` : null)
   const history = useData<{ entries: AuditEntry[] }>(selKey ? `/api/audit?limit=20&entity=${entity}&key=${encodeURIComponent(selKey)}` : null)
+  const [auditor, toggleAuditor] = useAuditor()
+  const [tablesOpen, setTablesOpen] = useState(() => localStorage.getItem('estimator.tables') !== 'folded')
+  const foldTables = () => setTablesOpen((o) => { localStorage.setItem('estimator.tables', o ? 'folded' : 'open'); return !o })
   const precedents = useMemo(() => {
     const s = new Set<string>()
     for (const n of trace.data?.inputs ?? []) if (n.entity === entity && n.key === selKey) s.add(n.field)
@@ -112,20 +141,22 @@ export function ModelGrid() {
   }, [trace.data, entity, selKey])
 
   const cell = (ri: number, f: FieldInfo) => {
-    if (f.name === BLAST && table.data) {
-      const i = rows[ri] - table.data.offset
-      const parts = ['pattern_period', 'presplit_period'].map((n) => table.data!.columns[n])
+    const none = { v: null as number | string | null, err: undefined as string | undefined, ov: undefined as unknown, wait: true }
+    const pg = rows[ri] === undefined ? null : table.at(rows[ri])
+    if (!pg) return none
+    const i = pg.j
+    if (f.name === BLAST) {
+      const parts = ['pattern_period', 'presplit_period'].map((n) => pg.page.columns[n])
       const v = parts.map((c) => c?.values[i]).filter(Boolean).join(' + ')
       const err = parts.map((c) => c?.errors[String(i)]).filter(Boolean).join('; ') || undefined
-      return { v: v || null, err, ov: undefined as unknown }
+      return { v: v || null, err, ov: undefined as unknown, wait: false }
     }
-    const col = table.data?.columns[f.name]
-    if (!col || !table.data) return { v: null as number | string | null, err: undefined as string | undefined, ov: undefined as unknown }
-    const i = rows[ri] - table.data.offset
+    const col = pg.page.columns[f.name]
+    if (!col) return { ...none, wait: false }
     const e = col.errors[String(i)]
     // A blank input is shown as blank; any calculation that needs it shows the error
     const err = e && f.kind === 'input' && e.startsWith('Missing value') ? undefined : e
-    return { v: col.values[i], err, ov: col.overrides?.[table.data.keys[rows[ri]]] }
+    return { v: col.values[i], err, ov: col.overrides?.[pg.page.keys[i]], wait: false }
   }
 
   // The selected range: the rectangle between the anchor and the active cell.
@@ -158,6 +189,7 @@ export function ModelGrid() {
     return ok
   }
   const clearRange = async () => {
+    await table.need(rangeRows(), 25)
     const changes = []
     let calc = 0
     for (let r = rng.r0; r <= rng.r1; r++) {
@@ -294,13 +326,10 @@ export function ModelGrid() {
     const what = keys.length === 1 ? `${info?.label} ${keys[0]}` : `${keys.length} rows of ${info?.label} (${keys[0]} to ${keys[keys.length - 1]})`
     const r = await prompt.ask(`Delete ${what}`, [{ name: 'reason', label: 'Reason', required: true, multiline: true }])
     if (!r) return
-    let n = 0
-    for (const k of keys) {
-      const ok = await mutate(() => api.post('/api/row/delete', { entity, key: k, field: '', reason: r.reason }), keys.length === 1 ? `Row ${k} deleted` : undefined)
-      if (!ok) break
-      n++
-    }
-    if (keys.length > 1) toast(n === keys.length ? `${n} rows deleted` : `${n} of ${keys.length} rows deleted; the next could not be`, n !== keys.length)
+    // One request: every row is checked first, nothing is deleted unless all can be, and one Ctrl+Z puts them back.
+    const ok = await mutate(() => api.post('/api/rows/delete', { entity, keys, reason: r.reason }), keys.length === 1 ? `Row ${keys[0]} deleted` : `${keys.length} rows deleted`)
+    if (!ok) return
+    const n = keys.length
     setAnchor(null)
     setSel((s) => ({ ...s, row: Math.max(0, Math.min(rng.r0, rows.length - 1 - n)) }))
   }
@@ -334,7 +363,7 @@ export function ModelGrid() {
     ...GROUPS.flatMap(([, names]) => names).filter((n) => schema.data?.some((x) => x.name === n)),
     ...(schema.data ?? []).filter((x) => x.generated).map((x) => x.name),
   ], [schema.data])
-  const openTable = (n: string) => { setEntity(n); setSel({ row: 0, col: 0 }); setAnchor(null); setFilter('') }
+  const openTable = (n: string) => { setEntity(n); setSel({ row: 0, col: 0 }); setAnchor(null); setFilter(''); if (wrap.current) wrap.current.scrollTop = 0 }
   const switchTable = (d: number) => {
     const i = order.indexOf(entity)
     const n = order[(i + d + order.length) % order.length]
@@ -357,7 +386,7 @@ export function ModelGrid() {
   }
 
   const onKey = (e: KeyboardEvent) => {
-    if (editing !== null) return
+    if (editing !== null || e.altKey) return
     const max = { r: rows.length - 1, c: fields.length - 1 }
     const ctrl = e.ctrlKey || e.metaKey
     const go = (to: { row: number; col: number }, extend: boolean) => {
@@ -435,13 +464,37 @@ export function ModelGrid() {
     const el = wrap.current
     if (el) setScroll({ top: el.scrollTop, height: el.clientHeight })
   }, [entity, table.data])
+  // The values of the rows in the window, and of a selected range, are read as they are needed.
+  useEffect(() => { if (table.data) void table.need(rows.slice(Math.max(0, first - 40), last + 40)) })
+  const rangeRows = () => rows.slice(rng.r0, rng.r1 + 1)
+  useEffect(() => { if (table.data && multi && rng.r1 - rng.r0 < 50_000) void table.need(rangeRows(), 25) }, [rng.r0, rng.r1, multi, table.data])
 
-  const traceGo = (n: TraceNode) => {
+  // Each jump from a rule to the cell it reads is remembered, so Back (or Alt+←) returns to where the audit was.
+  const [crumbs, setCrumbs] = useKept<{ entity: string; key: string; field: string; label: string; top: number; left: number }[]>('grid.crumbs', [])
+  const goBack = () => {
+    const last = crumbs[crumbs.length - 1]
+    if (!last) { pageBack(); return }
+    setCrumbs((c) => c.slice(0, -1))
+    backTo.current = last
+    traceGo({ entity: last.entity, key: last.key, field: last.field }, false)
+  }
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.altKey && e.key === 'ArrowLeft' && editing === null) { e.preventDefault(); goBack() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  const traceGo = (n: TraceNode, remember = true) => {
+    if (remember && selKey !== null && selField) setCrumbs((c) => [...c.slice(-30), { entity, key: selKey, field: selField.name, label: `${selField.label} · ${selKey}`, top: wrap.current?.scrollTop ?? 0, left: wrap.current?.scrollLeft ?? 0 }])
+    setAnchor(null)
     pending.current = { entity: n.entity, key: n.key ?? n.keys?.[0], field: n.field }
     if (n.entity === entity) {
       const tgt = pending.current
       const r = tgt.key ? rows.indexOf(table.data!.keys.indexOf(tgt.key)) : 0
       const c = fields.findIndex((f) => f.name === tgt.field)
+      if (c < 0 && hidden[entity]?.includes(tgt.field ?? '')) {
+        setHidden({ ...hidden, [entity]: hidden[entity].filter((x) => x !== tgt.field) })
+        return
+      }
       if (c < 0 && show !== 'all') {
         setShow('all')
         return
@@ -460,7 +513,9 @@ export function ModelGrid() {
   return (
     <div className="page fill">
       <div className="mg">
-        <aside className="mg-tables" aria-label="Tables">
+        {!tablesOpen && <button className="side-rail left" onClick={foldTables} title="Show the list of tables"><ChevronRight size={15} /><span>{info?.label ?? 'Tables'}</span></button>}
+        {tablesOpen && <aside className="mg-tables" aria-label="Tables">
+          <div className="row" style={{ padding: '2px 4px 0 8px' }}><span className="small muted grow">Tables</span><button className="btn small icon" onClick={foldTables} title="Fold the list of tables away, to give the grid more width"><ChevronLeft size={14} /></button></div>
           {GROUPS.map(([g, names]) => (
             <div key={g}>
               <div className="grp">{g}</div>
@@ -480,36 +535,52 @@ export function ModelGrid() {
               {e.label}<span className="n">{e.rows}</span>
             </button>
           ))}
-        </aside>
+        </aside>}
         <div className="mg-centre">
-          <div className="row" style={{ padding: '8px 12px', background: '#fff', borderBottom: '1px solid var(--line)' }}>
+          <div className="row" style={{ padding: '4px 10px', gap: 8, background: '#fff', borderBottom: '1px solid var(--line)', flexWrap: 'nowrap' }}>
             <strong>{info?.label}</strong>
-            <span className="muted small">{table.data?.total_rows ?? 0} rows · {fields.length} columns</span>
+            <span className="muted small nowrap">{table.data?.total_rows ?? 0} rows · {fields.length} columns</span>
             <span className="grow" />
             <div className="row" style={{ gap: 4 }}>
               {(['all', 'input', 'calc'] as Show[]).map((s) => (
                 <button key={s} className={'btn small' + (show === s ? ' primary' : '')} onClick={() => setShow(s)}>
-                  {s === 'all' ? 'All columns' : s === 'input' ? 'Inputs' : 'Calculated'}
+                  {s === 'all' ? 'All' : s === 'input' ? 'Inputs' : 'Calculated'}
                 </button>
               ))}
             </div>
+            {info && (() => {
+              const all = info.fields.filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && f.name !== 'presplit_period')
+              const off = hidden[entity] ?? []
+              return (
+                <PickMenu on={off.length > 0} title="Choose the columns shown: search, All, None, only one"
+                  summary={<><Columns3 size={13} />{off.length ? `${all.length - off.length}/${all.length}` : 'Columns'}</>}
+                  groups={[{ label: `Columns of ${info.label}`, chosen: all.map((f) => f.name).filter((n) => !off.includes(n)), defaults: all.map((f) => f.name),
+                    set: (v) => setHidden({ ...hidden, [entity]: all.map((f) => f.name).filter((n) => !v.includes(n)) }),
+                    items: all.map((f) => ({ value: f.name, label: f.label, hint: `${f.kind === 'calc' ? 'calculated' : 'input'}${f.unit ? ` · ${f.unit}` : ''}` })) }]} />
+              )
+            })()}
             {!info?.singleton && (
               <label className="row" style={{ gap: 4 }}><Search size={14} className="muted" />
-                <input className="input" style={{ width: 160, padding: '4px 8px' }} placeholder="Find a key" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <input className="input" style={{ width: 130, padding: '3px 7px' }} placeholder="Find a key" value={filter} onChange={(e) => setFilter(e.target.value)} />
               </label>
             )}
             {!readOnly && info && !info.singleton && !info.generated && (
               <>
-                <button className="btn small" onClick={addRow}><Plus size={14} />Add row</button>
-                <button className="btn small danger" onClick={deleteRow} disabled={!selKey}><Trash2 size={14} />Delete row</button>
-                <button className="btn small" onClick={() => fileInput.current?.click()} title="Import rows from Excel or CSV"><Upload size={14} />Import</button>
+                <button className="btn small icon" onClick={addRow} title="Add row"><Plus size={14} /></button>
+                <button className="btn small icon danger" onClick={deleteRow} disabled={!selKey} title="Delete the selected rows"><Trash2 size={14} /></button>
+                <button className="btn small" onClick={() => fileInput.current?.click()} title="Import rows from Excel or CSV"><Upload size={14} /></button>
                 <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv,.txt" style={{ display: 'none' }} onChange={(e) => void pickFile(e.target.files?.[0])} />
-                {entity === 'Block' && <HaulageImport />}
+                {entity === 'Block' && <HaulageImport compact />}
+                {entity === 'BlockQuantity' && <ScheduleImport compact />}
               </>
             )}
-            <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} />Export</button>
+            <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} /></button>
+            <button className="btn small" onClick={() => window.dispatchEvent(new Event('estimator:open-map'))} title="Model map: every table and what it refers to; click a table to open it"><Network size={14} /></button>
           </div>
           <div className="fbar">
+            {(crumbs.length > 0 || canBack) && (
+              <button className="fback" onClick={goBack} title={crumbs.length ? `Back to ${crumbs[crumbs.length - 1].label} (Alt+←)` : 'Back to the page you came from (Alt+←)'}><ArrowLeft size={14} /></button>
+            )}
             <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
             <div className="fx">fx</div>
             <div className="formula">
@@ -517,8 +588,8 @@ export function ModelGrid() {
             </div>
           </div>
           <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey}
-            onCopy={(e) => { if (editing !== null) return; e.preventDefault(); e.clipboardData.setData('text/plain', rangeText()) }}
-            onCut={(e) => { if (editing !== null) return; e.preventDefault(); e.clipboardData.setData('text/plain', rangeText()); if (!readOnly) void clearRange() }}
+            onCopy={(e) => { if (editing !== null) return; e.preventDefault(); if (table.loaded(rangeRows())) e.clipboardData.setData('text/plain', rangeText()); else void table.need(rangeRows(), 25).then(() => navigator.clipboard.writeText(rangeText())).then(() => toast('Copied')) }}
+            onCut={(e) => { if (editing !== null) return; e.preventDefault(); void table.need(rangeRows(), 25).then(() => navigator.clipboard.writeText(rangeText())).then(() => { if (!readOnly) void clearRange() }) }}
             onPaste={(e) => { if (editing !== null) return; e.preventDefault(); if (readOnly) { toast('This project is open read-only', true); return } void pasteText(e.clipboardData.getData('text/plain')) }}
             onMouseUp={() => { dragging.current = false }} onMouseLeave={() => { dragging.current = false }} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
             {table.error && <div className="error-box" style={{ margin: 12 }}>{table.error}</div>}
@@ -587,7 +658,7 @@ export function ModelGrid() {
                             }}
                             onMouseEnter={() => { if (dragging.current) setSel({ row: r, col: ci }) }}
                             onDoubleClick={() => { setSel({ row: r, col: ci }); if (readOnly) return; if (f.kind === 'calc') void override(f, r); else if (typed(f)) setEditing(String(c.v ?? '')) }}>
-                            {c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
+                            {c.wait ? <span className="faint">…</span> : c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
                             {!readOnly && hasList(f) && (
                               <span className={'dd' + (isSel ? ' on' : '')} title="Choose from the list (Alt+↓)"
                                 onMouseDown={(e) => e.preventDefault()}
@@ -608,15 +679,24 @@ export function ModelGrid() {
             <span><i style={{ background: 'var(--calc)' }} />Calculated</span>
             <span><i style={{ background: 'var(--override)' }} />Override</span>
             <span><i style={{ background: 'var(--bad-soft)' }} />Error</span>
-            <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 2px #12b76a' }} />Feeds the selected cell</span>
+            <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 2px #12b76a' }} />Feeds selected</span>
             <span className="grow" />
             {multi ? <RangeStats values={(() => { const out: number[] = []; for (let r = rng.r0; r <= rng.r1; r++) for (let c = rng.c0; c <= rng.c1; c++) { const f = fields[c]; const v = f ? cell(r, f).v : null; if (typeof v === 'number') out.push(v) } return out })()} cells={(rng.r1 - rng.r0 + 1) * (rng.c1 - rng.c0 + 1)} />
-              : <span title="Shift+arrows or drag to select a range · Ctrl+C, Ctrl+X, Ctrl+V · Delete clears · Ctrl+arrows jump · Ctrl+Page Up/Down change table · Alt+↓ opens a list">Enter edits · Enter on a calculated cell overrides it · Delete clears (or removes an override) · Ctrl+C / Ctrl+V copy and paste</span>}
+              : <span title="Shift+arrows or drag to select a range · Ctrl+C, Ctrl+X, Ctrl+V · Delete clears · Ctrl+arrows jump · Ctrl+Page Up/Down change table · Alt+↓ opens a list · Enter on a calculated cell overrides it · Delete clears (or removes an override)"className="nowrap">Enter edits · Enter on a calculated cell overrides · Ctrl+C / Ctrl+V</span>}
           </div>
         </div>
-        <aside className="inspector" aria-label="Inspector">
+        <SidePanel open={auditor} onToggle={toggleAuditor}>
           {selField && selKey !== null && selCell ? (
             <>
+              {crumbs.length > 0 && (
+                <div className="trail">
+                  <button className="btn small" onClick={goBack} title="Back to the value you came from (Alt+←)"><ArrowLeft size={13} />Back</button>
+                  <span className="crumbs">
+                    {crumbs.slice(-3).map((c, i) => <span key={i}><span className="crumb" onClick={() => { const at = crumbs.length - Math.min(3, crumbs.length) + i; setCrumbs(crumbs.slice(0, at)); backTo.current = c; traceGo({ entity: c.entity, key: c.key, field: c.field }, false) }}>{c.label}</span><span className="faint"> › </span></span>)}
+                    <b>{selField.label}</b>
+                  </span>
+                </div>
+              )}
               <section>
                 <h3>{selField.kind === 'calc' ? 'Calculated value' : selField.kind === 'input' ? 'Input' : selField.kind === 'ref' ? 'Reference' : 'Text'}</h3>
                 <div className="muted small">{info?.label} · {selKey}</div>
@@ -636,7 +716,7 @@ export function ModelGrid() {
               {selField.kind === 'calc' && trace.data && (
                 <section>
                   <h3>How it is calculated</h3>
-                  <div className="mono small" style={{ background: '#f9fafb', padding: 8, borderRadius: 6, marginBottom: 8 }}><Formula text={trace.data.rule ?? ''} terms={trace.data.terms} onGo={traceGo} /></div>
+                  <div className="formula-box"><Formula structured text={trace.data.rule ?? ''} terms={trace.data.terms} onGo={traceGo} /></div>
                   <TraceTree nodes={trace.data.inputs ?? []} onGo={traceGo} />
                 </section>
               )}
@@ -664,7 +744,7 @@ export function ModelGrid() {
           ) : (
             <div className="empty">Select a cell to see how it is calculated.</div>
           )}
-        </aside>
+        </SidePanel>
       </div>
       {prompt.node}
       {imp && (
@@ -710,30 +790,80 @@ function termTitle(t: FormulaTerm) {
   return `${t.label ?? t.field} = ${v} ${unitLabel(t.unit ?? '')}\n${where}\nClick to go to this cell`
 }
 
-/** A rule with every reference live: hover shows its value, click goes to the cell it comes from. */
-function Formula({ text, terms, onGo }: { text: string; terms?: FormulaTerm[]; onGo?: (n: TraceNode) => void }) {
+/** Where to break a long rule so it reads as a structure: each argument of a function on its own line. */
+function layout(text: string, from: number): Map<number, string> {
+  const ins = new Map<number, string>()
+  const open: { at: number; depth: number; commas: number[] }[] = []
+  const pad = (d: number) => '\n' + '  '.repeat(d)
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '(') open.push({ at: i, depth: open.length + 1, commas: [] })
+    else if (ch === ',' && open.length) open[open.length - 1].commas.push(i)
+    else if (ch === ')' && open.length) {
+      const g = open.pop()!
+      if (g.commas.length && i - g.at > 34) {
+        ins.set(g.at + 1, pad(g.depth))
+        for (const c of g.commas) ins.set(c + 1, pad(g.depth))
+        ins.set(i, pad(g.depth - 1))
+      }
+    }
+  }
+  return ins
+}
+
+/** A rule with every reference live: hover shows its value, click goes to the cell it comes from.
+ *  Laid out (`structured`), it puts the result on its own line, each argument of a long function on its own
+ *  line and the value of every reference beside it. */
+export function Formula({ text, terms, onGo, structured = false }: { text: string; terms?: FormulaTerm[]; onGo?: (n: TraceNode) => void; structured?: boolean }) {
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
-  if (!terms?.length) return <>{keywords(text, 0)}</>
+  const eq = structured ? text.indexOf(' = ') : -1
+  const body = eq >= 0 ? eq + 3 : 0
+  const ins = structured ? layout(text, body) : new Map<number, string>()
+  // Text between references, with the line breaks of the layout; spaces after a break are dropped.
+  const plain = (a: number, b: number, key: string): ReactNode[] => {
+    if (!structured) return keywords(text.slice(a, b), a)
+    const out: ReactNode[] = []
+    let cut = a
+    // A break may fall right where the next reference starts, so the end of the stretch is looked at too.
+    for (let i = a; i <= b; i++) {
+      const br = ins.get(i)
+      if (br === undefined) continue
+      out.push(...keywords(text.slice(cut, i), cut), <span key={`${key}b${i}`}>{br}</span>)
+      cut = i
+      while (cut < b && text[cut] === ' ') cut++
+      i = Math.max(i, cut - 1)
+    }
+    out.push(...keywords(text.slice(cut, b), cut))
+    return out
+  }
   const out: ReactNode[] = []
   let last = 0
+  if (eq >= 0) {
+    out.push(<div key="head" className="fhead">{text.slice(0, eq)} =</div>)
+    last = body
+  }
+  if (!terms?.length) {
+    out.push(...plain(last, text.length, 'x'))
+    return <>{out}</>
+  }
   for (const t of [...terms].sort((a, b) => a.start - b.start)) {
     if (t.start < last) continue
-    out.push(...keywords(text.slice(last, t.start), last))
+    out.push(...plain(last, t.start, `p${t.start}`))
+    const v = t.count !== undefined ? `${t.count} rows` : typeof t.value === 'number' ? smart(t.value) : t.error ? '#ERROR' : null
     out.push(
       <span key={`t${t.start}`} className={'term' + (t.error ? ' bad' : '')}
         onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ text: termTitle(t), x: r.left, y: r.bottom + 6 }) }}
         onMouseLeave={() => setTip(null)}
         onClick={(e) => { e.stopPropagation(); setTip(null); onGo?.({ entity: t.entity, field: t.field ?? '', key: t.key ?? null, keys: t.keys }) }}>
-        {text.slice(t.start, t.end)}
+        {text.slice(t.start, t.end)}{structured && v !== null && <span className="tval">{v}</span>}
       </span>,
     )
     last = t.end
   }
-  out.push(...keywords(text.slice(last), last))
+  out.push(...plain(last, text.length, 'end'))
   return <>{out}{tip && <div className="termtip" style={{ left: Math.min(tip.x, window.innerWidth - 340), top: tip.y }}>{tip.text}</div>}</>
 }
-
-function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) => void }) {
+export function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) => void }) {
   if (!nodes.length) return <div className="muted small">Reads no other values.</div>
   return (
     <ul className="trace">
