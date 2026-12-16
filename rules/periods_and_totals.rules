@@ -44,6 +44,8 @@ Period.explosive_diesel [L] "Diesel in the Explosive" = sum(BlockQuantity.explos
 Period.drill_holes [] "Drill Holes" = sum(BlockQuantity.drill_holes by period)
 Period.average_trucks [] "Average Trucks Operating" = sum(FleetPeriod.average_trucks by period)
 Period.average_loaders [] "Average Loaders Operating" = sum(FleetPeriod.average_loaders by period)
+Period.dig_shifts [shift] "Dig Shifts" = average_loaders * days * OperatingParameters.shifts_per_day
+Period.dig_shifts_per_day [shift/d] "Dig Shifts per Day" = average_loaders * OperatingParameters.shifts_per_day
 Period.is_last [] "Last Period" = number == Totals.last_period
 Period.headcount [] "Headcount" = sum(LabourPeriod.headcount by period)
 Period.labour_hours [h] "Labour Hours" = sum(LabourPeriod.hours by period)

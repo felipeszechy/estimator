@@ -93,7 +93,8 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 - **Miscellaneous work** has a productivity (units of work per hour) and a team of equipment, each with a number of units; every machine in the team works the activity hours times its units.
 - A fixed number of **units on site** is set by overriding that cell with a reason; it then appears on the audit trail.
 - **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again. Headcount includes relief for leave (× (1 + leave loading)), so mandays, flights and camp count the people covering leave. A blank operator factor means 1 ÷ utilisation.
-- **Indirects** each have a basis: **Per Month** (monthly cost × months), **Per Manday** (unit rate × mandays), **Per Camp Manday** (unit rate × camp mandays) or **Per Person per Month** (unit rate × headcount × months), so camp, messing and per-person items follow manning.
+- **Indirects** each have a basis: **Per Month** (monthly cost × months) or **Per Year** (unit rate × months ÷ 12), or one that follows the work at the unit rate: **Per Manday**, **Per Camp Manday**, **Per Person per Month**, **Per Dig Shift** (loaders operating × shifts), **Per bcm**, **Per wmt**, **Per Equipment Hour** or **Per Labour Hour**. A quantity multiplies the item (blank counts as one).
+- **Establishment** items are a lump sum or quantity × unit cost. A sunk cost or sunk share is left out of the estimate. Give a Spread to Period and the cost is spread from its period to that one by months; leave it blank and it all falls in its period.
 
 ## Screen space
 

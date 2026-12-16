@@ -76,13 +76,31 @@ Labour.total_hours [h] "Labour Hours" = sum(LabourPeriod.hours by position)
 Labour.peak_headcount [] "Peak Headcount" = maximum(LabourPeriod.headcount by position)
 
 IndirectPeriod.active [] "Active" = period.number >= item.start_period and period.number <= item.end_period
-# An indirect cost is a monthly amount, or follows the people on site so it moves with the manning:
-# per manday, per camp manday (camp and messing) or per person per month.
-IndirectPeriod.cost [AUD] "Indirect Cost" = active * (
+IndirectItem.quantity_used [] "Quantity Used" = if(quantity > 0, quantity, 1)
+# An indirect cost is a monthly or yearly amount, or follows the work so it moves with the estimate:
+# the people on site (mandays, camp mandays, persons), dig shifts, volume, wet tonnes or hours.
+IndirectPeriod.cost [AUD] "Indirect Cost" = active * item.quantity_used * (
     if(item.basis == "Per Manday", item.unit_rate * period.mandays / 1 [d],
     if(item.basis == "Per Camp Manday", item.unit_rate * period.camp_mandays / 1 [d],
     if(item.basis == "Per Person per Month", item.unit_rate * period.headcount * period.months / 1 [month],
-       item.monthly_cost * period.months))))
+    if(item.basis == "Per Year", item.unit_rate * period.months / 12 [month],
+    if(item.basis == "Per Dig Shift", item.unit_rate * period.dig_shifts / 1 [shift],
+    if(item.basis == "Per bcm", item.unit_rate * period.volume / 1 [bcm],
+    if(item.basis == "Per wmt", item.unit_rate * period.wet_mass / 1 [wmt],
+    if(item.basis == "Per Equipment Hour", item.unit_rate * period.equipment_hours / 1 [h],
+    if(item.basis == "Per Labour Hour", item.unit_rate * period.labour_hours / 1 [h],
+       item.monthly_cost * period.months))))))))))
+IndirectItem.cost [AUD] "Cost" = sum(IndirectPeriod.cost by item)
 
+# Establishment: quantity times unit cost, or a lump sum; the sunk part is not charged; the rest is
+# spread over the periods from its period to the spread-to period, by months.
+EstablishmentItem.gross_cost [AUD] "Gross Cost" = if(quantity * unit_cost > 0 [AUD], quantity * unit_cost, cost)
+EstablishmentItem.charged_cost [AUD] "Cost Charged" = gross_cost * (1 - sunk_share) - sunk_cost
+EstablishmentItem.last_period [] "Last Period" = if_error(if(end_period > period_number, end_period, period_number), period_number)
+EstablishmentPeriod.months_in [month] "Months in the Spread" =
+    if(period.number >= item.period_number and period.number <= item.last_period, period.months, 0 [month])
+EstablishmentItem.spread_months [month] "Months Spread Over" = sum(EstablishmentPeriod.months_in by item)
 EstablishmentPeriod.cost [AUD] "Establishment Cost" =
-    if(period.number == item.period_number, item.cost, 0 [AUD])
+    if(item.last_period == item.period_number,
+       if(period.number == item.period_number, item.charged_cost, 0 [AUD]),
+       item.charged_cost * months_in / item.spread_months)

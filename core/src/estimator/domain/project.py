@@ -85,7 +85,8 @@ ACCESSORY_KINDS = ("Booster", "Downhole Delay", "Surface Delay", "Lead-in Line",
 SUPPLY = ("Contractor", "Client")
 # On Cost: sell = cost x (1 + margin), as the estimating spreadsheets do. On Sell: margin is a share of the sell price.
 MARGIN_BASES = ("On Cost", "On Sell")
-INDIRECT_BASES = ("Per Month", "Per Manday", "Per Camp Manday", "Per Person per Month")
+INDIRECT_BASES = ("Per Month", "Per Year", "Per Manday", "Per Camp Manday", "Per Person per Month", "Per Dig Shift",
+                  "Per bcm", "Per wmt", "Per Equipment Hour", "Per Labour Hour")
 
 
 def schema() -> Schema:
@@ -370,18 +371,27 @@ def schema() -> Schema:
         .ref("period", "Period", "Period") \
         .input("quantity", "", "Quantity")
     s.entity("IndirectItem") \
+        .text("code", "Code") \
         .text("description", "Description") \
         .text("department", "Department") \
         .text("scope", "Scope") \
         .text("basis", "Cost Basis", INDIRECT_BASES) \
         .optional("monthly_cost", "AUD/month", "Monthly Cost") \
-        .optional("unit_rate", "AUD", "Rate per Manday or Person") \
+        .optional("unit_rate", "AUD", "Rate per Unit of the Basis") \
+        .optional("quantity", "", "Quantity") \
         .input("start_period", "", "Start Period") \
         .input("end_period", "", "End Period")
     s.entity("EstablishmentItem") \
+        .text("code", "Code") \
+        .text("group", "Group") \
         .text("description", "Description") \
         .text("kind", "Kind") \
         .text("scope", "Scope") \
+        .optional("quantity", "", "Quantity") \
+        .optional("unit_cost", "AUD", "Unit Cost") \
+        .optional("sunk_cost", "AUD", "Sunk Cost") \
+        .optional("sunk_share", "%", "Sunk Share") \
+        .input("end_period", "", "Spread to Period") \
         .input("cost", "AUD", "Cost") \
         .input("period_number", "", "Period")
     # Schedules of dayworks rates for the tender: each item is a labour position or an equipment model.
