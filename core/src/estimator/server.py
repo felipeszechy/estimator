@@ -1159,6 +1159,17 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
+    @app.get("/api/export/package.xlsx")
+    def export_package(s: State = Depends(auth)):
+        """Everything in one workbook: summary, Schedule of Rates, results by period, fleets, cost by level,
+        overrides, checks and every schedule."""
+        from .output import package_workbook
+        p = s.require()
+        data = package_workbook(p, export_workbook)
+        name = f"{p.meta.get('name', 'Estimate')} - Output Package.xlsx".replace("/", "-")
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
     # Interface ---------------------------------------------------------------------------------
     if ui_dir and (ui_dir / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=ui_dir / "assets"), name="assets")

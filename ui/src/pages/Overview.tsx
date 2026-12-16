@@ -1,5 +1,6 @@
-import { Boxes, Coins, Gauge, Percent, TrendingUp } from 'lucide-react'
-import { useMemo } from 'react'
+import { Boxes, Coins, FileSpreadsheet, Gauge, Percent, Printer, TrendingUp } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { api } from '../api'
 import type { CheckResult, Elements } from '../api'
 import { Chart } from '../components/Chart'
 import { SetupSteps } from '../components/SetupSteps'
@@ -68,9 +69,20 @@ export function Overview() {
   }
   }, [t, cur])
 
+  const [busy, setBusy] = useState(false)
+  const pack = async () => {
+    setBusy(true)
+    try { await api.download('/api/export/package.xlsx', 'Estimate package.xlsx') } finally { setBusy(false) }
+  }
+
   return (
     <div className="page">
       <div className="stack">
+        <div className="out-bar no-print">
+          <button className="btn small" disabled={busy} onClick={pack} title="One workbook: overview, Schedule of Rates, results by period, fleets by period, cost by level, overrides, checks and every schedule">
+            <FileSpreadsheet size={13} /> {busy ? 'Building…' : 'Output package (Excel)'}</button>
+          <button className="btn small" onClick={() => window.print()} title="Print this page or save it as PDF"><Printer size={13} /> Print / PDF</button>
+        </div>
         <SetupSteps />
         <div className="grid-cards">
           <Kpi icon={<Coins size={14} />} label="Total Cost" value={money(t.total_cost, cur, true)} note={money(t.total_cost, cur)} />
@@ -87,6 +99,7 @@ export function Overview() {
             {t.total_cost ? <Chart option={donut} className="chart tall" /> : <div className="empty">No cost yet: the split appears once the estimate has costs.</div>}
           </Card>
         </div>
+        {per.data && <Tracking p={per.data} cur={cur} />}
         <Indicators t={t} cur={cur} />
         {summary?.elements && <ElementMatrix e={summary.elements} cur={cur} />}
         <div className="halves">
@@ -196,6 +209,55 @@ function Indicators({ t, cur }: { t: Record<string, number | null>; cur: string 
           </table>
         ))}
       </div>
+    </Card>
+  )
+}
+
+// Tracking: how the estimate runs month by month: cost per bcm, cumulative cost against sell, fleet and strip ratio.
+function Tracking({ p, cur }: { p: Periods; cur: string }) {
+  const [view, setView] = useState<'rate' | 'curve' | 'fleet'>('rate')
+  const option = useMemo(() => {
+    const s = p.series
+    const n = p.labels.length
+    const at = (k: string, i: number) => s[k]?.[i] ?? 0
+    const base = { tooltip: { trigger: 'axis' }, legend: { bottom: 0, type: 'scroll' }, grid: { left: 64, right: 64, top: 28, bottom: 86 },
+      xAxis: { type: 'category', data: p.labels, axisLabel: { rotate: 45, fontSize: 11 } } }
+    if (view === 'rate') {
+      const rate = Array.from({ length: n }, (_, i) => (at('volume', i) > 0 ? at('total_cost', i) / at('volume', i) : null))
+      const sell = Array.from({ length: n }, (_, i) => (at('volume', i) > 0 ? at('sell_value', i) / at('volume', i) : null))
+      return { ...base, yAxis: [{ type: 'value', name: `${cur}/bcm` }, { type: 'value', name: 'strip', splitLine: { show: false } }],
+        series: [
+          { name: 'Cost per bcm', type: 'line', data: rate, symbol: 'none', connectNulls: false },
+          { name: 'Sell per bcm', type: 'line', data: sell, symbol: 'none', lineStyle: { type: 'dashed' } },
+          { name: 'Strip ratio', type: 'bar', yAxisIndex: 1, data: s.strip_ratio, itemStyle: { opacity: 0.35 } },
+        ] }
+    }
+    if (view === 'curve') {
+      let c = 0, v = 0, q = 0
+      const cost = p.labels.map((_, i) => (c += at('total_cost', i)))
+      const sell = p.labels.map((_, i) => (v += at('sell_value', i)))
+      const vol = p.labels.map((_, i) => (q += at('volume', i)))
+      return { ...base, tooltip: { trigger: 'axis' },
+        yAxis: [{ type: 'value', name: cur, axisLabel: { formatter: (x: number) => (Math.abs(x) >= 1e10 ? num(x / 1e9, 0) + ' bn' : num(x / 1e6, 0) + ' m') } }, { type: 'value', name: 'bcm', splitLine: { show: false }, axisLabel: { formatter: (x: number) => num(x / 1e6, 1) + ' M' } }],
+        series: [
+          { name: 'Cumulative cost', type: 'line', data: cost, symbol: 'none', areaStyle: { opacity: 0.08 } },
+          { name: 'Cumulative sell', type: 'line', data: sell, symbol: 'none' },
+          { name: 'Cumulative volume', type: 'line', yAxisIndex: 1, data: vol, symbol: 'none', lineStyle: { type: 'dashed' } },
+        ] }
+    }
+    return { ...base, yAxis: [{ type: 'value', name: 'units' }, { type: 'value', name: 'people', splitLine: { show: false } }],
+      series: [
+        { name: 'Average trucks', type: 'line', step: 'middle', data: s.average_trucks, symbol: 'none' },
+        { name: 'Average loaders', type: 'line', step: 'middle', data: s.average_loaders, symbol: 'none' },
+        { name: 'Equipment units', type: 'bar', data: s.equipment_units, itemStyle: { opacity: 0.3 } },
+        { name: 'Labour hours ÷ 1,000', type: 'line', yAxisIndex: 1, data: (s.labour_hours ?? []).map((x) => (x == null ? null : x / 1000)), symbol: 'none', lineStyle: { type: 'dotted' } },
+      ] }
+  }, [p, cur, view])
+  return (
+    <Card title="Tracking by period" hint="watch the rate, the S-curve and the fleet over the life of the job"
+      actions={<div className="seg no-print">{([['rate', 'Rate'], ['curve', 'S-curve'], ['fleet', 'Fleet and people']] as const).map(([k, l]) => (
+        <button key={k} className={view === k ? 'active' : ''} onClick={() => setView(k)}>{l}</button>))}</div>}>
+      <Chart option={option} className="chart tall" />
     </Card>
   )
 }

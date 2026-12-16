@@ -501,3 +501,21 @@ def test_client_schedule_by_levels_in_tonnes_with_weeks_and_quarters():
     assert abs(by[keys["Apr 2026"]] - 9100 * 30 / 91 / 2.5) < 1e-3
     # Several blocks on that bench and material share the row.
     assert {c["block"] for c in r["cells"]} == set(same)
+
+
+def test_output_package_holds_every_part(client):
+    import io
+
+    from openpyxl import load_workbook
+    r = client.get("/api/export/package.xlsx")
+    assert r.status_code == 200, r.text
+    wb = load_workbook(io.BytesIO(r.content))
+    names = wb.sheetnames
+    assert names[0] == "Overview" and "Schedule of Rates" in names
+    for s in ("By Period", "Fleets by Period", "Cost by Level", "Overrides", "Checks"):
+        assert s in names, s
+    assert len(names) > 10
+    rows = list(wb["By Period"].iter_rows(values_only=True))
+    total = next(r for r in rows if r[0] == "Total Cost")
+    summary = client.get("/api/summary").json()["totals"]["total_cost"]
+    assert abs(total[-1] - summary) < 1e-6 * summary

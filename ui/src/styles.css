@@ -487,3 +487,12 @@ th[data-tip], th { cursor: help; }
 .t.mv thead tr:last-child th { white-space: normal; word-break: break-word; vertical-align: bottom; }
 .t.mv .hpad { padding: 0 !important; border: 0 !important; background: transparent !important; }
 .badge.click { cursor: pointer; }
+
+.out-bar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: -4px; }
+.out-bar .btn svg { vertical-align: -2px; margin-right: 3px; }
+@media print {
+  .topbar, .no-print, .auditor, nav.nav { display: none !important; }
+  .page { overflow: visible !important; height: auto !important; padding: 0 !important; }
+  body, html, #root, .shell, .main { height: auto !important; overflow: visible !important; background: #fff; }
+  .card { break-inside: avoid; box-shadow: none !important; border-color: #ccc !important; }
+}
