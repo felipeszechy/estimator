@@ -6,7 +6,7 @@
 // One row per schedule item (a block: bench, material, weathering...). The schedule moves the physical base
 // to the time base and back. Every value is read from the same tables as the Database view, and a change typed
 // here recalculates everything.
-import { ChevronDown, ChevronRight, Columns3, Copy, Filter, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Filter, Sigma, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKey } from 'react'
 import { api } from '../api'
@@ -14,6 +14,8 @@ import { fieldTip, useFields } from '../components/Tips'
 import type { AuditTarget } from '../components/AuditPanel'
 import { CellAudit, SidePanel, useAuditor } from '../components/AuditPanel'
 import { ScheduleImport } from '../components/ScheduleImport'
+import { PickMenu } from '../components/PickMenu'
+import { usePrompt } from '../components/ui'
 import { num, smart, unitLabel } from '../format'
 import { useApp, useData, useKept, useKeptScroll } from '../state'
 
@@ -61,6 +63,8 @@ const ADDS = new Set(['bcm', 'wmt', 'dmt', 'lcm', 'h', 'm', 'kg', 'AUD', 't', 'm
 const PEAK = new Set(['equipment_units', 'headcount'])
 const MAX_ROWS = 400
 
+// The year and phase of a period, for the Quick choice of periods: 'Oct 2025' → ['2025', 'Operations'].
+const periodTags = (p: { label: string; phase: string }) => [...(p.label.match(/\b(19|20)\d{2}\b/g) ?? []), ...(p.phase ? [p.phase] : [])]
 const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((a, v) => a + (v ?? 0), 0)
 function fmt(v: number | null | undefined, unit: string, currency: string): string {
   if (v === null || v === undefined) return ''
@@ -82,7 +86,7 @@ export function ModelView() {
   const [inputs, setInputs] = useKept<string[]>('mv.inputs', AREAS[0].inputs)
   const [calcs, setCalcs] = useKept<string[]>('mv.calcs', AREAS[0].calcs)
   const [time, setTime] = useKept<string[]>('mv.time', AREAS[0].time)
-  const plan = useData<Plan>(`/api/mine-plan?measure=${measure}&fields=${[...inputs, ...calcs].join(',')}&time=${time.join(',')}`)
+  const plan = useData<Plan>(`/api/mine-plan?measure=${measure}&fields=${[...inputs, ...calcs].join(',')}&time=${time.join(',')}`, [], true)
   const data = plan.data
   const [filters, setFilters] = useKept<Record<string, string[]>>('mv.filters', {})
   const [find, setFind] = useKept('mv.find', '')
@@ -94,6 +98,10 @@ export function ModelView() {
   const [focus, setFocus] = useKept<{ row: string | null; col: number | null }>('mv.focus', { row: null, col: null })
   const [edit, setEdit] = useState<Edit | null>(null)
   const [at, setAt] = useKept<{ row: string; col: string } | null>('mv.at', null)
+  // The other corner of a selected block of cells, as in Excel: null when only the active cell is selected.
+  const [anc, setAnc] = useKept<{ row: string; col: string } | null>('mv.anc', null)
+  const dragging = useRef(false)
+  const prompt = usePrompt()
   const [showAll, setShowAll] = useKept('mv.showAll', false)
   const [hideEmpty, setHideEmpty] = useKept('mv.hideEmpty', false)
   // The cell the auditor explains.
@@ -137,6 +145,7 @@ export function ModelView() {
   if (!data || !view) return <div className="page empty">Loading…</div>
 
   const m = data.measure
+  const areaNow = AREAS.find((x) => x.id === area) ?? AREAS[0]
   const scheduleEditable = m.field === 'volume' && !ro
   const nFilters = Object.values(filters).filter((v) => v.length).length + (find ? 1 : 0)
   const rowTotal = (r: Row) => sum(view.cols.map((c) => r.values[c]))
@@ -165,7 +174,8 @@ export function ModelView() {
     return k.length ? { entity: 'BlockQuantity', key: k[0], field: m.field, note: k.length > 1 ? `${k.length} schedule rows in ${data.periods[c].label}: the first is shown` : undefined }
       : { entity: 'Block', key: r.key, field: null, title: 'Not scheduled', note: `${r.key} has nothing scheduled in ${data.periods[c].label}` }
   }
-  const pick = (row: string, col: string) => {
+  const pick = (row: string, col: string, extend = false) => {
+    if (extend) { if (!anc) setAnc(at ?? { row, col }) } else setAnc(null)
     setAt({ row, col })
     const r = rowOf(row)
     if (!r) return
@@ -173,13 +183,55 @@ export function ModelView() {
     setSel(auditOf(r, col))
     requestAnimationFrame(() => gridRef.current?.querySelector(`td[data-cell="${CSS.escape(`${row}§${col}`)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
   }
-  const move = (dr: number, dc: number) => {
+  const move = (dr: number, dc: number, extend = false) => {
     if (!at) return
     const ri = navRows.findIndex((r) => r.key === at.row)
     const ci = navCols.indexOf(at.col)
     const r = navRows[Math.max(0, Math.min(navRows.length - 1, ri + dr))]
     const c = navCols[Math.max(0, Math.min(navCols.length - 1, ci + dc))]
-    if (r && c) pick(r.key, c)
+    if (r && c) pick(r.key, c, extend)
+  }
+  // The selected block: rows and columns between the anchor and the active cell, in the order shown.
+  const rect = (() => {
+    if (!anc || !at) return null
+    const r = [navRows.findIndex((x) => x.key === anc.row), navRows.findIndex((x) => x.key === at.row)]
+    const c = [navCols.indexOf(anc.col), navCols.indexOf(at.col)]
+    if (r.some((x) => x < 0) || c.some((x) => x < 0)) return null
+    return { r0: Math.min(...r), r1: Math.max(...r), c0: Math.min(...c), c1: Math.max(...c) }
+  })()
+  const inRect = (r: Row, col: string) => {
+    if (!rect) return false
+    const ri = navRows.indexOf(r)
+    const ci = navCols.indexOf(col)
+    return ri >= rect.r0 && ri <= rect.r1 && ci >= rect.c0 && ci <= rect.c1
+  }
+  const rectCells = () => {
+    const out: { row: Row; col: string }[] = []
+    if (!rect) { const r = at && rowOf(at.row); if (r && at) out.push({ row: r, col: at.col }); return out }
+    for (let i = rect.r0; i <= rect.r1; i++) for (let j = rect.c0; j <= rect.c1; j++) out.push({ row: navRows[i], col: navCols[j] })
+    return out
+  }
+  const value = (r: Row, col: string) => (isPeriod(col) ? r.values[pIdx(col)] : r.fields[col.slice(2)])
+  const stats = (() => {
+    if (!rect || (rect.r0 === rect.r1 && rect.c0 === rect.c1)) return null
+    const vs = rectCells().map((x) => value(x.row, x.col)).filter((v): v is number => typeof v === 'number')
+    const n = (rect.r1 - rect.r0 + 1) * (rect.c1 - rect.c0 + 1)
+    return { n, count: vs.length, sum: sum(vs), avg: vs.length ? sum(vs) / vs.length : 0, min: vs.length ? Math.min(...vs) : 0, max: vs.length ? Math.max(...vs) : 0 }
+  })()
+  const selectAll = () => { if (!navRows.length || !navCols.length) return; setAnc({ row: navRows[0].key, col: navCols[0] }); setAt({ row: navRows[navRows.length - 1].key, col: navCols[navCols.length - 1] }) }
+  const selectCol = (col: string, extend: boolean) => {
+    if (!navRows.length) return
+    const first = { row: navRows[0].key, col: extend && anc ? anc.col : col }
+    setAnc(first)
+    setAt({ row: navRows[navRows.length - 1].key, col })
+    setFocus({ row: null, col: isPeriod(col) ? pIdx(col) : null })
+    gridRef.current?.focus({ preventScroll: true })
+  }
+  const selectRows = (from: string, to: string) => {
+    if (!navCols.length) return
+    setAnc({ row: from, col: navCols[0] })
+    setAt({ row: to, col: navCols[navCols.length - 1] })
+    gridRef.current?.focus({ preventScroll: true })
   }
   const write = async (cells: { row: Row; col: string; text: string }[], what: string) => {
     const sched: { block: string; period: string; volume: number }[] = []
@@ -219,14 +271,20 @@ export function ModelView() {
     const r = rowOf(at.row)
     if (!r) return
     const k = e.key
-    if (k === 'ArrowDown') move(1, 0)
-    else if (k === 'ArrowUp') move(-1, 0)
-    else if (k === 'ArrowRight') move(0, 1)
-    else if (k === 'ArrowLeft') move(0, -1)
+    const ctrl = e.ctrlKey || e.metaKey
+    const ext = e.shiftKey
+    if (ctrl && (k === 'a' || k === 'A')) selectAll()
+    else if (ctrl && k === ' ') selectCol(at.col, false)
+    else if (ext && k === ' ') selectRows(at.row, at.row)
+    else if (k === 'Escape' && anc) setAnc(null)
+    else if (k === 'ArrowDown') move(1, 0, ext)
+    else if (k === 'ArrowUp') move(-1, 0, ext)
+    else if (k === 'ArrowRight') move(0, 1, ext)
+    else if (k === 'ArrowLeft') move(0, -1, ext)
     else if (k === 'Tab') move(0, e.shiftKey ? -1 : 1)
     else if (k === 'Enter') move(e.shiftKey ? -1 : 1, 0)
     else if (k === 'F2') startEdit(r, at.col)
-    else if (k === 'Delete' || k === 'Backspace') void write([{ row: r, col: at.col, text: '' }], `${r.key} cleared`)
+    else if (k === 'Delete' || k === 'Backspace') void write(rectCells().map((x) => ({ ...x, text: '' })), rect ? 'Selection cleared' : `${r.key} cleared`)
     else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) startEdit(r, at.col, k)
     else return
     e.preventDefault()
@@ -234,16 +292,45 @@ export function ModelView() {
   const onPaste = (text: string) => {
     if (!at || ro) return
     const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((l) => l.split('\t'))
-    const ri = navRows.findIndex((r) => r.key === at.row)
-    const ci = navCols.indexOf(at.col)
+    // One value pasted on a selected block fills the whole block, as in Excel.
+    if (rect && lines.length === 1 && lines[0].length === 1) { void write(rectCells().map((x) => ({ ...x, text: lines[0][0] })), 'Pasted into the selection'); return }
+    if (rect) { const top = navRows[rect.r0]; const left = navCols[rect.c0]; if (top && left) return pasteAt(top.key, left, lines) }
+    pasteAt(at.row, at.col, lines)
+  }
+  const pasteAt = (row: string, col: string, lines: string[][]) => {
+    const ri = navRows.findIndex((r) => r.key === row)
+    const ci = navCols.indexOf(col)
     const cells: { row: Row; col: string; text: string }[] = []
     lines.forEach((line, i) => line.forEach((t, j) => { const r = navRows[ri + i]; const c = navCols[ci + j]; if (r && c) cells.push({ row: r, col: c, text: t }) }))
     void write(cells, `Pasted ${lines.length} × ${lines[0]?.length ?? 0}`)
+  }
+  const rangeText = () => {
+    if (!rect) { const r = at && rowOf(at.row); return r && at ? raw(r, at.col) : '' }
+    const out: string[] = []
+    for (let i = rect.r0; i <= rect.r1; i++) out.push(navCols.slice(rect.c0, rect.c1 + 1).map((c) => raw(navRows[i], c)).join('\t'))
+    return out.join('\n')
+  }
+  // Change every typed cell of the selection at once: set a value, add, scale or add a percentage.
+  const apply = async () => {
+    const cells = rectCells().filter((x) => typable(x.row, x.col))
+    if (!cells.length) { toast('Select typed cells first (white cells): the schedule in Scheduled Volume, or item physicals', true); return }
+    const v = await prompt.ask(`Change ${cells.length} typed ${cells.length === 1 ? 'cell' : 'cells'}`, [
+      { name: 'op', label: 'Change: =5 sets 5 · +2 or -2 adds · *1.1 or /2 scales · +10% or -5% changes by a percentage', value: '+10%', required: true },
+    ])
+    if (!v) return
+    const m = v.op.replace(/\s|,/g, '').match(/^(=|\+|-|\*|x|×|\/)?(-?\d*\.?\d+)(%)?$/i)
+    if (!m) { toast(`'${v.op}' is not understood: try =5, +2, *1.1 or +10%`, true); return }
+    const [, op = '=', n, pct] = m
+    const k = Number(n)
+    const f = (x: number) => (pct ? (op === '-' ? x * (1 - k / 100) : x * (1 + k / 100))
+      : op === '+' ? x + k : op === '-' ? x - k : op === '/' ? x / k : op === '=' ? k : x * k)
+    await write(cells.map((x) => { const old = value(x.row, x.col) ?? 0; const nv = f(old); return { ...x, text: String(Math.round(nv * 1e6) / 1e6) } }), `Changed the selection (${v.op})`)
   }
   const editor = () => (
     <input autoFocus className="cell-input" value={edit!.text} onChange={(e) => setEdit({ ...edit!, text: e.target.value })}
       onBlur={() => { if (!settled.current) void commitEdit() }}
       onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && rect) { e.preventDefault(); settled.current = true; const t = edit!.text; setEdit(null); void write(rectCells().map((x) => ({ ...x, text: t })), 'Filled the selection'); return }
         if (e.key === 'Enter') { e.preventDefault(); void commitEdit(e.shiftKey ? -1 : 1, 0) }
         if (e.key === 'Tab') { e.preventDefault(); void commitEdit(0, e.shiftKey ? -1 : 1) }
         if (e.key === 'Escape') { e.preventDefault(); settled.current = true; setEdit(null); gridRef.current?.focus({ preventScroll: true }) }
@@ -251,10 +338,17 @@ export function ModelView() {
   )
   const cellProps = (r: Row, col: string) => ({
     'data-cell': `${r.key}§${col}`,
-    onMouseDown: (e: { button: number }) => { if (e.button === 0 && !(edit && edit.row === r.key && edit.col === col)) { pick(r.key, col); gridRef.current?.focus({ preventScroll: true }) } },
+    onMouseDown: (e: { button: number; shiftKey: boolean; preventDefault: () => void }) => {
+      if (e.button !== 0 || (edit && edit.row === r.key && edit.col === col)) return
+      if (e.shiftKey) e.preventDefault() // no text selection while a block is chosen
+      pick(r.key, col, e.shiftKey)
+      if (!e.shiftKey) { dragging.current = true; setAnc({ row: r.key, col }) }
+      gridRef.current?.focus({ preventScroll: true })
+    },
+    onMouseEnter: () => { if (dragging.current && at && (at.row !== r.key || at.col !== col)) setAt({ row: r.key, col }) },
     onDoubleClick: () => { if (typable(r, col)) startEdit(r, col); else { const a = auditOf(r, col); go('grid', { entity: a.entity, key: a.key ?? undefined, field: a.field ?? undefined }) } },
   })
-  const isAt = (r: Row, col: string) => (at && at.row === r.key && at.col === col ? ' cur' : '')
+  const isAt = (r: Row, col: string) => (at && at.row === r.key && at.col === col ? ' cur' : '') + (inRect(r, col) ? ' inrange' : '')
   const editing = (r: Row, col: string) => !!edit && edit.row === r.key && edit.col === col
 
   const copy = () => {
@@ -268,23 +362,10 @@ export function ModelView() {
   }
 
   const colClass = (c: number) => (focus.col === c ? ' xcol' : '')
-  const columnsMenu = (lists: [string, Field[], string[], (v: string[]) => void][]) => (
-    <details className="fmenu">
-      <summary title="Choose the physicals, calculations and time-based rows shown"><Columns3 size={13} />Columns ({lists.reduce((a, l) => a + l[2].length, 0)})<ChevronDown size={12} /></summary>
-      <div className="fmenu-list mv-cols">
-        {lists.map(([label, list, chosen, set]) => (
-          <div key={label}>
-            <div className="mv-cols-h">{label} <span className="faint">{chosen.length}</span></div>
-            {list.map((f) => (
-              <label key={f.field} className="row small">
-                <input type="checkbox" checked={chosen.includes(f.field)} onChange={(e) => set(e.target.checked ? [...chosen, f.field] : chosen.filter((x) => x !== f.field))} />
-                {f.label}
-              </label>
-            ))}
-          </div>
-        ))}
-      </div>
-    </details>
+  const columnsMenu = (lists: [string, Field[], string[], (v: string[]) => void, string[]][]) => (
+    <PickMenu title="Choose the physicals, calculations and time-based rows shown"
+      summary={<><Columns3 size={13} />Columns ({lists.reduce((a, l) => a + l[2].length, 0)})</>}
+      groups={lists.map(([label, list, chosen, set, defaults]) => ({ label, chosen, set, defaults, items: list.map((f) => ({ value: f.field, label: f.label, hint: unitText(f.unit, cur) })) }))} />
   )
   const goTo = (cls: string) => {
     const wrap = gridRef.current
@@ -319,31 +400,18 @@ export function ModelView() {
           {AREAS.map((a) => <button key={a.id} role="tab" aria-selected={area === a.id} className={area === a.id ? 'active' : ''} title={a.label} onClick={() => pickArea(a)}>{a.short ?? a.label}</button>)}
         </div>
         <input className="input" style={{ width: 120 }} placeholder="Find an item" value={find} onChange={(e) => setFind(e.target.value)} />
-        <details className={'fmenu' + (nFilters ? ' on' : '')}>
-          <summary title="Narrow the items by any attribute"><Filter size={12} />Filters{nFilters ? ` (${nFilters})` : ''}<ChevronDown size={12} /></summary>
-          <div className="fmenu-list mv-cols">
-            {data.attributes.map((a) => {
-              const chosen = filters[a.name] ?? []
-              return (
-                <div key={a.name}>
-                  <div className="mv-cols-h">{a.label} {chosen.length > 0 && <button className="btn small" style={{ padding: '0 5px' }} onClick={() => setFilters({ ...filters, [a.name]: [] })}>All</button>}</div>
-                  {view.options[a.name].map((v) => (
-                    <label key={v} className="row small">
-                      <input type="checkbox" checked={chosen.includes(v)} onChange={(e) => setFilters({ ...filters, [a.name]: e.target.checked ? [...chosen, v] : chosen.filter((x) => x !== v) })} />
-                      {v || '(blank)'}
-                    </label>
-                  ))}
-                </div>
-              )
-            })}
-          </div>
-        </details>
+        <PickMenu filter on={nFilters > 0} title="Narrow the items by any attribute"
+          summary={<><Filter size={12} />Filters{nFilters ? ` (${nFilters})` : ''}</>}
+          groups={data.attributes.map((a) => ({ label: a.label, chosen: filters[a.name] ?? [], set: (v: string[]) => setFilters({ ...filters, [a.name]: v }),
+            items: view.options[a.name].map((v) => ({ value: v, label: v || '(blank)' })) }))} />
         {data.attributes.filter((a) => (filters[a.name] ?? []).length).map((a) => {
           const chosen = filters[a.name]
           return <span key={a.name} className="chip on" title="Remove this filter" onClick={() => setFilters({ ...filters, [a.name]: [] })}>{a.label}: {chosen.length === 1 ? chosen[0] || '(blank)' : `${chosen.length} values`} <X size={11} /></span>
         })}
         {nFilters > 0 && <button className="btn small" onClick={() => { setFilters({}); setFind('') }}><X size={12} />Clear</button>}
         <span className="grow" />
+        {stats && <span className="selstat" title={`Of the numbers in the ${stats.n} selected cells: ${stats.count} numbers, min ${smart(stats.min)}, max ${smart(stats.max)}. Esc clears the selection.`}>{stats.n} cells · Σ {smart(stats.sum)} · avg {smart(stats.avg)}</span>}
+        {!ro && <button className="btn small" title="Change every typed cell of the selection at once: set a value, add, scale or add a percentage. Select cells first (drag, Shift+click, a heading, Ctrl+A); typing a value and Ctrl+Enter also fills the selection." onClick={() => void apply()}><Sigma size={13} />Change…</button>}
         <ScheduleImport />
         <button className="btn small icon" onClick={copy} title="Copy the grid to paste into Excel"><Copy size={13} /></button>
       </div>
@@ -358,6 +426,10 @@ export function ModelView() {
             <option value="">None</option>
             {data.attributes.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
           </select>
+          {groupBy && <>
+            <button className="btn small icon" title="Open every group" onClick={() => setCollapsed(new Set())}><ChevronsUpDown size={13} /></button>
+            <button className="btn small icon" title="Fold every group" onClick={() => setCollapsed(new Set(view.groups.map(([g]) => g)))}><ChevronsDownUp size={13} /></button>
+          </>}
         </label>
         <label>Periods
           <select className="input" value={range?.[0] ?? 0} onChange={(e) => setRange([Number(e.target.value), range?.[1] ?? data.periods.length - 1])}>
@@ -367,11 +439,16 @@ export function ModelView() {
           <select className="input" value={range?.[1] ?? data.periods.length - 1} onChange={(e) => setRange([range?.[0] ?? 0, Number(e.target.value)])}>
             {data.periods.map((p, i) => <option key={p.key} value={i}>{p.label}</option>)}
           </select>
+          <select className="input" style={{ maxWidth: 70 }} value="" title="Show a whole year or phase at once" onChange={(e) => { const v = e.target.value; if (v === 'all') setRange(null); else { const idx = data.periods.map((p, i) => (periodTags(p).includes(v) ? i : -1)).filter((i) => i >= 0); if (idx.length) setRange([idx[0], idx[idx.length - 1]]) } }}>
+            <option value="" disabled>Quick…</option>
+            <option value="all">All periods</option>
+            {[...new Set(data.periods.flatMap(periodTags))].map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
         </label>
         {columnsMenu([
-          ['Item physicals', data.available_block_fields.filter((f) => f.input), inputs, setInputs],
-          ['Physical calculations', data.available_block_fields.filter((f) => !f.input), calcs, setCalcs],
-          ['Time-based rows', data.available_time_fields, time, setTime],
+          ['Item physicals', data.available_block_fields.filter((f) => f.input), inputs, setInputs, areaNow.inputs],
+          ['Physical calculations', data.available_block_fields.filter((f) => !f.input), calcs, setCalcs, areaNow.calcs],
+          ['Time-based rows', data.available_time_fields, time, setTime, areaNow.time],
         ])}
         <label title="Hide the items with nothing in the periods shown"><input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />Hide empty rows</label>
         <span className="grow" />
@@ -383,7 +460,8 @@ export function ModelView() {
       </div>
       <div className="mv-body">
         <div className="mv-wrap" ref={gridRef} tabIndex={0} onKeyDown={onKey}
-          onCopy={(e) => { if (edit || !at) return; const r = rowOf(at.row); if (!r) return; e.preventDefault(); e.clipboardData.setData('text/plain', raw(r, at.col)) }}
+          onMouseUp={() => { dragging.current = false }} onMouseLeave={() => { dragging.current = false }}
+          onCopy={(e) => { if (edit || !at) return; e.preventDefault(); e.clipboardData.setData('text/plain', rangeText()) }}
           onPaste={(e) => { if (edit) return; e.preventDefault(); onPaste(e.clipboardData.getData('text/plain')) }}>
             <table className="t schedule mineplan mv">
               <thead>
@@ -394,9 +472,9 @@ export function ModelView() {
                   {view.outs.length > 0 && <th className="band-c bandstart" colSpan={view.outs.length}>Physical base calculations</th>}
                 </tr>
                 <tr>
-                  {view.cols.map((c, i) => { const p = data.periods[c]; return <th key={p.key} className={'num band-s' + (i === 0 ? ' bandstart' : '') + (p.phase === 'Pre-project' ? ' pre' : '') + colClass(c)} title={`${p.phase}, period ${p.number}`}>{p.label}</th> })}
+                  {view.cols.map((c, i) => { const p = data.periods[c]; return <th key={p.key} className={'num band-s click' + (i === 0 ? ' bandstart' : '') + (p.phase === 'Pre-project' ? ' pre' : '') + colClass(c)} title={`${p.phase}, period ${p.number}\nClick: select the column · Shift+click: a run of columns`} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`p:${c}`, e.shiftKey)}>{p.label}</th> })}
                   <th className="num band-s">Total</th>
-                  {[...view.ins, ...view.outs].map((f, i) => <th key={f.field} className={'num' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '')} {...fieldTip(fieldInfo('Block', f.field), cur)}>{f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
+                  {[...view.ins, ...view.outs].map((f, i) => <th key={f.field} className={'num click' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '')} {...fieldTip(fieldInfo('Block', f.field), cur)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`f:${f.field}`, e.shiftKey)}>{f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
                 </tr>
               </thead>
               <tbody>
@@ -405,7 +483,7 @@ export function ModelView() {
                   return (
                     <Fragment key={g}>
                       {groupBy && (
-                        <tr className="group click" onClick={() => { const n = new Set(collapsed); if (closed) n.delete(g); else n.add(g); setCollapsed(n) }}>
+                        <tr className="group click" title="Click: fold or open · Shift+click: select every row of the group" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { if (e.shiftKey && !closed) { const vis = rows.filter((x) => navRows.includes(x)); if (vis.length) selectRows(vis[0].key, vis[vis.length - 1].key); return } const n = new Set(collapsed); if (closed) n.delete(g); else n.add(g); setCollapsed(n) }}>
                           <td className="stick">{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{data.attributes.find((a) => a.name === groupBy)?.label} {g}</b> <span className="faint">{rows.length}</span></td>
                           {view.cols.map((c, i) => { const v = colTotal(rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
                           <td className="num"><b>{fmt(sum(rows.map(rowTotal)), m.unit, cur)}</b></td>
@@ -418,7 +496,7 @@ export function ModelView() {
                         const xr = focus.row === r.key ? ' xrow' : ''
                         return (
                           <tr key={r.key} className={xr}>
-                            <td className="stick click" title="Double-click: open the item in the Database view" onClick={() => { setAt(null); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: [r.attrs.bench && `Bench ${r.attrs.bench}`, r.attrs.material, r.attrs.weathering, r.attrs.fleet].filter(Boolean).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
+                            <td className="stick click" title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: [r.attrs.bench && `Bench ${r.attrs.bench}`, r.attrs.material, r.attrs.weathering, r.attrs.fleet].filter(Boolean).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
                               <span className="mono">{r.key}</span> <span className="small faint">{[r.attrs.weathering, r.attrs.fleet].filter(Boolean).join(' · ')}</span>
                             </td>
                             {view.cols.map((c, i) => {
@@ -468,6 +546,7 @@ export function ModelView() {
         </div>
         <SidePanel open={auditor} onToggle={toggleAuditor}><CellAudit target={sel} /></SidePanel>
       </div>
+      {prompt.node}
     </div>
   )
 }

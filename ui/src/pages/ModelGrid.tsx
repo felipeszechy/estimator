@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Calculator, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
+import { ArrowLeft, Calculator, Columns3, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
@@ -11,6 +11,7 @@ import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNo
 import { Modal, usePrompt } from '../components/ui'
 import { smart, unitLabel, when } from '../format'
 import { useApp, useData, useKept, useKeptScroll } from '../state'
+import { PickMenu } from '../components/PickMenu'
 
 const GROUPS: [string, string[]][] = [
   ['Project Settings', ['OperatingParameters', 'ShiftLoss', 'MarkupSet', 'Totals']],
@@ -40,6 +41,8 @@ export function ModelGrid() {
   const [anchor, setAnchor] = useState<{ row: number; col: number } | null>(null)
   const dragging = useRef(false)
   const [show, setShow] = useKept<Show>('grid.show', 'all')
+  // Columns taken out of view with the Columns menu, by table.
+  const [hidden, setHidden] = useKept<Record<string, string[]>>('grid.hidden', {})
   const [filter, setFilter] = useKept('grid.filter', '')
   const [editing, setEditing] = useState<string | null>(null)
   const [hi, setHi] = useState(0)
@@ -58,13 +61,14 @@ export function ModelGrid() {
 
   const info = schema.data?.find((e) => e.name === entity)
   const fields: FieldInfo[] = useMemo(() => {
-    const list = (info?.fields ?? []).filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && (show === 'all' || (show === 'input' ? typed(f) : !typed(f))))
+    const off = new Set(hidden[entity] ?? [])
+    const list = (info?.fields ?? []).filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && !off.has(f.name) && (show === 'all' || (show === 'input' ? typed(f) : !typed(f))))
     // Blasting and pre-split of a block are one piece of work: show where it adds up in one Blast Period column.
     const i = list.findIndex((f) => f.name === 'pattern_period')
     if (i < 0 || !list.some((f) => f.name === 'presplit_period')) return list
     const merged = { ...list[i], name: BLAST, label: 'Blast Period', target: 'PatternPeriod + PreSplitPeriod' }
     return list.filter((f) => f.name !== 'presplit_period').map((f, j) => (j === i ? merged : f))
-  }, [info, show])
+  }, [info, show, hidden, entity])
   const rows: number[] = useMemo(() => {
     const keys = table.data?.keys ?? []
     const q = filter.trim().toLowerCase()
@@ -83,8 +87,16 @@ export function ModelGrid() {
     const r = t.key ? rows.indexOf(table.data.keys.indexOf(t.key)) : 0
     const want = t.field === 'pattern_period' || t.field === 'presplit_period' ? BLAST : t.field
     const c = want ? fields.findIndex((f) => f.name === want) : 0
+    if (c < 0 && want && hidden[entity]?.includes(want)) {
+      setHidden({ ...hidden, [entity]: hidden[entity].filter((x) => x !== want) }) // taken out with the Columns menu: put it back
+      return
+    }
     if (c < 0 && show !== 'all') {
       setShow('all') // the column is hidden by the Inputs or Calculated filter; show every column and try again
+      return
+    }
+    if (r < 0 && t.key && filter) {
+      setFilter('') // the row is hidden by Find a key
       return
     }
     if (r >= 0) {
@@ -92,7 +104,7 @@ export function ModelGrid() {
       reveal.current = true
     }
     pending.current = null
-  }, [table.data, entity, rows, fields, show])
+  }, [table.data, entity, rows, fields, show, hidden, filter])
 
   const backTo = useRef<{ top: number; left: number } | null>(null)
   // After a jump, bring the selected cell into view, both down and across
@@ -471,6 +483,10 @@ export function ModelGrid() {
       const tgt = pending.current
       const r = tgt.key ? rows.indexOf(table.data!.keys.indexOf(tgt.key)) : 0
       const c = fields.findIndex((f) => f.name === tgt.field)
+      if (c < 0 && hidden[entity]?.includes(tgt.field ?? '')) {
+        setHidden({ ...hidden, [entity]: hidden[entity].filter((x) => x !== tgt.field) })
+        return
+      }
       if (c < 0 && show !== 'all') {
         setShow('all')
         return
@@ -524,6 +540,17 @@ export function ModelGrid() {
                 </button>
               ))}
             </div>
+            {info && (() => {
+              const all = info.fields.filter((f) => !(f.derived && f.kind === 'ref' && (f.name === 'totals' || f.name === 'parameters')) && f.name !== 'presplit_period')
+              const off = hidden[entity] ?? []
+              return (
+                <PickMenu on={off.length > 0} title="Choose the columns shown: search, All, None, only one"
+                  summary={<><Columns3 size={13} />{off.length ? `${all.length - off.length}/${all.length}` : 'Columns'}</>}
+                  groups={[{ label: `Columns of ${info.label}`, chosen: all.map((f) => f.name).filter((n) => !off.includes(n)), defaults: all.map((f) => f.name),
+                    set: (v) => setHidden({ ...hidden, [entity]: all.map((f) => f.name).filter((n) => !v.includes(n)) }),
+                    items: all.map((f) => ({ value: f.name, label: f.label, hint: `${f.kind === 'calc' ? 'calculated' : 'input'}${f.unit ? ` · ${f.unit}` : ''}` })) }]} />
+              )
+            })()}
             {!info?.singleton && (
               <label className="row" style={{ gap: 4 }}><Search size={14} className="muted" />
                 <input className="input" style={{ width: 130, padding: '3px 7px' }} placeholder="Find a key" value={filter} onChange={(e) => setFilter(e.target.value)} />

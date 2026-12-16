@@ -168,7 +168,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 }
 
 // Load data and reload whenever anything in the project changes.
-export function useData<T>(path: string | null, extra: unknown[] = []): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
+/** `keep`: while a new path loads, go on showing what the last one gave (a view changing its columns, not another table). */
+export function useData<T>(path: string | null, extra: unknown[] = [], keep = false): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
   const { revision } = useApp()
   // Data is kept with the path it was read from: after the path changes (another table, another cell)
   // nothing from the previous one is shown, while a reload of the same path keeps the old data until the new arrives.
@@ -195,7 +196,7 @@ export function useData<T>(path: string | null, extra: unknown[] = []): { data: 
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, revision, n, ...extra])
-  const data = path !== null && got?.path === path ? got.data : null
+  const data = path !== null && got && (got.path === path || keep) ? got.data : null
   return { data, error: path ? error : null, loading, reload: () => setN((x) => x + 1) }
 }
 
