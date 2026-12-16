@@ -8,7 +8,12 @@ import { Modal } from './ui'
 interface Result {
   header_row: number
   item_column: string
-  periods: { column: string; period: string; label: string }[]
+  periods: { column: string; period: string; label: string; shared: boolean }[]
+  matched_by: 'levels' | 'block key'
+  split_rows: number
+  physical_columns: string[]
+  rows_with_file_density: number
+  outside_calendar: number
   other_columns: string[]
   items: number
   unmatched_items: string[]
@@ -93,12 +98,16 @@ export function ScheduleImport({ compact = false }: { compact?: boolean } = {}) 
           {r && (
             <div className="stack small" style={{ gap: 8 }}>
               <div>
-                Header in row <b>{r.header_row}</b>; items in column <b>{r.item_column}</b>; <b>{r.periods.length}</b> periods
+                Header in row <b>{r.header_row}</b>; items {r.matched_by === 'levels' ? <>matched by their levels in columns <b>{r.item_column}</b></> : <>in column <b>{r.item_column}</b></>}; <b>{r.periods.length}</b> period columns
                 {first && last && <> from <b>{first.label}</b> to <b>{last.label}</b></>}.
+                {r.periods.some((x) => x.shared) && <> {r.periods.filter((x) => x.shared).length} columns are longer or shorter than the calendar's periods and are shared among them by days.</>}
               </div>
+              {r.split_rows > 0 && <div>{r.split_rows} rows stand for several blocks each and are shared among them by block model volume (or what each holds in the schedule now, or equally).</div>}
+              {r.physical_columns.length > 0 && <div>Density and moisture read from the file ({r.physical_columns.join(', ')}) for {r.rows_with_file_density} rows; the others use each block's.</div>}
+              {r.outside_calendar > 0.5 && <div className="error-box">{num(r.outside_calendar, 0)} bcm fall outside the project calendar and are left out. Extend the calendar to include them.</div>}
               <div>
                 <b>{r.items}</b> blocks, <b>{r.cells}</b> block-periods: {num(r.quantity_in, 0)} {r.unit === 'bcm' ? 'bcm' : r.unit === 'wmt' ? 'wet tonnes' : 'dry tonnes'} in the file
-                {r.unit !== 'bcm' && <> = <b>{num(r.volume, 0)} bcm</b> with each block's material density</>}.
+                {r.unit !== 'bcm' && <> = <b>{num(r.volume, 0)} bcm</b> with the density of each row or block</>}.
                 {' '}The schedule now holds {num(r.current_volume, 0)} bcm
                 {r.current_volume ? ` (${r.volume >= r.current_volume ? '+' : ''}${num(((r.volume - r.current_volume) / r.current_volume) * 100, 1)}%)` : ''}; <b>{r.changes}</b> cells change.
               </div>

@@ -668,11 +668,18 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         content = base64.b64decode(body.content_base64)
         try:
             table = clientschedule.read_table(content, body.filename, body.sheet)
-            read = clientschedule.read_schedule(p.model, p.data(), table, body.unit)
+            m = p.model
+            pt = m.tables["Period"]
+            days = m.column("Period", "days")[0]
+            periods = [{"key": k, "label": pt.texts["label"][i], "start_date": pt.texts["start_date"][i],
+                        "days": None if not days[i] > 0 else int(days[i])} for i, k in enumerate(pt.keys)]
+            read = clientschedule.read_schedule(m, {"Period": periods}, table, body.unit)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-        changes = clientschedule.schedule_changes(read["cells"], p.data().get("BlockQuantity", []), body.mode)
-        current = sum(float(r.get("volume") or 0) for r in p.data().get("BlockQuantity", []))
+        bq = p.model.tables["BlockQuantity"]
+        existing = [{"block": b, "period": q} for b, q in zip(bq.ref_keys["block"], bq.ref_keys["period"], strict=True)]
+        changes = clientschedule.schedule_changes(read["cells"], existing, body.mode)
+        current = float(np.nansum(p.model.column("BlockQuantity", "volume")[0]))
         info = {k: v for k, v in read.items() if k != "cells"} | {
             "sheets": clientschedule.sheets(content, body.filename), "cells": len(read["cells"]),
             "changes": len(changes), "current_volume": current}

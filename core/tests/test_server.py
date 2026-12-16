@@ -467,3 +467,37 @@ def test_review_jobs_waterfall_and_override_impact(client):
     st = wait(client.post("/api/review/overrides/start").json()["id"])
     assert st["state"] == "done", st["error"]
     assert st["result"]["overrides"] and all("calculated" in o for o in st["result"]["overrides"])
+
+
+def test_client_schedule_by_levels_in_tonnes_with_weeks_and_quarters():
+    from estimator.clientschedule import read_schedule
+    from estimator.sample import sample_project
+    from estimator.store import model_from_document
+    doc = sample_project()
+    m = model_from_document(doc)
+    b = m.tables["Block"]
+    i = 0
+    pit, bench, mat = b.texts["pit"][i], b.texts["bench"][i], b.ref_keys["material"][i]
+    same = [k for j, k in enumerate(b.keys) if (b.texts["pit"][j], b.texts["bench"][j], b.ref_keys["material"][j]) == (pit, bench, mat)]
+    table = [
+        ["Schedule by bench"],
+        ["Pit", "Bench", "Material Type", "SG", "2026-W02", "2026-W05", "Q2 2026", "Total"],
+        [pit, float(bench), mat, 2.5, 2500, 5000, 9100, 16600],
+        ["Nowhere", 1, "X", 2.5, 100, None, None, 100],
+    ]
+    r = read_schedule(m, doc["data"], table, "dmt")
+    assert r["matched_by"] == "levels" and "Pit" in r["item_column"] and r["physical_columns"] == ["SG"]
+    assert r["unmatched_items"] == ["Nowhere / 1 / X"]
+    assert r["rows_with_file_density"] == 1
+    assert abs(r["volume"] - 16600 / 2.5) < 1e-6
+    labels = {p["label"]: p for p in r["periods"]}
+    # 2026-W05 runs from 26 January to 1 February: shared between January and February by days.
+    assert labels["Jan 2026, Feb 2026"]["shared"]
+    by = {}
+    for c in r["cells"]:
+        by[c["period"]] = by.get(c["period"], 0) + c["volume"]
+    keys = {p["label"]: p["key"] for p in doc["data"]["Period"]}
+    assert abs(by[keys["Jan 2026"]] - (2500 + 5000 * 6 / 7) / 2.5) < 1e-3
+    assert abs(by[keys["Apr 2026"]] - 9100 * 30 / 91 / 2.5) < 1e-3
+    # Several blocks on that bench and material share the row.
+    assert {c["block"] for c in r["cells"]} == set(same)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import getpass
 import hashlib
 import json
+import math
 import os
 import socket
 import sqlite3
@@ -112,6 +113,15 @@ def _user() -> str:
         return getpass.getuser()
     except Exception:
         return "unknown"
+
+
+def _cell(v) -> str | None:
+    """A cell's value as the audit trail keeps it (as canonical() would write it, numbers quickly)."""
+    if v is None:
+        return None
+    if isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v):
+        return repr(v)
+    return canonical(v)
 
 
 def canonical(obj) -> str:
@@ -506,8 +516,7 @@ class Project:
         if problems:
             raise ProjectError("Nothing was deleted. " + "; ".join(problems[:5])
                                + (f" and {len(problems) - 5} more" if len(problems) > 5 else ""))
-        pos = dict(self.db.execute(f"SELECT key, position FROM row WHERE entity=? AND key IN "
-                                   f"({','.join('?' * len(keys))})", (entity, *keys)).fetchall())
+        pos = dict(self._rows_in("key, position", entity, keys))
         all_ovs = [o for o in self.overrides() if o["entity"] == entity and o["key"] in gone]
         with _tx(self.db):
             for k in keys:
@@ -581,31 +590,30 @@ class Project:
         m = self.model
         gone = []
         if remove:
-            q = ",".join("?" * len(remove))
-            got = {k: (pos, json.loads(d)) for k, pos, d in self.db.execute(
-                f"SELECT key, position, data FROM row WHERE entity=? AND key IN ({q})", (entity, *remove))}
+            got = {k: (pos, json.loads(d)) for k, pos, d in
+                   self._rows_in("key, position, data", entity, remove)}
             gone = [got[k][1] for k in remove if k in got]
         rows = {}
         if values:
-            ks = list({k for k, *_ in values})
-            q = ",".join("?" * len(ks))
-            rows = {k: json.loads(d) for k, d in self.db.execute(
-                f"SELECT key, data FROM row WHERE entity=? AND key IN ({q})", (entity, *ks))}
+            rows = {k: json.loads(d) for k, d in self._rows_in("key, data", entity, list({k for k, *_ in values}))}
         pos = self.db.execute("SELECT coalesce(max(position), -1) + 1 FROM row WHERE entity=?", (entity,)).fetchone()[0]
+        # Written in bulk: a whole schedule (a hundred thousand cells) is one transaction of a few statements.
+        at, who, why = _now(), self.author, reason or ""
+        for k, f, v, _old in values:
+            if k in rows:
+                rows[k][f] = v
         with _tx(self.db):
-            for k in remove:
-                self.db.execute("DELETE FROM row WHERE entity=? AND key=?", (entity, k))
-                self.db.execute("DELETE FROM override WHERE entity=? AND key=?", (entity, k))
-            for r in gone:
-                _audit(self.db, self.author, "delete_row", entity, "", r["key"], r, None, reason)
-            for k, f, v, old in values:
-                if k in rows:
-                    rows[k][f] = v
-                    self.db.execute("UPDATE row SET data=? WHERE entity=? AND key=?", (canonical(rows[k]), entity, k))
-                    _audit(self.db, self.author, "set_value", entity, f, k, old, v, reason)
-            for i, r in enumerate(add):
-                self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (entity, r["key"], pos + i, canonical(r)))
-                _audit(self.db, self.author, "add_row", entity, "", r["key"], None, r, reason)
+            self.db.executemany("DELETE FROM row WHERE entity=? AND key=?", [(entity, k) for k in remove])
+            self.db.executemany("DELETE FROM override WHERE entity=? AND key=?", [(entity, k) for k in remove])
+            self.db.executemany("UPDATE row SET data=? WHERE entity=? AND key=?",
+                                [(canonical(rows[k]), entity, k) for k in {k for k, *_ in values if k in rows}])
+            self.db.executemany("INSERT INTO row VALUES (?, ?, ?, ?)",
+                                [(entity, r["key"], pos + i, canonical(r)) for i, r in enumerate(add)])
+            self.db.executemany(
+                "INSERT INTO audit (at, author, action, entity, field, key, old, new, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(at, who, "delete_row", entity, "", r["key"], canonical(r), None, why) for r in gone]
+                + [(at, who, "set_value", entity, f, k, _cell(old), _cell(v), why) for k, f, v, old in values if k in rows]
+                + [(at, who, "add_row", entity, "", r["key"], None, canonical(r), why) for r in add])
         m.drop_rows(entity, remove)
 
         def lookup(target: str, key: str, field: str):
@@ -618,9 +626,13 @@ class Project:
             return t.texts[field][i] if field in t.texts else None
 
         m.append_rows(entity, [derive_refs(entity, r, lookup) for r in add])
+        by_field: dict[str, tuple[list[str], list]] = {}
         for k, f, v, _old in values:
-            if k in m.tables[entity].index:
-                m.set_input(entity, k, f, v, self.author, reason)
+            got = by_field.setdefault(f, ([], []))
+            got[0].append(k)
+            got[1].append(v)
+        for f, (ks, vs) in by_field.items():
+            m.set_inputs(entity, f, ks, vs)
         n = len(add) + len(remove) + len(values)
         self._record(label.format(n=n, cells="cell" if n == 1 else "cells"),
                      [("patch", entity, gone, [r["key"] for r in add], [(k, f, old, v) for k, f, v, old in values], label)])
@@ -1047,6 +1059,16 @@ class Project:
                     m.tables[ent2].refs.pop(f, None)
                     m._mark((ent2, f))
         return True
+
+    def _rows_in(self, columns: str, entity: str, keys: list[str]) -> list[tuple]:
+        """Rows of one table by key, read in chunks: SQLite takes a limited number of values in one query,
+        and a schedule import can name a hundred thousand rows."""
+        out: list[tuple] = []
+        for i in range(0, len(keys), 900):
+            part = keys[i:i + 900]
+            out += self.db.execute(f"SELECT {columns} FROM row WHERE entity=? AND key IN "
+                                   f"({','.join('?' * len(part))})", (entity, *part)).fetchall()
+        return out
 
     def _rows_referring_to(self, entity: str, key: str) -> list[str]:
         return [f"{ent} {k}" for ent, k in self._referrers(entity, key)]

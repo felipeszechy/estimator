@@ -185,6 +185,23 @@ class Model:
         self._log("input", entity, name, key, old, value, author, reason)
         self._mark((entity, name))
 
+    def set_inputs(self, entity: str, name: str, keys: list[str], values: list) -> None:
+        """Many cells of one numeric input at once (a schedule import); the store keeps their audit."""
+        spec = self.schema[entity].fields[name]
+        if spec.kind != "input":
+            for k, v in zip(keys, values, strict=True):
+                self.set_input(entity, k, name, v)
+            return
+        t = self.tables[entity]
+        rows = [t.index[k] for k in keys if k in t.index]
+        vals = np.array([_num(v, spec.default) for k, v in zip(keys, values, strict=True) if k in t.index], dtype=float)
+        if not rows:
+            return
+        idx = np.asarray(rows, dtype=np.int64)
+        t.numbers[name][idx] = vals
+        t.errors[name][idx] = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0)
+        self._mark((entity, name))
+
     def set_override(self, entity: str, key: str, name: str, value: float, reason: str, author: str) -> None:
         if self.schema[entity].fields[name].kind != "calc":
             raise OverrideError(f"{entity}.{name} is an input; change the input instead")
