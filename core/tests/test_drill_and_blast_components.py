@@ -112,3 +112,15 @@ def test_second_drill_takes_its_share_of_hours():
     eq = lambda m, k: float(np.asarray(m.column("EquipmentModel", "operating_hours")[0])[m.tables["EquipmentModel"].keys.index(k)])  # noqa: E731
     assert eq(m0, "DR140") == 0 and eq(m1, "DR140") > 0
     assert eq(m1, "DR165") < eq(m0, "DR165")
+
+
+def test_a_free_dig_block_needs_no_blast_pattern():
+    doc = sample_project()
+    blk = doc["data"]["Block"][0]
+    blk["blast_share"] = 0
+    blk.pop("blast_pattern", None)
+    m = _m(doc)
+    for f in ["drill_metres", "drill_holes", "explosive_mass", "drill_cost", "explosive_cost", "drill_machine_cost"]:
+        assert _v(m, "Block", f, blk["key"]) == 0
+    assert np.isfinite(float(np.asarray(m.column("Totals", "total_cost")[0])[0]))
+    assert _v(m, "Block", "loader_hours", blk["key"]) > 0

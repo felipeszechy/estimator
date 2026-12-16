@@ -89,9 +89,20 @@ BlockFleet.truck_limit [bcm] "Truck Limit" =
         fleet.truck.payload / block.in_situ_density_wet,
         fleet.truck.max_bank_volume)
 
-# C9: whole passes, the last one partial; load and load time both follow from them.
-BlockFleet.passes [passes] "Passes per Truck" =
+# C9: whole passes. Two counts are tried: the passes that stay within the truck limit (every bucket full,
+# the truck a little short) and one more pass (the last bucket partial, the truck full). The count that
+# loads more bank volume per minute of loading wins, so a whole pass is never charged for a sliver of bucket.
+BlockFleet.passes_short [passes] "Passes, Truck Short" =
+    max(round_down(truck_limit / bucket_load_bank), 1) * 1 [passes]
+BlockFleet.passes_full [passes] "Passes, Truck Full" =
     round_up(truck_limit / bucket_load_bank) * 1 [passes]
+BlockFleet.loading_rate_short [bcm/min] "Loading Rate, Truck Short" =
+    min(passes_short / 1 [passes] * bucket_load_bank, truck_limit)
+    / (passes_short / 1 [passes] * fleet.loader.cycle_time + fleet.truck.spot_time)
+BlockFleet.loading_rate_full [bcm/min] "Loading Rate, Truck Full" =
+    truck_limit / (passes_full / 1 [passes] * fleet.loader.cycle_time + fleet.truck.spot_time)
+BlockFleet.passes [passes] "Passes per Truck" =
+    if(loading_rate_short >= loading_rate_full, passes_short, passes_full)
 
 BlockFleet.truck_load [bcm] "Truck Load" =
     min(passes / 1 [passes] * bucket_load_bank, truck_limit)

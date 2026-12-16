@@ -147,21 +147,36 @@ PreSplitDesign.cost_per_square_metre [AUD/m**2] "Cost per Square Metre of Wall" 
 PreSplitDesign.sell_per_square_metre [AUD/m**2] "Sell per Square Metre of Wall" = cost_per_square_metre * MarkupSet.variable_sell_factor
 PreSplitDesign.drill_sell_per_metre [AUD/m] "Drill Sell per Metre" = drill_cost_per_metre * MarkupSet.variable_sell_factor
 
+# A free-dig block (nothing blasted) has no drilling or blasting, and needs no blast pattern.
 Block.blasted_volume [bcm] "Blasted Volume" = volume * blast_share
-Block.drill_metres [m] "Drill Metres" = blasted_volume / blast_pattern.drill_yield
-Block.drill_holes [] "Drill Holes" = blasted_volume / blast_pattern.volume_per_hole
-Block.drill_hours [h] "Drill Hours" = drill_metres * blast_pattern.drill_hours_per_metre
-Block.main_drill_hours [h] "Drill Hours, Pattern's Drill" = drill_metres * blast_pattern.main_hours_per_metre
-Block.explosive_mass [kg] "Explosive Mass" = drill_holes * blast_pattern.explosive_used_per_hole
-Block.explosive_diesel [L] "Diesel in the Explosive" = drill_holes * blast_pattern.explosive_diesel_per_hole
-Block.stemming_volume [m**3] "Stemming Volume" = drill_holes * blast_pattern.stemming_volume_per_hole
-Block.drill_cost [AUD] "Drill Cost" = drill_metres * blast_pattern.drill_cost_per_metre
-Block.explosive_cost [AUD] "Explosive Cost" = blasted_volume * blast_pattern.explosive_cost_rate
-Block.accessories_cost [AUD] "Accessories Cost" = blasted_volume * blast_pattern.accessories_cost_rate
-Block.stemming_cost [AUD] "Stemming Cost" = blasted_volume * blast_pattern.stemming_cost_rate
-Block.charging_labour_cost [AUD] "Charging Labour Cost" = blasted_volume * blast_pattern.charging_labour_rate
-Block.explosive_fuel_cost [AUD] "Diesel in the Explosive, Cost" = drill_holes * blast_pattern.explosive_fuel_per_hole
-Block.drill_machine_cost [AUD] "Drill Machine Cost" = drill_metres * blast_pattern.machine_cost_per_metre
+Block.drill_metres [m] "Drill Metres" =
+    if(blasted_volume > 0 [bcm], blasted_volume / blast_pattern.drill_yield, 0 [m])
+Block.drill_holes [] "Drill Holes" =
+    if(blasted_volume > 0 [bcm], blasted_volume / blast_pattern.volume_per_hole, 0)
+Block.drill_hours [h] "Drill Hours" =
+    if(blasted_volume > 0 [bcm], drill_metres * blast_pattern.drill_hours_per_metre, 0 [h])
+Block.main_drill_hours [h] "Drill Hours, Pattern's Drill" =
+    if(blasted_volume > 0 [bcm], drill_metres * blast_pattern.main_hours_per_metre, 0 [h])
+Block.explosive_mass [kg] "Explosive Mass" =
+    if(blasted_volume > 0 [bcm], drill_holes * blast_pattern.explosive_used_per_hole, 0 [kg])
+Block.explosive_diesel [L] "Diesel in the Explosive" =
+    if(blasted_volume > 0 [bcm], drill_holes * blast_pattern.explosive_diesel_per_hole, 0 [L])
+Block.stemming_volume [m**3] "Stemming Volume" =
+    if(blasted_volume > 0 [bcm], drill_holes * blast_pattern.stemming_volume_per_hole, 0 [m**3])
+Block.drill_cost [AUD] "Drill Cost" =
+    if(blasted_volume > 0 [bcm], drill_metres * blast_pattern.drill_cost_per_metre, 0 [AUD])
+Block.explosive_cost [AUD] "Explosive Cost" =
+    if(blasted_volume > 0 [bcm], blasted_volume * blast_pattern.explosive_cost_rate, 0 [AUD])
+Block.accessories_cost [AUD] "Accessories Cost" =
+    if(blasted_volume > 0 [bcm], blasted_volume * blast_pattern.accessories_cost_rate, 0 [AUD])
+Block.stemming_cost [AUD] "Stemming Cost" =
+    if(blasted_volume > 0 [bcm], blasted_volume * blast_pattern.stemming_cost_rate, 0 [AUD])
+Block.charging_labour_cost [AUD] "Charging Labour Cost" =
+    if(blasted_volume > 0 [bcm], blasted_volume * blast_pattern.charging_labour_rate, 0 [AUD])
+Block.explosive_fuel_cost [AUD] "Diesel in the Explosive, Cost" =
+    if(blasted_volume > 0 [bcm], drill_holes * blast_pattern.explosive_fuel_per_hole, 0 [AUD])
+Block.drill_machine_cost [AUD] "Drill Machine Cost" =
+    if(blasted_volume > 0 [bcm], drill_metres * blast_pattern.machine_cost_per_metre, 0 [AUD])
 Block.blasting_cost [AUD] "Blasting Cost" = explosive_cost + accessories_cost + stemming_cost + charging_labour_cost
 # Pre-split applies only where the block has a wall area; a blank design then means no pre-split.
 Block.presplit_drill_metres [m] "Pre-split Drill Metres" =

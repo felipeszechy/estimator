@@ -21,15 +21,28 @@ def test_material_densities(model):
 
 def test_truck_loading(model):
     assert model.value("Block", "truck_limit", "B1") == pytest.approx(LIMIT)
-    assert model.value("Block", "passes", "B1") == math.ceil(LIMIT / BUCKET_BANK) == 4
-    assert model.value("Block", "truck_load", "B1") == pytest.approx(LIMIT)
-    assert model.value("Block", "load_time", "B1") == pytest.approx(2.0)
-    assert model.value("Block", "truck_cycle_time", "B1") == pytest.approx(16.7)
+    # 3.54 buckets fill the truck: three full buckets (truck short) load faster per minute than four.
+    assert 3.5 < LIMIT / BUCKET_BANK < 3.6
+    assert model.value("Block", "passes", "B1") == math.floor(LIMIT / BUCKET_BANK) == 3
+    assert model.value("Block", "truck_load", "B1") == pytest.approx(3 * BUCKET_BANK)
+    assert model.value("Block", "load_time", "B1") == pytest.approx(1.5)
+    assert model.value("Block", "truck_cycle_time", "B1") == pytest.approx(16.2)
+
+
+def test_passes_take_the_full_truck_when_it_loads_faster(model):
+    # A bucket that nearly fills the truck in four passes: the fifth, partial, pass is worth taking.
+    model.set_input("EquipmentModel", "EX250", "bucket_capacity", 18.2, author="test")
+    bank = model.value("Block", "truck_limit", "B1") / model.value("BlockFleet", "bucket_load_bank", "B1|F1")
+    assert 4 < bank < 5
+    short = model.value("BlockFleet", "loading_rate_short", "B1|F1")
+    full = model.value("BlockFleet", "loading_rate_full", "B1|F1")
+    expected = 4 if short >= full else 5
+    assert model.value("Block", "passes", "B1") == expected
 
 
 def test_trucks_and_fleet_production(model):
-    loader = LIMIT / 2.7 * 60 * 0.80
-    truck = LIMIT / 16.7 * 60 * 0.85
+    loader = 3 * BUCKET_BANK / 2.2 * 60 * 0.80
+    truck = 3 * BUCKET_BANK / 16.2 * 60 * 0.85
     assert model.value("Block", "loader_productivity", "B1") == pytest.approx(loader)
     assert model.value("Block", "trucks_required", "B1") == pytest.approx(loader / truck)
     assert model.value("Block", "trucks_assigned", "B1") == 6
@@ -47,7 +60,7 @@ def test_operating_rate_includes_labour(model):
 def test_trucks_stay_within_fleet_limits(model):
     model.set_input("Fleet", "F1", "max_trucks", 4, author="test")
     assert model.value("Block", "trucks_assigned", "B1") == 4
-    truck = LIMIT / 16.7 * 60 * 0.85
+    truck = 3 * BUCKET_BANK / 16.2 * 60 * 0.85
     assert model.value("Block", "fleet_productivity", "B1") == pytest.approx(truck * 4)
 
 
