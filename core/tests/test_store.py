@@ -228,3 +228,47 @@ def test_numbers_in_either_convention():
     assert parse_number(" 12 ") == 12
     with pytest.raises(ValueError):
         parse_number("abc")
+
+
+def _same_as_reloaded(p):
+    """The model patched in place gives what a model rebuilt from the file gives."""
+    import numpy as np
+    patched = p.model
+    patched.calculate()
+    p._reload()
+    fresh = p.model
+    fresh.calculate()
+    for ent in ("BlockQuantity", "Block", "Period", "FleetPeriod", "Totals"):
+        a, b = patched.tables[ent], fresh.tables[ent]
+        assert sorted(a.keys) == sorted(b.keys), ent
+        order = [a.index[k] for k in b.keys]
+        for f, spec in patched.schema[ent].fields.items():
+            if spec.kind in ("input", "calc"):
+                assert np.allclose(a.numbers[f][order], b.numbers[f], equal_nan=True, rtol=1e-9), f"{ent}.{f}"
+            elif spec.kind == "ref":
+                assert [a.ref_keys[f][i] for i in order] == b.ref_keys[f], f"{ent}.{f}"
+
+
+def test_schedule_changes_patch_the_model_in_place(project):
+    m = project.model
+    bq = m.tables["BlockQuantity"]
+    b0, p0 = bq.ref_keys["block"][0], bq.ref_keys["period"][0]
+    blocks = m.tables["Block"].keys
+    periods = m.tables["Period"].keys
+    # A block and period with nothing scheduled yet.
+    have = set(zip(bq.ref_keys["block"], bq.ref_keys["period"], strict=True))
+    nb, np_ = next((b, q) for b in blocks for q in periods if (b, q) not in have)
+    before = project.model.value("Totals", "sell_value")
+    r = project.set_schedule([(b0, p0, 1234.5), (nb, np_, 777.0)], "test")
+    assert r == {"added": 1, "changed": 1, "removed": 0}
+    _same_as_reloaded(project)
+    project.set_schedule([(nb, np_, 0)], "take it out")
+    _same_as_reloaded(project)
+    # Undo puts the row back, undo again puts both cells as they were.
+    project.undo()
+    _same_as_reloaded(project)
+    project.undo()
+    _same_as_reloaded(project)
+    assert abs(project.model.value("Totals", "sell_value") - before) < 1e-6 * abs(before)
+    project.redo()
+    _same_as_reloaded(project)

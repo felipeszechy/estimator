@@ -517,36 +517,43 @@ def build_cross_rows(data: dict[str, list[dict]]) -> dict[str, list[dict]]:
                 rows.append({"key": f"{a['key']}|{b['key']}", lref: a["key"], rref: b["key"]})
         out[name] = rows
     index = {ent: {str(r.get("key")): r for r in rows} for ent, rows in out.items()}
-    sch = _compiled()[0]
-    for ent, refs in DERIVED_REFS.items():
-        spec = sch[ent]
-        rows = []
-        for r in out.get(ent, []):
-            r = dict(r)
-            period = r.get("period", "")
-            for name, how in refs.items():
-                if how[0] == "pair":
-                    a = r.get(how[1]) or ""
-                    b = r.get(how[2]) or ""
-                    r[name] = f"{a}|{b}" if a and b else ""
-                    continue
-                if how[0] == "self":
-                    left = r.get(how[1]) or ""
-                elif how[0] == "own_or_via":
-                    left = r.get(how[1]) or ""
-                    if not left:
-                        target = spec.fields[how[2]].target
-                        left = (index.get(target, {}).get(str(r.get(how[2]))) or {}).get(how[3]) or ""
-                else:
-                    target = spec.fields[how[1]].target
-                    left = (index.get(target, {}).get(str(r.get(how[1]))) or {}).get(how[2]) or ""
-                if name == "block_fleet":
-                    r[name] = f"{r.get('block')}|{left}" if left else ""
-                else:
-                    r[name] = f"{left}|{period}" if left else ""
-            rows.append(r)
-        out[ent] = rows
+
+    def lookup(target: str, key: str, field: str):
+        return (index.get(target, {}).get(key) or {}).get(field)
+
+    for ent in DERIVED_REFS:
+        out[ent] = [derive_refs(ent, r, lookup) for r in out.get(ent, [])]
     return out
+
+
+def derive_refs(ent: str, r: dict, lookup) -> dict:
+    """A row with its derived references filled in (a schedule line's fleet by period, pattern by period...).
+    lookup(entity, key, field) reads a field of the row another reference points to."""
+    refs = DERIVED_REFS.get(ent)
+    r = {**r, **AUTO_REFS.get(ent, {})}
+    if not refs:
+        return r
+    spec = _compiled()[0][ent]
+    period = r.get("period", "")
+    for name, how in refs.items():
+        if how[0] == "pair":
+            a = r.get(how[1]) or ""
+            b = r.get(how[2]) or ""
+            r[name] = f"{a}|{b}" if a and b else ""
+            continue
+        if how[0] == "self":
+            left = r.get(how[1]) or ""
+        elif how[0] == "own_or_via":
+            left = r.get(how[1]) or ""
+            if not left:
+                left = lookup(spec.fields[how[2]].target, str(r.get(how[2])), how[3]) or ""
+        else:
+            left = lookup(spec.fields[how[1]].target, str(r.get(how[1])), how[2]) or ""
+        if name == "block_fleet":
+            r[name] = f"{r.get('block')}|{left}" if left else ""
+        else:
+            r[name] = f"{left}|{period}" if left else ""
+    return r
 
 
 def load_project(model: Model, data: dict[str, list[dict]]) -> Model:

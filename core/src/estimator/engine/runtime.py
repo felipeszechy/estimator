@@ -89,6 +89,69 @@ class Model:
         self.tables[entity] = t
         self._dirty = None
 
+    # Rows of a table nothing points to (a schedule line), added and taken out without rebuilding the model ---
+    def _leaf(self, entity: str) -> None:
+        if any(f.kind == "ref" and f.target == entity for s in self.schema.entities.values() for f in s.fields.values()):
+            raise ValueError(f"Rows of {entity} are pointed to by other tables: reload the model instead")
+
+    def _mark_table(self, entity: str) -> None:
+        if self._dirty is None:
+            return
+        for name in self.schema[entity].fields:
+            self._dirty.add((entity, name))
+
+    def append_rows(self, entity: str, rows: list[dict]) -> None:
+        """Add rows at the end of a table; everything that reads the table is recalculated on the next read."""
+        if not rows:
+            return
+        self._leaf(entity)
+        t = self.tables[entity]
+        spec = self.schema[entity]
+        keys = [str(r["key"]) for r in rows]
+        if any(k in t.index for k in keys) or len(set(keys)) != len(keys):
+            raise ValueError(f"{entity} rows need unique keys")
+        for k in keys:
+            t.index[k] = len(t.keys)
+            t.keys.append(k)
+        for name, f in spec.fields.items():
+            if f.kind == "input":
+                vals = np.array([_num(r.get(name), f.default) for r in rows], dtype=float)
+                err = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0).astype(np.int32)
+                t.numbers[name] = np.concatenate([t.numbers[name], vals])
+                t.errors[name] = np.concatenate([t.errors[name], err])
+            elif f.kind == "ref":
+                t.ref_keys[name] = t.ref_keys[name] + [str(r.get(name, "") or "") for r in rows]
+            elif f.kind == "text":
+                t.texts[name] = t.texts[name] + [str(r.get(name, "") or "") for r in rows]
+            else:
+                pad = np.full(len(rows), np.nan)
+                if name in t.numbers:
+                    t.numbers[name] = np.concatenate([t.numbers[name], pad])
+                    t.errors[name] = np.concatenate([t.errors[name], np.zeros(len(rows), dtype=np.int32)])
+        self._mark_table(entity)
+
+    def drop_rows(self, entity: str, keys: list[str]) -> None:
+        """Take rows out of a table nothing points to."""
+        if not keys:
+            return
+        self._leaf(entity)
+        t = self.tables[entity]
+        keep = np.ones(t.n, dtype=bool)
+        keep[[t.index[k] for k in keys if k in t.index]] = False
+        t.keys = [k for k, ok in zip(t.keys, keep, strict=True) if ok]
+        t.index = {k: i for i, k in enumerate(t.keys)}
+        for d in (t.numbers, t.errors, t.calculated, t.refs):
+            for name in list(d):
+                d[name] = d[name][keep]
+        for d in (t.ref_keys, t.texts):
+            for name in list(d):
+                d[name] = [x for x, ok in zip(d[name], keep, strict=True) if ok]
+        for (ent, _f), ovs in self.overrides.items():
+            if ent == entity:
+                for k in keys:
+                    ovs.pop(k, None)
+        self._mark_table(entity)
+
     def set_input(self, entity: str, key: str, name: str, value, author: str = "", reason: str = "") -> None:
         spec = self.schema[entity].fields[name]
         t = self.tables[entity]

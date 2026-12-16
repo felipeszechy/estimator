@@ -24,9 +24,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import numpy as np
+
 from . import __version__ as APP_VERSION
 from .checks import run_checks
-from .domain.project import CROSS, build_model, load_project
+from .domain.project import CROSS, build_model, derive_refs, load_project
 from .engine import Model
 from .engine.runtime import Override
 from .migrations import upgrade_document
@@ -410,65 +412,107 @@ class Project:
     def set_schedule(self, changes: list[tuple[str, str, float]], reason: str) -> dict:
         """Set the scheduled volume of blocks by period, as typed or pasted in the Model View or read from a
         client schedule: a new block and period adds a row, zero takes it out, anything else changes it.
-        Every cell is audited; one recalculation and one Ctrl+Z for all of them."""
+        Every cell is audited; one recalculation and one Ctrl+Z for all of them. Only the rows that change
+        are written and the model is patched in place, so a large schedule changes as quickly as a small one."""
         self._writable()
-        data = self.data()
-        blocks = {r["key"] for r in data.get("Block", [])}
-        periods = {r["key"] for r in data.get("Period", [])}
-        before = data.get("BlockQuantity", [])
-        rows = [dict(r) for r in before]
-        where: dict[tuple[str, str], list[int]] = {}
-        for i, r in enumerate(rows):
-            where.setdefault((r.get("block"), r.get("period")), []).append(i)
+        m = self.model
+        bq = m.tables["BlockQuantity"]
+        blocks, periods = m.tables["Block"].index, m.tables["Period"].index
         problems = [f"no block '{b}'" for b, _, _ in changes if b not in blocks][:3] + \
                    [f"no period '{p}'" for _, p, _ in changes if p not in periods][:3]
         if problems:
             raise ProjectError("Nothing was changed: " + "; ".join(problems))
-        added = changed = removed = 0
-        gone: set[int] = set()
-        log = []
+        # The rows already there for the blocks and periods changed, found with numpy over the whole schedule.
+        m.calculate()
+        np_ = len(periods) + 1
+        codes = np.asarray(bq.refs["block"], dtype=np.int64) * np_ + np.asarray(bq.refs["period"], dtype=np.int64)
+        want = np.array([blocks[b] * np_ + periods[p] for b, p, _ in changes], dtype=np.int64)
+        where: dict[tuple[str, str], list[str]] = {}
+        for i in np.nonzero(np.isin(codes, want))[0]:
+            where.setdefault((bq.ref_keys["block"][i], bq.ref_keys["period"][i]), []).append(bq.keys[i])
+        vol = bq.numbers["volume"]
+        taken = set(bq.index)
+        add: list[dict] = []
+        remove: list[str] = []
+        values: list[tuple[str, float, float | None]] = []
         for b, p, v in changes:
             v = float(v or 0)
-            at = where.get((b, p), [])
+            at = [k for k in where.get((b, p), []) if k not in remove]
             # Several rows for one block and period become one: the first holds the volume, the rest go.
-            for extra in at[1:]:
-                if extra not in gone:
-                    gone.add(extra)
-                    removed += 1
-                    log.append(("delete_row", rows[extra]["key"], rows[extra], None))
+            remove += at[1:]
             if at:
-                old = rows[at[0]].get("volume") if len(at) == 1 else None
+                old = None if len(at) > 1 or np.isnan(vol[bq.index[at[0]]]) else float(vol[bq.index[at[0]]])
                 if v == 0:
-                    gone.add(at[0])
-                    removed += 1
-                    log.append(("delete_row", rows[at[0]]["key"], rows[at[0]], None))
+                    remove.append(at[0])
                 elif old != v:
-                    rows[at[0]]["volume"] = v
-                    changed += 1
-                    log.append(("set_value", rows[at[0]]["key"], old, v))
+                    values.append((at[0], v, old))
             elif v != 0:
+                hit = [r for r in add if r["block"] == b and r["period"] == p]
+                if hit:
+                    hit[0]["volume"] = v
+                    continue
                 key, n = f"{b}|{p}", 0
-                taken = {r["key"] for r in rows}
                 while key in taken:
                     n += 1
                     key = f"{b}|{p}|{n}"
-                rows.append({"key": key, "block": b, "period": p, "volume": v})
-                where[(b, p)] = [len(rows) - 1]
-                added += 1
-                log.append(("add_row", key, None, rows[-1]))
-        if not log:
+                taken.add(key)
+                add.append({"key": key, "block": b, "period": p, "volume": v})
+        if not (add or remove or values):
             return {"added": 0, "changed": 0, "removed": 0}
-        rows = [r for i, r in enumerate(rows) if i not in gone]
+        self._patch("BlockQuantity", add, remove, [(k, "volume", v, old) for k, v, old in values], reason,
+                    "Schedule: {n} {cells}")
+        return {"added": len(add), "changed": len(values), "removed": len(remove)}
+
+    def _patch(self, entity: str, add: list[dict], remove: list[str], values: list[tuple], reason: str,
+               label: str) -> None:
+        """Add, take out and change rows of a table nothing points to, in the file and in the model, without
+        rebuilding either. values are (key, field, new, old). One audit line per change, one Ctrl+Z."""
+        m = self.model
+        gone = []
+        if remove:
+            q = ",".join("?" * len(remove))
+            got = {k: (pos, json.loads(d)) for k, pos, d in self.db.execute(
+                f"SELECT key, position, data FROM row WHERE entity=? AND key IN ({q})", (entity, *remove))}
+            gone = [got[k][1] for k in remove if k in got]
+        rows = {}
+        if values:
+            ks = list({k for k, *_ in values})
+            q = ",".join("?" * len(ks))
+            rows = {k: json.loads(d) for k, d in self.db.execute(
+                f"SELECT key, data FROM row WHERE entity=? AND key IN ({q})", (entity, *ks))}
+        pos = self.db.execute("SELECT coalesce(max(position), -1) + 1 FROM row WHERE entity=?", (entity,)).fetchone()[0]
         with _tx(self.db):
-            self.db.execute("DELETE FROM row WHERE entity='BlockQuantity'")
-            for pos, r in enumerate(rows):
-                self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", ("BlockQuantity", str(r["key"]), pos, canonical(r)))
-            for action, key, old, new in log:
-                _audit(self.db, self.author, action, "BlockQuantity", "volume" if action == "set_value" else "", key, old, new, reason)
-        self._reload()
-        n = added + changed + removed
-        self._record(f"Schedule: {n} {'cell' if n == 1 else 'cells'}", [("replace", "BlockQuantity", before)])
-        return {"added": added, "changed": changed, "removed": removed}
+            for k in remove:
+                self.db.execute("DELETE FROM row WHERE entity=? AND key=?", (entity, k))
+                self.db.execute("DELETE FROM override WHERE entity=? AND key=?", (entity, k))
+            for r in gone:
+                _audit(self.db, self.author, "delete_row", entity, "", r["key"], r, None, reason)
+            for k, f, v, old in values:
+                if k in rows:
+                    rows[k][f] = v
+                    self.db.execute("UPDATE row SET data=? WHERE entity=? AND key=?", (canonical(rows[k]), entity, k))
+                    _audit(self.db, self.author, "set_value", entity, f, k, old, v, reason)
+            for i, r in enumerate(add):
+                self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (entity, r["key"], pos + i, canonical(r)))
+                _audit(self.db, self.author, "add_row", entity, "", r["key"], None, r, reason)
+        m.drop_rows(entity, remove)
+
+        def lookup(target: str, key: str, field: str):
+            t = m.tables[target]
+            i = t.index.get(key)
+            if i is None:
+                return None
+            if field in t.ref_keys:
+                return t.ref_keys[field][i]
+            return t.texts[field][i] if field in t.texts else None
+
+        m.append_rows(entity, [derive_refs(entity, r, lookup) for r in add])
+        for k, f, v, _old in values:
+            if k in m.tables[entity].index:
+                m.set_input(entity, k, f, v, self.author, reason)
+        n = len(add) + len(remove) + len(values)
+        self._record(label.format(n=n, cells="cell" if n == 1 else "cells"),
+                     [("patch", entity, gone, [r["key"] for r in add], [(k, f, old, v) for k, f, v, old in values], label)])
 
     def set_override(self, entity: str, key: str, field: str, value: float, reason: str) -> None:
         self._writable()
@@ -731,6 +775,9 @@ class Project:
                 self.set_meta(name, old, reason)
         elif kind == "replace":
             self.replace_entity(step[1], step[2], reason)
+        elif kind == "patch":
+            _, entity, add, remove, values, label = step
+            self._patch(entity, add, remove, values, reason, label)
 
     def _override(self, entity: str, key: str, field: str) -> dict | None:
         r = self.db.execute("SELECT value, reason FROM override WHERE entity=? AND key=? AND field=?",
