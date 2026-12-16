@@ -501,7 +501,7 @@ export function ModelView() {
     if (sl.length > 1) items.push({ label: `Chart the ${sl.length} selected items by period`, run: () => openSched(`${m.label}: ${sl.length} selected items`, sl, firstSplit()) })
     const s0 = firstSplit()
     items.push({ label: `Chart all items shown by period${s0 ? `, split by ${levelName(s0)}` : ''}`, run: () => openSched(`${m.label}${nFilters ? ': items shown' : ''}`, view.rows, s0) })
-    if (usedAttrs.some((a) => a.name === 'fleet')) items.push({ label: 'Chart all items shown by period, split by Fleet', run: () => openSched(`${m.label} by fleet`, view.rows, 'fleet') })
+    if (s0 !== 'fleet' && usedAttrs.some((a) => a.name === 'fleet')) items.push({ label: 'Chart all items shown by period, split by Fleet', run: () => openSched(`${m.label} by fleet`, view.rows, 'fleet') })
     return items
   }
   const fieldMenu = (col: string, group: GroupNode | null) => {
