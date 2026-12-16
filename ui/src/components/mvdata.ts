@@ -28,7 +28,7 @@ export interface MvData {
   available_block_fields: Field[]
   attributes: Attribute[]
   periods: Period[]
-  time_based: (Field & { values: (number | null)[] })[]
+  time_based: (Field & { values: (number | null)[]; from_items?: string })[]
   fleets: { key: string; name: string }[]
   fleet_time: FleetTime[]
   available_time_fields: Field[]
@@ -41,6 +41,9 @@ export interface MvData {
   /** Schedule rows behind a cell: how many, and the position of the first one in the Block Quantity table. */
   count: (r: Row, c: number) => number
   firstRow: (r: Row, c: number) => number
+  /** A period total worked out again from the items given (by row number), when the data carries the schedule
+   *  rows' own figures for it (asked for with item_time=1); undefined otherwise. */
+  itemTime: (field: string, rows: Uint8Array) => Float64Array | undefined
 }
 
 interface Buf { offset: number; type: string; length: number }
@@ -115,6 +118,13 @@ export function decode(buf: ArrayBuffer): MvData {
     fleetCol: (f: string, fleet: string) => { const k = fleetIdx.get(fleet); return k === undefined ? undefined : get<Float64Array>(`ff:${f}:${k}`) },
     count: (r: Row, c: number) => cnt[r.i * P + c],
     firstRow: (r: Row, c: number) => first[r.i * P + c],
+    itemTime: (field: string, keep: Uint8Array) => {
+      const t = get<Float64Array>(`t:${field}`)
+      if (!t) return undefined
+      const out = new Float64Array(P)
+      for (let j = 0; j < sr.length; j++) if (keep[sr[j]]) out[sc[j]] += t[j]
+      return out
+    },
   }
 }
 

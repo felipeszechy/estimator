@@ -395,6 +395,17 @@ def test_model_view_binary_matches_the_json_plan(client):
     keys = client.get(f"/api/row-keys?entity=BlockQuantity&index={bq}").json()
     assert keys[0] in client.get("/api/table/BlockQuantity?limit=100000").json()["keys"]
 
+    # Period totals that are sums of the schedule can be added up again for any set of items.
+    r = client.get("/api/mv-data?measure=volume&time=volume,truck_hours,load_and_haul_cost,fixed_cost&item_time=1")
+    head, cols = _mv(r.content)
+    by = {t["field"]: t for t in head["time_based"]}
+    assert by["truck_hours"]["from_items"] == "truck_hours" and by["fixed_cost"]["from_items"] == ""
+    for f in ("volume", "truck_hours", "load_and_haul_cost"):
+        tot = [0.0] * len(head["periods"])
+        for col, v in zip(cols["s:col"], cols[f"t:{f}"], strict=True):
+            tot[col] += v
+        assert all(abs(a - (b or 0)) < 1e-6 * max(1, abs(b or 0)) for a, b in zip(tot, by[f]["values"], strict=True)), f
+
 
 def test_table_keys_and_pages_cover_every_row(client):
     k = client.get("/api/table-keys/BlockQuantity").json()

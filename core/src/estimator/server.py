@@ -499,10 +499,10 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
 
     @app.get("/api/mv-data")
     def mv_data(measure: str = "volume", fields: str = "", time: str = "", fleets: int = 0, have: str = "",
-                s: State = Depends(auth)):
+                item_time: int = 0, s: State = Depends(auth)):
         p = s.require()
         body = build_mine_plan_binary(p.model, measure, tuple(f for f in fields.split(",") if f),
-                                      tuple(f for f in time.split(",") if f), bool(fleets), have)
+                                      tuple(f for f in time.split(",") if f), bool(fleets), have, bool(item_time))
         return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/row-keys")

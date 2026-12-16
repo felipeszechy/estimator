@@ -182,8 +182,20 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
 # build_mine_plan, but as columns of numbers in binary, so neither side builds or parses millions of JSON values.
 # Layout: b"MV01", uint32 length of a JSON header, the header, then each buffer 8-byte aligned; the header's
 # "buffers" gives each one's offset, type and length.
+def _from_items(m: Model, f: str) -> str:
+    """The schedule field a period total adds up, when it is a plain sum of the schedule by period (then the
+    total can be worked out again for the items shown); '' otherwise."""
+    import re
+    r = m.compiler.rules.get(("Period", f))
+    if not r:
+        return ""
+    got = re.fullmatch(r"\s*sum\(\s*BlockQuantity\.(\w+)\s+by\s+period\s*\)\s*", r.rule.text.split("=", 1)[-1])
+    return got.group(1) if got else ""
+
+
 def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tuple[str, ...] = (),
-                           time_fields: tuple[str, ...] = (), fleets: bool = False, have: str = "") -> bytes:
+                           time_fields: tuple[str, ...] = (), fleets: bool = False, have: str = "",
+                           item_time: bool = False) -> bytes:
     """The Model View's data as typed columns. The part that changes only with the rows (keys, attributes,
     where each schedule row sits) carries a tag: a client that already has it (have) is sent the rest only."""
     import hashlib
@@ -272,7 +284,15 @@ def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tupl
     for f in [x for x in time_fields if x in period_fields] or TIME_BASED:
         if f in period_fields and period_fields[f].kind in ("input", "calc"):
             v, e = m.column("Period", f)
-            time_based.append({**_field(m, "Period", f), "values": [None if e[p] else _num(v[p]) for p in order]})
+            src = _from_items(m, f)
+            time_based.append({**_field(m, "Period", f), "values": [None if e[p] else _num(v[p]) for p in order],
+                               "from_items": src})
+            # The schedule rows' own figures, in the order of the schedule entries above, so the client can add
+            # up the items it shows when filters narrow them.
+            if item_time and src and f"t:{src}" not in bufs:
+                tv, te = m.column("BlockQuantity", src)
+                tv = np.asarray(tv, dtype=np.float64)[rows_idx]
+                bufs[f"t:{src}"] = np.where((np.asarray(te)[rows_idx] != 0) | ~np.isfinite(tv), 0.0, tv)
     fp = m.tables["FleetPeriod"]
     fp_fields = m.schema["FleetPeriod"].fields
     fpf, fpp = np.asarray(fp.refs["fleet"]), np.asarray(fp.refs["period"])

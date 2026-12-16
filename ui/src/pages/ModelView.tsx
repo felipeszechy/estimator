@@ -159,10 +159,12 @@ export function ModelView() {
   const [calcs, setCalcs] = useKept<string[]>('mv.calcs', AREAS[0].calcs)
   const [time, setTime] = useKept<string[]>('mv.time', AREAS[0].time)
   const [byFleet, setByFleet] = useKept('mv.byFleet', false)
-  const plan = useMvData(`/api/mv-data?measure=${measure}&fields=${[...inputs, ...calcs].join(',')}&time=${time.join(',')}&fleets=${byFleet ? 1 : 0}`)
-  const data = plan.data
   const [filters, setFilters] = useKept<Record<string, string[]>>('mv.filters', {})
   const [find, setFind] = useKept('mv.find', '')
+  // With items filtered, the period totals that are sums of the schedule are worked out again for the items shown.
+  const narrowed = Object.values(filters).some((v) => v.length) || !!find.trim()
+  const plan = useMvData(`/api/mv-data?measure=${measure}&fields=${[...inputs, ...calcs].join(',')}&time=${time.join(',')}&fleets=${byFleet ? 1 : 0}${narrowed ? '&item_time=1' : ''}`)
+  const data = plan.data
   const [groupBy0, setGroupBy] = useKept<string[]>('mv.levels', AREAS[0].groupBy)
   const groupBy = Array.isArray(groupBy0) ? groupBy0 : []
   const pickArea = (a: Area) => { setArea(a.id); setMeasure(a.measure); setInputs(a.inputs); setCalcs(a.calcs); setTime(a.time); setGroupBy(a.groupBy); setCollapsed(new Set()) }
@@ -266,7 +268,20 @@ export function ModelView() {
     // The largest number of the schedule shown, a subtotal included, sets the width of the period columns.
     let big = 0
     for (const a of [all, ...subs.values()]) for (const c of cols) { const v = Math.abs(a[c]); if (v > big) big = v }
-    return { options, rows, cols, tree, nodes, levels, ins, outs, subs, all, big, physSub: new Map<string, number>() }
+    // Period totals of the items shown, for those that are plain sums of the schedule.
+    const itemT = new Map<string, (number | null)[]>()
+    if (rows.length !== data.rows.length) {
+      const keep = new Uint8Array(data.n)
+      for (const r of rows) keep[r.i] = 1
+      for (const t of data.time_based) {
+        const got = t.from_items ? data.itemTime(t.from_items, keep) : undefined
+        if (got) itemT.set(t.field, Array.from(got))
+      }
+    }
+    // The time-based rows share the period columns: their numbers count for the width too.
+    for (const t of data.time_based) { const vs = itemT.get(t.field) ?? t.values; for (const c of cols) { const v = Math.abs(vs[c] ?? 0); if (v > big) big = v } }
+    for (const ft of data.fleet_time ?? []) for (const t of ft.rows) for (const c of cols) { const v = Math.abs(t.values[c] ?? 0); if (v > big) big = v }
+    return { options, rows, cols, tree, nodes, levels, ins, outs, subs, all, big, itemT, physSub: new Map<string, number>() }
   }, [data, filters, find, groupBy, range, hideEmpty, cur, byFleet])
   // Coming back to the page (Back, or the menu) shows the grid scrolled as it was left.
   useKeptScroll(gridRef, 'mv.scroll', !!view)
@@ -327,7 +342,7 @@ export function ModelView() {
   const NC = P + 1 + nPhysCols
   // Each column as wide as its largest number (a subtotal of the periods, the total, a physical's subtotal).
   const physList = [...view.ins, ...view.outs]
-  const wPeriod = Math.max(W_PERIOD, widthFor(view.big))
+  const wPeriod = Math.min(150, Math.max(W_PERIOD, widthFor(view.big)))
   const wTotal = Math.max(W_PERIOD + 14, widthFor(view.all.reduce((a, v) => a + v, 0)))
   const widths = [...view.cols.map(() => wPeriod), wTotal, ...physList.map(() => W_PHYS)]
   const xs = new Float64Array(NC + 1)
@@ -948,7 +963,7 @@ export function ModelView() {
               <tbody className="timebased">
                 <tr className="section">
                   <td className="stick"><b>Time-based calculations</b></td>
-                  {spans(false, [[P + 1, (n, k) => <td key={k} className="bandstart faint" colSpan={n}><span className="pin">whole project, by period; item filters do not apply</span></td>], [nPhys, (n, k) => <td key={k} className="void" colSpan={n} />]])}
+                  {spans(false, [[P + 1, (n, k) => <td key={k} className="bandstart faint" colSpan={n}><span className="pin">{view.itemT.size ? 'rows marked "shown" add up only the items shown; rows marked "all" are the whole project' : 'whole project, by period' + (nFilters ? '; item filters do not apply' : '')}</span></td>], [nPhys, (n, k) => <td key={k} className="void" colSpan={n} />]])}
                 </tr>
                 {SECTIONS.map((sec) => {
                   const list = data.time_based.filter((t) => sectionOf(t.unit, cur) === sec.id)
@@ -961,13 +976,13 @@ export function ModelView() {
                         <td className="stick">{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{sec.id === 'money' ? '$ ' : ''}{sec.label}</b> <span className="faint">{list.length}</span></td>
                         {spans(false, [[P + 1, (n, k) => <td key={k} className="bandstart" colSpan={n} />], [nPhys, (n, k) => <td key={k} className="void" colSpan={n} />]])}
                       </tr>
-                      {!closed && list.map((t) => (
+                      {!closed && list.map((t0) => { const own = view.itemT.get(t0.field); const t = own ? { ...t0, values: own } : t0; return (
                         <tr key={t.field} className={'click trow-' + sec.id} onContextMenu={(e) => showMenu(e, timeMenu(t))} onDoubleClick={() => go('grid', { entity: 'Period', field: t.field })} title="Double-click to open it in the Database view">
-                          <td className="stick" {...fieldTip(fieldInfo('Period', t.field), cur)}>{t.label} <span className="faint">{unitText(t.unit, cur)}</span></td>
+                          <td className="stick" {...fieldTip(fieldInfo('Period', t.field), cur)}>{t.label} <span className="faint">{unitText(t.unit, cur)}</span>{own ? <span className="pin" title="Added up from the items shown"> · shown</span> : nFilters ? <span className="faint" title="Not a sum of the schedule items: shown for the whole project"> · all</span> : null}</td>
                           {timeCells((c, i) => <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + (isSel('Period', data.periods[c].key, t.field) ? ' asel' : '') + (t.values[c] ? '' : ' faint')} onClick={() => { setAt(null); setFocus({ row: null, col: c }); setSel({ entity: 'Period', key: data.periods[c].key, field: t.field }) }}>{t.values[c] ? fmt(t.values[c], t.unit, cur) : '–'}</td>,
                             <td key="tot" className="num"><b>{PEAK.has(t.field) ? `peak ${fmt(Math.max(...view.cols.map((c) => t.values[c] ?? 0)), t.unit, cur)}` : fmt(sum(view.cols.map((c) => t.values[c])), t.unit, cur)}</b></td>)}
                         </tr>
-                      ))}
+                      ) })}
                     </Fragment>
                   )
                 })}
