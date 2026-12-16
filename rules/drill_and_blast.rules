@@ -27,9 +27,13 @@ BlastPattern.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
     if(weathering == "Oxide", drill_string.cost_oxide,
     if(weathering == "Transitional", drill_string.cost_transitional, drill_string.cost_fresh)))
 # The drill's wear parts follow the rock being drilled, as loader and truck wear follow the block.
-BlastPattern.drill_wear_rate [AUD/h] "Drill Wear Parts" =
+BlastPattern.drill_get_rate [AUD/h] "Drill GET Wear" =
     if(weathering == "Oxide", drill.wear_oxide,
     if(weathering == "Transitional", drill.wear_transitional, drill.wear_fresh))
+BlastPattern.drill_tyre_rate [AUD/h] "Drill Tyres or Tracks" =
+    if(weathering == "Oxide", drill.tyre_oxide,
+    if(weathering == "Transitional", drill.tyre_transitional, drill.tyre_fresh))
+BlastPattern.drill_wear_rate [AUD/h] "Drill Wear Parts" = drill_get_rate + drill_tyre_rate
 BlastPattern.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
     (drill.base_operating_rate + drill_wear_rate) / penetration_rate + string_cost_per_metre
 
@@ -42,9 +46,13 @@ PreSplitDesign.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
     if(drill_string == "", drill_string_cost,
     if(weathering == "Oxide", drill_string.cost_oxide,
     if(weathering == "Transitional", drill_string.cost_transitional, drill_string.cost_fresh)))
-PreSplitDesign.drill_wear_rate [AUD/h] "Drill Wear Parts" =
+PreSplitDesign.drill_get_rate [AUD/h] "Drill GET Wear" =
     if(weathering == "Oxide", drill.wear_oxide,
     if(weathering == "Transitional", drill.wear_transitional, drill.wear_fresh))
+PreSplitDesign.drill_tyre_rate [AUD/h] "Drill Tyres or Tracks" =
+    if(weathering == "Oxide", drill.tyre_oxide,
+    if(weathering == "Transitional", drill.tyre_transitional, drill.tyre_fresh))
+PreSplitDesign.drill_wear_rate [AUD/h] "Drill Wear Parts" = drill_get_rate + drill_tyre_rate
 PreSplitDesign.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
     (drill.base_operating_rate + drill_wear_rate) / penetration_rate + string_cost_per_metre
 PreSplitDesign.cost_per_square_metre [AUD/m**2] "Cost per Square Metre of Wall" =

@@ -44,9 +44,15 @@ EquipmentModel.maintainer_rate [AUD/h] "Maintenance Labour Rate" =
 EquipmentModel.labour_rate [AUD/h] "Labour Rate" = operator_rate + maintainer_rate
 
 # Wear parts and tyres depend on the rock; support work uses the weathering chosen for it.
-EquipmentModel.support_wear_rate [AUD/h] "Wear Parts and Tyres, Support Work" =
+# GET and tray wear and tyres or tracks are priced apart, as in the estimating spreadsheets; older files carry
+# tyres inside the GET rate and no tyre rate, which costs the same.
+EquipmentModel.support_get_rate [AUD/h] "GET and Tray Wear, Support Work" =
     if(indirect_weathering == "Oxide", wear_oxide,
     if(indirect_weathering == "Transitional", wear_transitional, wear_fresh))
+EquipmentModel.support_tyre_rate [AUD/h] "Tyres or Tracks, Support Work" =
+    if(indirect_weathering == "Oxide", tyre_oxide,
+    if(indirect_weathering == "Transitional", tyre_transitional, tyre_fresh))
+EquipmentModel.support_wear_rate [AUD/h] "Wear Parts and Tyres, Support Work" = support_get_rate + support_tyre_rate
 
 EquipmentModel.base_operating_rate [AUD/h] "Operating Rate before Wear" =
     hourly_ownership + maintenance_rate + fuel_rate + labour_rate
@@ -149,12 +155,20 @@ Block.truck_hours [h] "Truck Hours" = loader_hours * trucks_assigned
 Block.wet_mass [wmt] "Wet Mass" = volume * material.in_situ_density_wet
 
 # Cost -------------------------------------------------------------------
-Block.loader_wear_rate [AUD/h] "Loader Wear Parts and Tyres" =
+Block.loader_get_rate [AUD/h] "Loader GET Wear" =
     if(material.weathering == "Oxide", fleet.loader.wear_oxide,
     if(material.weathering == "Transitional", fleet.loader.wear_transitional, fleet.loader.wear_fresh))
-Block.truck_wear_rate [AUD/h] "Truck Wear Parts and Tyres" =
+Block.loader_tyre_rate [AUD/h] "Loader Tyres or Tracks" =
+    if(material.weathering == "Oxide", fleet.loader.tyre_oxide,
+    if(material.weathering == "Transitional", fleet.loader.tyre_transitional, fleet.loader.tyre_fresh))
+Block.truck_get_rate [AUD/h] "Truck GET and Tray Wear" =
     if(material.weathering == "Oxide", fleet.truck.wear_oxide,
     if(material.weathering == "Transitional", fleet.truck.wear_transitional, fleet.truck.wear_fresh))
+Block.truck_tyre_rate [AUD/h] "Truck Tyres" =
+    if(material.weathering == "Oxide", fleet.truck.tyre_oxide,
+    if(material.weathering == "Transitional", fleet.truck.tyre_transitional, fleet.truck.tyre_fresh))
+Block.loader_wear_rate [AUD/h] "Loader Wear Parts and Tyres" = loader_get_rate + loader_tyre_rate
+Block.truck_wear_rate [AUD/h] "Truck Wear Parts and Tyres" = truck_get_rate + truck_tyre_rate
 Block.loader_cost [AUD] "Loader Cost" = loader_hours * (fleet.loader.base_operating_rate + loader_wear_rate)
 Block.truck_cost [AUD] "Truck Cost" = truck_hours * (fleet.truck.base_operating_rate + truck_wear_rate)
 # Ancillary equipment works in proportion to loader hours (dozers, graders, water carts).

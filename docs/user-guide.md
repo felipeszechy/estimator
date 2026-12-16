@@ -147,6 +147,12 @@ Each truck model can carry four speeds: flat loaded, flat empty, ramp loaded and
 - **Equivalent flat haul.** The one-way flat distance the truck would cover at its flat speeds in the same travel time, and how much longer it is than the real distance (EFH %). A high EFH % points to ramps, corners or slow sections.
 - **Haul increment rates.** On each truck model, **Haul Increment per 100 m Horizontal** and **per 10 m Vertical** price one more 100 m of flat haul, or 10 m more lift on a 10 % ramp, there and back, at the truck's dayworks rate, per bcm: the rates for overhaul or haul adjustment items in a client's schedule.
 
+## Equipment cost by element
+
+Each equipment model's hourly rate is split into its elements: ownership (hourly, plus fixed monthly ownership), minimum hours, major repairs, maintenance (minors, attachments, oil), GET and tray, tyres or tracks, fuel, operator labour and maintenance labour. GET and tray wear and tyres each have a rate per weathering; older files that put tyres inside the wear rate still work with the tyre fields left blank.
+
+The Equipment and Cost areas of the Model View show each element by period, and the Overview has the element by area matrix (Loading, Hauling, Drilling, Ancillary, Support, Miscellaneous) in cost per wet tonne, per bcm, in currency or as a share. Hour-driven elements follow each model's hours; production wear follows the block's weathering and support wear the indirect weathering. The elements always add up to the equipment part of the activity costs. Depreciation is shown beside them and is not part of the cost.
+
 ## Haulage simulation
 
 On the Fleets page, or in the Block table, **Import haulage simulation** reads the Excel or CSV export of a haul simulation. Columns such as Source.Mine, Source.Stage, Source.Bench, SourceParcel, Mining_volume, HaulageResult.Times.LoadedTravel, HaulageResult.Times.UnloadedTravel and HaulageResult.Distances.LoadedTravel are recognised, even when the header is split over two rows. Rows are matched to blocks by key, or by pit, stage, bench and material class; several rows on one block are averaged by volume. Before anything changes, the preview lists every change, the simulation rows that match no block and how many blocks keep their values. Distances in metres are converted to kilometres.

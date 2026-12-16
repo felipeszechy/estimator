@@ -1,11 +1,11 @@
 import { Boxes, Coins, Gauge, Percent, TrendingUp } from 'lucide-react'
 import { useMemo } from 'react'
-import type { CheckResult } from '../api'
+import type { CheckResult, Elements } from '../api'
 import { Chart } from '../components/Chart'
 import { SetupSteps } from '../components/SetupSteps'
 import { Card, Kpi, SeverityIcon } from '../components/ui'
 import { money, num } from '../format'
-import { useApp, useData } from '../state'
+import { useApp, useData, useKept } from '../state'
 
 export interface Periods {
   keys: string[]
@@ -87,6 +87,7 @@ export function Overview() {
             {t.total_cost ? <Chart option={donut} className="chart tall" /> : <div className="empty">No cost yet: the split appears once the estimate has costs.</div>}
           </Card>
         </div>
+        {summary?.elements && <ElementMatrix e={summary.elements} cur={cur} />}
         <div className="halves">
           <Card title="Checks before issue" pad={false} actions={<button className="btn small" onClick={() => go('checks')}>Open checks</button>}>
             {(checks.data?.checks ?? []).filter((c) => !c.passed || c.severity === 'Blocking').slice(0, 8).map((c) => (
@@ -109,5 +110,32 @@ export function Overview() {
         </div>
       </div>
     </div>
+  )
+}
+
+type Scale = 'total' | 'wmt' | 'bcm' | 'share'
+// Equipment cost by element and area of work: the spreadsheet's element matrix, with its $/wmt view.
+function ElementMatrix({ e, cur }: { e: Elements; cur: string }) {
+  const [scale, setScale] = useKept<Scale>('summary.elscale', 'wmt')
+  const grand = e.rows.reduce((a, r) => a + r.total, 0)
+  const div = scale === 'wmt' ? e.wet_mass : scale === 'bcm' ? e.volume : scale === 'share' ? grand / 100 : 1
+  const f = (v: number) => (!div ? '–' : scale === 'total' ? money(v, cur) : num(v / div, scale === 'share' ? 1 : 3))
+  const col = (a: string) => e.rows.reduce((s, r) => s + (r.cells[a] ?? 0), 0)
+  const unit = scale === 'wmt' ? `${cur}/wmt` : scale === 'bcm' ? `${cur}/bcm` : scale === 'share' ? '% of equipment cost' : cur
+  return (
+    <Card title="Equipment cost by element" pad={false} hint={`${unit} · depreciation, not in cost: ${money(e.depreciation, cur)}`}
+      actions={<div className="seg">{(['wmt', 'bcm', 'total', 'share'] as Scale[]).map((s) => (
+        <button key={s} className={scale === s ? 'active' : ''} onClick={() => setScale(s)}>
+          {s === 'wmt' ? '/wmt' : s === 'bcm' ? '/bcm' : s === 'total' ? cur : '%'}</button>))}</div>}>
+      <table className="t">
+        <thead><tr><th>Element</th>{e.areas.map((a) => <th key={a.id} className="num">{a.label}</th>)}<th className="num">Total</th></tr></thead>
+        <tbody>
+          {e.rows.filter((r) => Math.abs(r.total) > 0.005).map((r) => (
+            <tr key={r.element}><td>{r.label}</td>{e.areas.map((a) => <td key={a.id} className="num">{f(r.cells[a.id] ?? 0)}</td>)}<td className="num">{f(r.total)}</td></tr>
+          ))}
+          <tr className="total"><td>Total</td>{e.areas.map((a) => <td key={a.id} className="num">{f(col(a.id))}</td>)}<td className="num">{f(grand)}</td></tr>
+        </tbody>
+      </table>
+    </Card>
   )
 }

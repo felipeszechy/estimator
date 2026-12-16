@@ -12,6 +12,17 @@ BlockQuantity.haul_volume [bcm*km] "Volume times Haul Distance" = volume * block
 BlockQuantity.explosive_mass [kg] "Explosive Mass" = block.explosive_mass * share
 BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = block.load_and_haul_cost * share
 BlockQuantity.drill_and_blast_cost [AUD] "Drill and Blast Cost" = block.drill_and_blast_cost * share
+# Wear follows the rock of each block, so it is priced here and added up to each machine's period.
+BlockQuantity.loader_get_cost [AUD] "Loader GET Wear Cost" = loader_hours * block.loader_get_rate
+BlockQuantity.loader_tyre_cost [AUD] "Loader Tyre Cost" = loader_hours * block.loader_tyre_rate
+BlockQuantity.truck_get_cost [AUD] "Truck GET and Tray Cost" = truck_hours * block.truck_get_rate
+BlockQuantity.truck_tyre_cost [AUD] "Truck Tyre Cost" = truck_hours * block.truck_tyre_rate
+BlockQuantity.drill_get_cost [AUD] "Drill GET Wear Cost" = if_error(drill_hours * block.blast_pattern.drill_get_rate, 0 [AUD])
+BlockQuantity.drill_tyre_cost [AUD] "Drill Tyre Cost" = if_error(drill_hours * block.blast_pattern.drill_tyre_rate, 0 [AUD])
+BlockQuantity.presplit_get_cost [AUD] "Pre-split Drill GET Wear Cost" =
+    if_error(presplit_drill_hours * block.presplit_design.drill_get_rate, 0 [AUD])
+BlockQuantity.presplit_tyre_cost [AUD] "Pre-split Drill Tyre Cost" =
+    if_error(presplit_drill_hours * block.presplit_design.drill_tyre_rate, 0 [AUD])
 
 # Scheduled hours of one machine in the period. Average machines working divide by it at each
 # fleet's loader and truck utilisation, so they agree with units required in the equipment schedule.
@@ -50,6 +61,17 @@ Period.drill_and_blast_cost [AUD] "Drill and Blast Cost" = sum(BlockQuantity.dri
 Period.manning_cost [AUD] "Manning Cost" = sum(LabourPeriod.cost by period)
 Period.indirect_cost [AUD] "Indirect Cost" = sum(IndirectPeriod.cost by period)
 Period.establishment_cost [AUD] "Establishment Cost" = sum(EstablishmentPeriod.cost by period)
+Period.equipment_ownership_cost [AUD] "Ownership Cost" = sum(EquipmentPeriod.ownership_cost by period)
+Period.equipment_minimum_hours_cost [AUD] "Minimum Hours Cost" = sum(EquipmentPeriod.minimum_hours_cost by period)
+Period.equipment_majors_cost [AUD] "Major Repairs Cost" = sum(EquipmentPeriod.majors_cost by period)
+Period.equipment_maintenance_cost [AUD] "Maintenance Cost (minors, attachments, oil)" = sum(EquipmentPeriod.maintenance_cost by period)
+Period.equipment_get_cost [AUD] "GET and Tray Cost" = sum(EquipmentPeriod.get_cost by period)
+Period.equipment_tyre_cost [AUD] "Tyres and Tracks Cost" = sum(EquipmentPeriod.tyre_cost by period)
+Period.equipment_fuel_cost [AUD] "Fuel Cost" = sum(EquipmentPeriod.fuel_cost by period)
+Period.equipment_operator_cost [AUD] "Operator Labour Cost" = sum(EquipmentPeriod.operator_cost by period)
+Period.equipment_maintainer_cost [AUD] "Maintenance Labour Cost" = sum(EquipmentPeriod.maintainer_cost by period)
+Period.equipment_element_cost [AUD] "Equipment Cost, All Elements" = sum(EquipmentPeriod.element_cost by period)
+Period.equipment_depreciation [AUD] "Depreciation" = sum(EquipmentPeriod.depreciation by period)
 Period.fixed_cost [AUD] "Fixed Cost" = manning_cost + indirect_cost + support_equipment_cost + equipment_fixed_cost
 Period.variable_cost [AUD] "Variable Cost" = load_and_haul_cost + drill_and_blast_cost + misc_cost
 Period.total_cost [AUD] "Total Cost" =
@@ -82,6 +104,17 @@ Totals.capital_expenditure [AUD] "Capital Expenditure" = sum(Period.capital_expe
 Totals.fuel_litres [L] "Diesel" = sum(Period.fuel_litres by totals)
 Totals.mandays [d] "Mandays" = sum(Period.mandays by totals)
 Totals.peak_equipment_units [] "Peak Equipment on Site" = maximum(Period.equipment_units by totals)
+Totals.equipment_ownership_cost [AUD] "Ownership Cost" = sum(Period.equipment_ownership_cost by totals)
+Totals.equipment_minimum_hours_cost [AUD] "Minimum Hours Cost" = sum(Period.equipment_minimum_hours_cost by totals)
+Totals.equipment_majors_cost [AUD] "Major Repairs Cost" = sum(Period.equipment_majors_cost by totals)
+Totals.equipment_maintenance_cost [AUD] "Maintenance Cost (minors, attachments, oil)" = sum(Period.equipment_maintenance_cost by totals)
+Totals.equipment_get_cost [AUD] "GET and Tray Cost" = sum(Period.equipment_get_cost by totals)
+Totals.equipment_tyre_cost [AUD] "Tyres and Tracks Cost" = sum(Period.equipment_tyre_cost by totals)
+Totals.equipment_fuel_cost [AUD] "Fuel Cost" = sum(Period.equipment_fuel_cost by totals)
+Totals.equipment_operator_cost [AUD] "Operator Labour Cost" = sum(Period.equipment_operator_cost by totals)
+Totals.equipment_maintainer_cost [AUD] "Maintenance Labour Cost" = sum(Period.equipment_maintainer_cost by totals)
+Totals.equipment_element_cost [AUD] "Equipment Cost, All Elements" = sum(Period.equipment_element_cost by totals)
+Totals.equipment_depreciation [AUD] "Depreciation" = sum(Period.equipment_depreciation by totals)
 Totals.fixed_cost [AUD] "Fixed Cost" = sum(Period.fixed_cost by totals)
 Totals.variable_cost [AUD] "Variable Cost" = sum(Period.variable_cost by totals)
 Totals.total_cost [AUD] "Total Cost" = sum(Period.total_cost by totals)

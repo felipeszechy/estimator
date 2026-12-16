@@ -180,9 +180,12 @@ def schema() -> Schema:
         .optional("majors_rate", "AUD/h", "Major Repairs") \
         .optional("attachment_rate", "AUD/h", "Attachments") \
         .optional("oil_and_lubricants_rate", "AUD/h", "Oil and Lubricants") \
-        .optional("wear_oxide", "AUD/h", "Wear Parts and Tyres, Oxide") \
-        .optional("wear_transitional", "AUD/h", "Wear Parts and Tyres, Transitional") \
-        .optional("wear_fresh", "AUD/h", "Wear Parts and Tyres, Fresh") \
+        .optional("wear_oxide", "AUD/h", "GET and Tray Wear, Oxide") \
+        .optional("wear_transitional", "AUD/h", "GET and Tray Wear, Transitional") \
+        .optional("wear_fresh", "AUD/h", "GET and Tray Wear, Fresh") \
+        .optional("tyre_oxide", "AUD/h", "Tyres or Tracks, Oxide") \
+        .optional("tyre_transitional", "AUD/h", "Tyres or Tracks, Transitional") \
+        .optional("tyre_fresh", "AUD/h", "Tyres or Tracks, Fresh") \
         .text("indirect_weathering", "Weathering for Support Work", WEATHERING) \
         .optional("fuel_burn", "L/h", "Fuel Burn") \
         .input("efficiency", "%", "Job Efficiency") \

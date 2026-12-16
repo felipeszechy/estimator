@@ -51,12 +51,12 @@ const AREAS: Area[] = [
     time: ['drill_metres', 'drill_hours', 'explosive_mass', 'drill_and_blast_cost'] },
   { id: 'fleet', label: 'Equipment and Support', short: 'Equipment', measure: 'volume', groupBy: 'fleet', inputs: [],
     calcs: ['trucks_assigned', 'loader_hours', 'truck_hours', 'ancillary_cost'],
-    time: ['equipment_units', 'equipment_hours', 'fuel_litres', 'capital_expenditure', 'equipment_mobilisation_cost', 'equipment_fixed_cost', 'support_equipment_cost', 'misc_cost'] },
+    time: ['equipment_units', 'equipment_hours', 'fuel_litres', 'capital_expenditure', 'equipment_mobilisation_cost', 'equipment_fixed_cost', 'support_equipment_cost', 'misc_cost', 'equipment_ownership_cost', 'equipment_minimum_hours_cost', 'equipment_majors_cost', 'equipment_maintenance_cost', 'equipment_get_cost', 'equipment_tyre_cost', 'equipment_fuel_cost', 'equipment_operator_cost', 'equipment_maintainer_cost', 'equipment_element_cost', 'equipment_depreciation'] },
   { id: 'people', label: 'People and Overheads', short: 'People', measure: 'volume', groupBy: 'bench', inputs: [], calcs: ['volume'],
     time: ['headcount', 'labour_hours', 'mandays', 'camp_mandays', 'round_trips', 'manning_cost', 'indirect_cost', 'establishment_cost'] },
   { id: 'cost', label: 'Cost', measure: 'load_and_haul_cost', groupBy: 'bench', inputs: [],
     calcs: ['volume', 'load_and_haul_cost', 'drill_and_blast_cost', 'direct_cost', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate'],
-    time: ['variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value'] },
+    time: ['variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value', 'equipment_element_cost', 'equipment_fuel_cost', 'equipment_operator_cost', 'equipment_maintainer_cost'] },
 ]
 // Quantities that add up over items; rates, times and distances do not, so their subtotal is left blank.
 const ADDS = new Set(['bcm', 'wmt', 'dmt', 'lcm', 'h', 'm', 'kg', 'AUD', 't', 'm**2'])

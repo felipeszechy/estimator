@@ -36,6 +36,18 @@ TOTAL_FIELDS = [
 ]
 PERIOD_FIELDS = [("volume", "Volume", "bcm"), ("total_cost", "Total Cost", "AUD")]
 
+# Equipment cost by element and by the work the machines do. Hour-driven elements follow each model's
+# hours in the period; production wear follows production hours, support wear the other hours; fixed
+# ownership and minimum hours follow all hours, or sit under Standby when the model did not work.
+ELEMENTS = [
+    ("ownership_cost", "Ownership"), ("minimum_hours_cost", "Minimum Hours"), ("majors_cost", "Major Repairs"),
+    ("maintenance_cost", "Maintenance (minors, attachments, oil)"), ("get_cost", "GET and Tray"),
+    ("tyre_cost", "Tyres and Tracks"), ("fuel_cost", "Fuel"), ("operator_cost", "Operator Labour"),
+    ("maintainer_cost", "Maintenance Labour"),
+]
+AREAS = [("loading", "Loading"), ("hauling", "Hauling"), ("drilling", "Drilling"), ("ancillary", "Ancillary"),
+         ("support", "Support"), ("misc", "Miscellaneous"), ("standby", "Standby")]
+
 
 def _v(x) -> float | None:
     if isinstance(x, CellError):
@@ -58,7 +70,52 @@ def summary(m: Model, sor_items: list[dict]) -> dict:
     rates = {ln.code: {"description": ln.description, "unit": ln.unit, "quantity": ln.quantity,
                        "cost_rate": ln.cost_rate, "sell_rate": ln.sell_rate, "amount": ln.amount,
                        "error": ln.error} for ln in lines}
-    return {"totals": totals, "periods": periods, "rates": rates, "coverage": coverage}
+    return {"totals": totals, "periods": periods, "rates": rates, "coverage": coverage, "elements": elements(m)}
+
+
+def elements(m: Model) -> dict | None:
+    """Element x area matrix of equipment cost, in AUD, with the scheduled wet mass and volume to scale it."""
+    if "element_cost" not in m.schema["EquipmentPeriod"].fields:
+        return None
+    import numpy as np
+
+    def col(e, f):
+        v, err = m.column(e, f)
+        return np.where(np.asarray(err, dtype=bool), 0.0, np.asarray(v, dtype=float))
+
+    n = m.tables["EquipmentPeriod"].n
+    hours = {a: col("EquipmentPeriod", f"{a}_hours") for a in ("loading", "hauling", "drilling", "ancillary", "support", "misc")}
+    total_h = sum(hours.values())
+    prod_h = hours["loading"] + hours["hauling"] + hours["drilling"]
+    other_h = total_h - prod_h
+    eq = m.tables["EquipmentPeriod"].refs["equipment"]
+    rate = {k: col("EquipmentModel", f"support_{k}_rate") for k in ("get", "tyre")}
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share_all = {a: np.where(total_h > 0, h / total_h, 0.0) for a, h in hours.items()}
+        share_prod = {a: np.where(prod_h > 0, hours[a] / prod_h, 0.0) for a in ("loading", "hauling", "drilling")}
+        share_other = {a: np.where(other_h > 0, hours[a] / other_h, 0.0) for a in ("ancillary", "support", "misc")}
+    idle = total_h <= 0
+    rows = []
+    for f, label in ELEMENTS:
+        v = col("EquipmentPeriod", f)
+        cells = dict.fromkeys((a for a, _ in AREAS), 0.0)
+        if f in ("get_cost", "tyre_cost"):
+            k = f.split("_")[0]
+            other = other_h * np.where(eq >= 0, rate[k][np.maximum(eq, 0)], 0.0) if n else np.zeros(0)
+            prod = v - other
+            for a, sh in share_prod.items():
+                cells[a] += float((prod * sh).sum())
+            for a, sh in share_other.items():
+                cells[a] += float((other * sh).sum())
+        else:
+            for a, sh in share_all.items():
+                cells[a] += float((v * sh).sum())
+            cells["standby"] += float(v[idle].sum())
+        rows.append({"element": f, "label": label, "cells": cells, "total": float(v.sum())})
+    used = [a for a, _ in AREAS if any(abs(r["cells"][a]) > 0.005 for r in rows)]
+    return {"areas": [{"id": a, "label": lab} for a, lab in AREAS if a in used], "rows": rows,
+            "wet_mass": _v(m.value("Totals", "wet_mass")), "volume": _v(m.value("Totals", "volume")),
+            "depreciation": _v(m.value("Totals", "equipment_depreciation"))}
 
 
 def total_labels() -> dict[str, tuple[str, str]]:
