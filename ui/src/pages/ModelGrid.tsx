@@ -7,10 +7,10 @@ import { ScheduleImport } from '../components/ScheduleImport'
 import { SidePanel, useAuditor } from '../components/AuditPanel'
 import { fieldTip } from '../components/Tips'
 import { api } from '../api'
-import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TraceNode } from '../api'
+import type { AuditEntry, FieldInfo, FormulaTerm, TraceNode } from '../api'
 import { Modal, usePrompt } from '../components/ui'
 import { smart, unitLabel, when } from '../format'
-import { useApp, useData, useKept, useKeptScroll } from '../state'
+import { useApp, useData, useKept, useKeptScroll, useSchema } from '../state'
 import { PickMenu } from '../components/PickMenu'
 import { usePagedTable } from '../components/tablepages'
 
@@ -35,7 +35,7 @@ type Show = 'all' | 'input' | 'calc'
 
 export function ModelGrid() {
   const { target, mutate, session, toast, back: pageBack, canBack } = useApp()
-  const schema = useData<EntityInfo[]>('/api/schema')
+  const schema = useSchema()
   const [entity, setEntity] = useKept('grid.entity', target?.entity ?? 'Block')
   const [sel, setSel] = useKept<{ row: number; col: number }>('grid.sel', { row: 0, col: 0 })
   // The other corner of a selected range, as in Excel: null when only the active cell is selected.

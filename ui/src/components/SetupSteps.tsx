@@ -1,9 +1,8 @@
 // The order to build an estimate in, shown on the Overview while a project is still being set up: each step
 // says how many rows it has and opens where it is done. It goes away once every step has something in it.
 import { CheckCircle2, Circle } from 'lucide-react'
-import type { EntityInfo } from '../api'
 import type { Page, Target } from '../state'
-import { useApp, useData } from '../state'
+import { useApp, useSchema } from '../state'
 import { Card } from './ui'
 
 interface Step { label: string; hint: string; tables: string[]; page: Page; target?: Target }
@@ -20,7 +19,7 @@ const STEPS: Step[] = [
 
 export function SetupSteps() {
   const { go } = useApp()
-  const schema = useData<EntityInfo[]>('/api/schema')
+  const schema = useSchema()
   if (!schema.data) return null
   const rows = (n: string) => schema.data!.find((e) => e.name === n)?.rows ?? 0
   const state = STEPS.map((s) => ({ ...s, n: s.tables.reduce((a, t) => a + rows(t), 0) }))

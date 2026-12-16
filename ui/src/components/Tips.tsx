@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { EntityInfo, FieldInfo } from '../api'
-import { useData } from '../state'
+import type { FieldInfo } from '../api'
+import { useSchema } from '../state'
 import { unitLabel } from '../format'
 import { HEADER_HELP } from './headerHelp'
 
@@ -85,6 +85,6 @@ export function TipLayer() {
 
 // Look up a field of the model by table and name, for headings outside the Model Grid.
 export function useFields(): (entity: string, field: string) => FieldInfo | undefined {
-  const { data } = useData<EntityInfo[]>('/api/schema')
+  const { data } = useSchema()
   return (entity, field) => data?.find((e) => e.name === entity)?.fields.find((f) => f.name === field)
 }

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
+import json
 import math
 import secrets
 import time
@@ -395,8 +397,16 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
 
     # Model structure -----------------------------------------------------------------------
     @app.get("/api/schema")
-    def schema(s: State = Depends(auth)):
-        p = s.require()
+    def schema(request: Request, s: State = Depends(auth)):
+        """The tables and fields. It changes only with the rows and the words typed, so the page keeps its copy
+        and is told when it is still good (304) instead of being sent it again after every edit."""
+        body = json.dumps(_schema(s.require()), separators=(",", ":")).encode()
+        tag = '"' + hashlib.sha1(body).hexdigest() + '"'
+        if request.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers={"ETag": tag})
+        return Response(body, media_type="application/json", headers={"ETag": tag, "Cache-Control": "no-cache"})
+
+    def _schema(p):
         m = p.model
         out = []
         readers = used_by(m.compiler)

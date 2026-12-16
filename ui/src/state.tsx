@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react'
 import { api, ApiError } from './api'
 import { money } from './format'
-import type { Session, Summary } from './api'
+import type { EntityInfo, Session, Summary } from './api'
 
 export type Page = 'settings' | 'overview' | 'grid' | 'mineplan' | 'drillblast' | 'fleets' | 'rates' | 'schedules' | 'checks' | 'versions' | 'sensitivity' | 'audit'
 export interface Target { entity: string; key?: string; field?: string }
@@ -209,4 +209,23 @@ function effect(before: Record<string, number | null> | undefined, after: Record
   if (Math.abs(d) < 0.5) return ' · sell value unchanged'
   const pct = a ? ` (${d > 0 ? '+' : ''}${((d / a) * 100).toFixed(2)}%)` : ''
   return ` · sell ${d > 0 ? '+' : '−'}${money(Math.abs(d), cur, true)}${pct}, now ${money(b, cur, true)}`
+}
+
+// The tables and fields, read once per change and shared by every part of the page that needs them.
+let schemaCache: { revision: string; promise: Promise<EntityInfo[]>; data: EntityInfo[] | null } | null = null
+export function useSchema(): { data: EntityInfo[] | null } {
+  const { revision: n, session } = useApp()
+  const revision = `${session?.project?.path ?? ''}#${n}`
+  const [data, setData] = useState<EntityInfo[] | null>(schemaCache?.data ?? null)
+  useEffect(() => {
+    let live = true
+    if (!schemaCache || schemaCache.revision !== revision) {
+      const c: NonNullable<typeof schemaCache> = { revision, data: schemaCache?.data ?? null, promise: api.get<EntityInfo[]>('/api/schema') }
+      c.promise.then((d) => { c.data = d }).catch(() => { if (schemaCache === c) schemaCache = null })
+      schemaCache = c
+    }
+    schemaCache.promise.then((d) => { if (live) setData(d) }).catch(() => undefined)
+    return () => { live = false }
+  }, [revision])
+  return { data }
 }
