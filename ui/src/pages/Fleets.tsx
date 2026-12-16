@@ -5,15 +5,13 @@ import { HaulageImport } from '../components/HaulageImport'
 import { Card } from '../components/ui'
 import { money, num, smart } from '../format'
 import { useApp, useData } from '../state'
+import { WhenSeen } from '../components/WhenSeen'
 
 interface FleetRow {
   key: string
   name: string
   loader: string
   truck: string
-  block_keys: string[]
-  trucks_required: (number | null)[]
-  trucks_assigned: (number | null)[]
   [k: string]: unknown
 }
 interface Equip { key: string; description: string; group: string; [k: string]: number | string | null }
@@ -21,7 +19,7 @@ interface Equip { key: string; description: string; group: string; [k: string]: 
 export function Fleets() {
   const { go, session } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
-  const { data, error } = useData<{ fleets: FleetRow[]; equipment: Equip[] }>('/api/fleets')
+  const { data, error } = useData<{ fleets: FleetRow[]; equipment: Equip[] }>('/api/fleets?blocks=0')
   if (error) return <div className="page"><div className="error-box">{error}</div></div>
   if (!data) return <div className="page empty">Loading…</div>
   const eq = Object.fromEntries(data.equipment.map((e) => [e.key, e]))
@@ -36,18 +34,6 @@ export function Fleets() {
         {data.fleets.map((f) => {
           const n = (k: string) => (typeof f[k] === 'number' ? (f[k] as number) : null)
           const max = n('max_trucks')
-          const option = {
-            tooltip: { trigger: 'axis' },
-            legend: { top: 0, right: 10 },
-            grid: { left: 50, right: 20, top: 36, bottom: 80 },
-            xAxis: { type: 'category', data: f.block_keys, axisLabel: { rotate: 60, fontSize: 10, show: f.block_keys.length <= 400 } },
-            yAxis: { type: 'value', name: 'Trucks' },
-            series: [
-              { name: 'Trucks required', type: 'bar', data: f.trucks_required, itemStyle: { opacity: 0.45 }, large: true, largeThreshold: 400 },
-              { name: 'Trucks assigned', type: 'line', step: 'middle', data: f.trucks_assigned, symbol: 'none', lineStyle: { width: 2 }, sampling: 'max' },
-              ...(max !== null ? [{ name: 'Fleet maximum', type: 'line', data: f.block_keys.map(() => max), symbol: 'none', lineStyle: { type: 'dashed', width: 1.5 } }] : []),
-            ],
-          }
           return (
             <Card key={f.key} title={<span className="row"><Truck size={16} />{f.name || f.key}</span>}
               hint={<span className="row">{eq[f.loader]?.description ?? f.loader}<ArrowRight size={12} />{eq[f.truck]?.description ?? f.truck}</span>}
@@ -61,10 +47,7 @@ export function Fleets() {
                 <Mini label="Cost per bcm" value={`${cur} ${num(n('cost_per_bcm'), 2)}`} />
                 <Mini label="Trucks Allowed" value={`${num(n('min_trucks'))} to ${num(max)}`} />
               </div>
-              <Chart option={option} className="chart short" onClick={(p) => {
-                const name = (p as { name?: string }).name
-                if (name) go('grid', { entity: 'Block', key: name, field: 'trucks_required' })
-              }} />
+              <WhenSeen className="chart short"><FleetTrucks fleet={f.key} max={max} /></WhenSeen>
             </Card>
           )
         })}
@@ -101,4 +84,27 @@ function Mini({ label, value }: { label: string; value: string }) {
       <div style={{ fontWeight: 650, fontSize: 14.5, marginTop: 1 }}>{value}</div>
     </div>
   )
+}
+
+// The trucks each block of the fleet needs and is given, read when the chart comes into view.
+function FleetTrucks({ fleet, max }: { fleet: string; max: number | null }) {
+  const { go } = useApp()
+  const { data: t } = useData<{ block_keys: string[]; trucks_required: (number | null)[]; trucks_assigned: (number | null)[] }>(`/api/fleets/trucks?fleet=${encodeURIComponent(fleet)}`)
+  if (!t) return <div className="chart short empty">Loading…</div>
+  const option = {
+    tooltip: { trigger: 'axis' },
+    legend: { top: 0, right: 10 },
+    grid: { left: 50, right: 20, top: 36, bottom: 80 },
+    xAxis: { type: 'category', data: t.block_keys, axisLabel: { rotate: 60, fontSize: 10, show: t.block_keys.length <= 400 } },
+    yAxis: { type: 'value', name: 'Trucks' },
+    series: [
+      { name: 'Trucks required', type: 'bar', data: t.trucks_required, itemStyle: { opacity: 0.45 }, large: true, largeThreshold: 400 },
+      { name: 'Trucks assigned', type: 'line', step: 'middle', data: t.trucks_assigned, symbol: 'none', lineStyle: { width: 2 }, sampling: 'max' },
+      ...(max !== null ? [{ name: 'Fleet maximum', type: 'line', data: t.block_keys.map(() => max), symbol: 'none', lineStyle: { type: 'dashed', width: 1.5 } }] : []),
+    ],
+  }
+  return <Chart option={option} className="chart short" onClick={(p) => {
+    const name = (p as { name?: string }).name
+    if (name) go('grid', { entity: 'Block', key: name, field: 'trucks_required' })
+  }} />
 }

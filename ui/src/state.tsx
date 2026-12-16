@@ -94,9 +94,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const s = await api.get<Session>('/api/session')
+      // Session, summary and revision change together: the page asks for its data once, not twice.
+      const sum = s.project ? await api.get<Summary>('/api/summary') : null
       keepFor(s.project?.path ?? null)
       setSession(s)
-      setSummary(s.project ? await api.get<Summary>('/api/summary') : null)
+      setSummary(sum)
       setRevision((r) => r + 1)
     } catch (e) {
       toast(e instanceof ApiError ? e.message : String(e), true)

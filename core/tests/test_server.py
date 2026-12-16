@@ -550,3 +550,17 @@ def test_a_block_loaded_by_another_fleet_gets_its_own_row(client):
     mine = [(t["columns"]["fleet"]["values"][j] or "", t["columns"]["volume"]["values"][j]) for j, k in enumerate(t["keys"])
             if t["columns"]["block"]["values"][j] == blk and t["columns"]["period"]["values"][j] == per]
     assert sorted(mine, key=str) == sorted([(other, 1234), ("", 99)], key=str)
+
+
+def test_comparing_a_version_with_the_working_copy_reads_only_rows_that_differ(client):
+    client.post("/api/versions", json={"label": "base", "note": ""}).raise_for_status()
+    n = client.get("/api/versions").json()["versions"][-1]["number"]
+    same = client.get(f"/api/compare?a={n}&b=working").json()
+    assert same["input_changes"] == 0
+    bq = client.get("/api/table/BlockQuantity?limit=5").json()
+    k = bq["keys"][0]
+    v = bq["columns"]["volume"]["values"][0]
+    client.post("/api/cells", json={"changes": [{"entity": "BlockQuantity", "key": k, "field": "volume", "value": v * 2}]}).raise_for_status()
+    got = client.get(f"/api/compare?a={n}&b=working").json()
+    assert [(c["entity"], c["key"], c.get("field"), c["change"]) for c in got["inputs"]] == [("BlockQuantity", k, "volume", "Changed")]
+    assert got["inputs"][0]["before"] == v and got["inputs"][0]["after"] == v * 2

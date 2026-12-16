@@ -23,9 +23,10 @@ export function FleetCompare() {
   const [onlyBetter, setOnlyBetter] = useKept('fleets.onlyBetter', false)
   // Only the blocks in the window are drawn: tens of thousands of blocks scroll as quickly as a hundred.
   const [top, setTop] = useState(0)
-  if (!data || !bl) return null
-  const at = (r: Row, f: string, m: Measure) => { const v = bl.fleetCol(m, f)?.[r.i]; return v === undefined || Number.isNaN(v) ? null : v }
-  const vol = bl.col('volume')
+  if (!data) return null
+  // The fleets by period show at once; the block by block comparison when its columns arrive.
+  const at = (r: Row, f: string, m: Measure) => { const v = bl?.fleetCol(m, f)?.[r.i]; return v === undefined || Number.isNaN(v) ? null : v }
+  const vol = bl?.col('volume')
   const d = MEASURES.find((x) => x[0] === measure)?.[2] ?? 2
   const lowIsBetter = measure === 'load_and_haul_rate' || measure === 'truck_cycle_time' || measure === 'trucks_assigned'
   const best = (r: Row) => {
@@ -34,7 +35,7 @@ export function FleetCompare() {
     return lowIsBetter ? Math.min(...vals) : Math.max(...vals)
   }
   const q = find.toLowerCase()
-  const rows = bl.rows.filter((r) => (!q || `${r.key} ${r.attrs.pit} ${r.attrs.bench} ${r.attrs.material}`.toLowerCase().includes(q))
+  const rows = (bl?.rows ?? []).filter((r) => !r.via && (!q || `${r.key} ${r.attrs.pit} ${r.attrs.bench} ${r.attrs.material}`.toLowerCase().includes(q))
     && (!onlyBetter || (best(r) !== null && at(r, r.attrs.fleet, measure) !== best(r))))
   const RH = 27
   const first = Math.max(0, Math.min(rows.length - 40, Math.floor(top / RH) - 10))
@@ -48,7 +49,8 @@ export function FleetCompare() {
           <label className="small nowrap"><input type="checkbox" checked={onlyBetter} onChange={(e) => setOnlyBetter(e.target.checked)} /> Only where another fleet is better</label>
           <div className="seg">{MEASURES.map(([k, l]) => <button key={k} className={measure === k ? 'active' : ''} onClick={() => setMeasure(k)}>{l}</button>)}</div>
         </>}>
-        <div style={{ maxHeight: 360, overflow: 'auto' }} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
+        {!bl && <div className="empty">Loading the blocks…</div>}
+        {bl && <div style={{ maxHeight: 360, overflow: 'auto' }} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
           <table className="t">
             <thead><tr><th>Block</th><th>Pit</th><th>Bench</th><th>Material</th><th className="num">Volume</th>{data.fleets.map((f) => <th key={f} className="num">{f}</th>)}</tr></thead>
             <tbody>
@@ -56,7 +58,7 @@ export function FleetCompare() {
               {rows.slice(first, first + 40).map((r) => {
                 const b = best(r)
                 return (
-                  <tr key={r.key} style={{ height: RH }} className="click" onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
+                  <tr key={r.key} style={{ height: RH }} className="click" onDoubleClick={() => go('grid', { entity: 'Block', key: r.block })}>
                     <td className="mono">{r.key}</td><td>{r.attrs.pit}</td><td>{r.attrs.bench}</td><td>{r.attrs.material}</td><td className="num">{vol && !Number.isNaN(vol[r.i]) ? num(vol[r.i], 0) : ''}</td>
                     {data.fleets.map((f) => {
                       const v = at(r, f, measure)
@@ -68,7 +70,7 @@ export function FleetCompare() {
               {first + 40 < rows.length && <tr><td colSpan={5 + data.fleets.length} style={{ height: (rows.length - first - 40) * RH, padding: 0, border: 0 }} /></tr>}
             </tbody>
           </table>
-        </div>
+        </div>}
       </Card>
       <Card title="Fleets by period" pad={false} hint="volume (thousand bcm), average loaders and trucks operating">
         <div style={{ overflow: 'auto' }}>

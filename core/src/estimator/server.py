@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from . import __version__, clientschedule
 from .checks import can_issue, run_checks, verify_in_background
-from .compare import compare
+from .compare import compare, compare_rows_as_text
 from .domain.project import CROSS, rule_count
 from .engine.runtime import CellError, OverrideError
 from .fieldhelp import describe, sheet_name, used_by
@@ -43,7 +43,7 @@ from .safety import backup_folder, list_backups, take_backup
 from .sample import sample_project
 from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
 from .sensitivity import Cancelled, Driver, default_drivers, monte_carlo, prepare, spider, tornado
-from .store import LockedError, Project, ProjectError, parse_number
+from .store import LockedError, Project, ProjectError, canonical, parse_number
 
 ACRONYMS = {"sor": "SoR", "bcm": "bcm", "lcm": "lcm", "wmt": "wmt", "id": "ID", "it": "IT", "rom": "ROM"}
 
@@ -786,7 +786,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         if start:
             m._verifying = True  # reported as being checked; the run itself starts after this answer is ready
         try:
-            res = run_checks(m, p.sor(), verify=how)
+            res = _quick_checks(p) if how is False else run_checks(m, p.sor(), verify=how)
         finally:
             if start:
                 m._verifying = False
@@ -847,8 +847,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         bf, blk, fp = m.tables["BlockFleet"], m.tables["Block"], m.tables["FleetPeriod"]
         fleets = m.tables["Fleet"].keys
         fields = ("load_and_haul_rate", "fleet_productivity", "trucks_assigned", "truck_cycle_time")
-        cols = {f: m.column("BlockFleet", f) for f in fields}
-        pos = {k: i for i, k in enumerate(bf.keys)}
+        cols = {f: m.column("BlockFleet", f) for f in fields} if blocks else {}
+        pos = {k: i for i, k in enumerate(bf.keys)} if blocks else {}
         rows = []
         for i, b in enumerate(blk.keys if blocks else []):
             row = {"key": b, "fleet": blk.ref_keys["fleet"][i], "pit": blk.texts["pit"][i], "bench": blk.texts["bench"][i],
@@ -870,8 +870,21 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return {"fleets": fleets, "blocks": rows, "periods": {"keys": pt.keys, "labels": pt.texts["label"]},
                 "by_period": by_period}
 
+    @app.get("/api/fleets/trucks")
+    def fleet_trucks(fleet: str, s: State = Depends(auth)):
+        """The trucks each block of a fleet needs and is given, for the fleet's chart."""
+        m = s.require().model
+        ft, bt = m.tables["Fleet"], m.tables["Block"]
+        if fleet not in ft.index:
+            raise HTTPException(404, f"No fleet '{fleet}'")
+        idx = np.nonzero(np.asarray(bt.refs["fleet"]) == ft.index[fleet])[0]
+        req, _ = m.column("Block", "trucks_required")
+        asg, _ = m.column("Block", "trucks_assigned")
+        return {"block_keys": [bt.keys[j] for j in idx], "trucks_required": [_f(req[j]) for j in idx],
+                "trucks_assigned": [_f(asg[j]) for j in idx]}
+
     @app.get("/api/fleets")
-    def fleets(s: State = Depends(auth)):
+    def fleets(blocks: bool = True, s: State = Depends(auth)):
         p = s.require()
         m = p.model
         ft, bt, et = m.tables["Fleet"], m.tables["Block"], m.tables["EquipmentModel"]
@@ -882,12 +895,13 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             for f, spec in m.schema["Fleet"].fields.items():
                 if spec.kind in ("input", "calc"):
                     row[f] = _f(m.value("Fleet", f, k))
-            idx = np.nonzero(bt.refs["fleet"] == i)[0]
-            row["block_keys"] = [bt.keys[j] for j in idx]
-            req, _ = m.column("Block", "trucks_required")
-            asg, _ = m.column("Block", "trucks_assigned")
-            row["trucks_required"] = [_f(req[j]) for j in idx]
-            row["trucks_assigned"] = [_f(asg[j]) for j in idx]
+            if blocks:
+                idx = np.nonzero(bt.refs["fleet"] == i)[0]
+                row["block_keys"] = [bt.keys[j] for j in idx]
+                req, _ = m.column("Block", "trucks_required")
+                asg, _ = m.column("Block", "trucks_assigned")
+                row["trucks_required"] = [_f(req[j]) for j in idx]
+                row["trucks_assigned"] = [_f(asg[j]) for j in idx]
             out.append(row)
         equipment = [{"key": k, "description": et.texts.get("description", [""] * et.n)[i],
                       "group": et.texts.get("group", [""] * et.n)[i],
@@ -939,6 +953,20 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 version_docs[ck] = p.version_document(int(x))
             return version_docs[ck], p.version_results(int(x))
 
+        if b == "working" and a != "working":
+            # The working copy as stored, row by row, against the version's rows: only rows that differ are read.
+            h = p.db.execute("SELECT content_hash FROM version WHERE number=?", (int(a),)).fetchone()
+            ck = (str(p.path), int(a), h[0] if h else "", "text")
+            if ck not in version_docs:
+                if len(version_docs) >= 2:
+                    version_docs.pop(next(iter(version_docs)))
+                doc = p.version_document(int(a))
+                version_docs[ck] = ({(e, str(r.get("key", e))): canonical(r) for e, rows in doc.get("data", {}).items()
+                                     for r in rows}, {"sor": doc.get("sor", []), "overrides": doc.get("overrides", [])})
+            text_a, rest_a = version_docs[ck]
+            text_b = {(e, k): d for e, k, d in p.db.execute("SELECT entity, key, data FROM row")}
+            return compare_rows_as_text(text_a, text_b, rest_a, {"sor": p.sor(), "overrides": p.overrides()},
+                                        p.version_results(int(a)), summary(p.model, p.sor()))
         da, ra = side(a)
         db, rb = side(b)
         return compare(da, ra, db, rb)
@@ -1259,10 +1287,30 @@ def _project_info(p: Project) -> dict:
             "safety": p.file_safety()}
 
 
+def _quick_checks(p: Project, sor: list[dict] | None = None):
+    """The checks without K01's full recalculation, kept while the model, the Schedule of Rates, the day and
+    K01's last result stay the same: the summary after each change and the Overview ask for them often."""
+    import datetime as _dt
+    m = p.model
+    m.calculate()
+    sor = p.sor() if sor is None else sor
+    key = (getattr(m, "stamp", 0), hashlib.sha1(json.dumps(sor, sort_keys=True, default=str).encode()).hexdigest(),
+           _dt.date.today().isoformat(), id(getattr(m, "_last_stale", None)))
+    got = getattr(m, "_quick_checks", None)
+    if got is not None and got[0] == key:
+        return got[1]
+    res = run_checks(m, sor, verify=False)
+    m._quick_checks = (key, res)
+    # Never checked yet (just opened): K01's full recalculation runs on its own thread, not in this answer.
+    if getattr(m, "_last_stale", None) is None and not getattr(m, "_verifying", False):
+        verify_in_background(m)
+    return res
+
+
 def _summary(p: Project) -> dict:
     sor = p.sor()
     res = summary(p.model, sor)
-    checks = run_checks(p.model, sor, verify=False)
+    checks = _quick_checks(p, sor)
     return {**_clean(res), "current": p.model.is_current, "history": p.undo_state(),
             "checks": {"passed": sum(c.passed for c in checks), "failed_blocking":
                        sum((not c.passed) and c.severity == "Blocking" for c in checks),

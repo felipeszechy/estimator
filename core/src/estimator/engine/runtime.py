@@ -228,6 +228,9 @@ class Model:
         missing = [f"{e}" for e in self.schema.entities if e not in self.tables]
         if missing:
             raise ValueError(f"Load these entities before calculating: {', '.join(missing)}")
+        if self._dirty is None or self._dirty:
+            # Counts the states the model has been in: what is worked out from it can be kept until it moves.
+            self.stamp = getattr(self, "stamp", 0) + 1
         if self._dirty is None:
             todo = self.compiler.order
         else:
