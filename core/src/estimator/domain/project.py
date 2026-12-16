@@ -369,6 +369,7 @@ def schema() -> Schema:
         .input("charge_per_metre", "kg/m", "Charge per Metre") \
         .input("explosive_price", "AUD/kg", "Explosive Price") \
         .optional("accessories_per_hole", "AUD", "Accessories per Hole") \
+        .optional("charging_labour_per_hole", "AUD", "Charging Labour per Hole") \
         .input("penetration_rate", "m/h", "Penetration Rate") \
         .input("drill_string_cost", "AUD/m", "Drill String Cost (without a drill string)")
     s.entity("Block") \

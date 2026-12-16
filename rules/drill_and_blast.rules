@@ -140,8 +140,8 @@ PreSplitDesign.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" = machine_cos
 PreSplitDesign.explosive_cost_per_hole [AUD] "Explosive per Hole" =
     charge_per_hole * (1 + if_error(explosive_loss, if_error(OperatingParameters.explosive_loss, 0))) * explosive_price_used
 PreSplitDesign.drill_cost_per_square_metre [AUD/m**2] "Drilling per Square Metre" = metres_per_square_metre * drill_cost_per_metre
-PreSplitDesign.charge_cost_per_square_metre [AUD/m**2] "Explosive and Accessories per Square Metre" =
-    holes_per_square_metre * (explosive_cost_per_hole + accessories_per_hole)
+PreSplitDesign.charge_cost_per_square_metre [AUD/m**2] "Explosive, Accessories and Charging per Square Metre" =
+    holes_per_square_metre * (explosive_cost_per_hole + accessories_per_hole + if_error(charging_labour_per_hole, 0 [AUD]))
 PreSplitDesign.cost_per_square_metre [AUD/m**2] "Cost per Square Metre of Wall" =
     drill_cost_per_square_metre + charge_cost_per_square_metre
 PreSplitDesign.sell_per_square_metre [AUD/m**2] "Sell per Square Metre of Wall" = cost_per_square_metre * MarkupSet.variable_sell_factor
