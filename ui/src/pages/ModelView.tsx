@@ -194,7 +194,7 @@ export function ModelView() {
       document.querySelectorAll('details.fmenu[open]').forEach((d) => { if (!d.contains(e.target as Node)) d.removeAttribute('open') })
       if (!(e.target as HTMLElement).closest?.('.ctxmenu')) setMenu(null)
     }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(null); document.querySelectorAll('details.fmenu[open]').forEach((d) => d.removeAttribute('open')) } }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
@@ -242,6 +242,8 @@ export function ModelView() {
   const walk = (ns: GroupNode[]) => { for (const n of ns) if (!collapsed.has(n.path)) { if (n.children.length) walk(n.children); else for (const r of n.rows) if (navRows.length < limit) navRows.push(r) } }
   if (view.levels.length) walk(view.tree); else for (const r of view.rows) if (navRows.length < limit) navRows.push(r)
   const attrLabel = (a: string) => data.attributes.find((x) => x.name === a)?.label ?? a
+  // A group's name: 'Pit North', but 'Stage 1' rather than 'Stage Stage 1' when the value already says what it is.
+  const groupName = (a: string, v: string) => (v.toLowerCase().startsWith(attrLabel(a).toLowerCase()) ? v : `${attrLabel(a)} ${v}`)
   // Attributes worth offering: those some item fills (an unused level of the hierarchy is left out).
   const usedAttrs = data.attributes.filter((a) => a.used)
   const usedLevels = usedAttrs.filter((a) => a.level).map((a) => a.name)
@@ -485,7 +487,9 @@ export function ModelView() {
     return { title: `${chartSrc.title}${adds ? '' : ', weighted by the schedule shown'}`, unit: unitText(f.unit, cur), axis: 'items', labels: groups.map((g) => g[0]), adds, series: [{ name: f.label, values: groups.map((g) => agg(g[1])) }] }
   })()
   const levelName = (a: string) => (a ? attrLabel(a) : '')
-  const firstSplit = (exclude: string[] = []) => view.levels.find((l) => !exclude.includes(l)) ?? usedLevels.find((l) => !exclude.includes(l)) ?? ''
+  // The level to split a chart by: the first of the grouping, else of the item levels, that has more than one value.
+  const splits = (l: string) => (view.options[l] ?? []).filter((x) => x).length > 1
+  const firstSplit = (exclude: string[] = []) => view.levels.find((l) => !exclude.includes(l) && splits(l)) ?? usedLevels.find((l) => !exclude.includes(l) && splits(l)) ?? ''
   const openSched = (title: string, rows: Row[], split: string) => { setChartSplit(split); setChartSrc({ kind: 'sched', title, rows: rows.map((r) => r.key) }) }
   const openField = (col: string, rows: Row[], split: string) => { const f = colOf(col); if (!f) return; setChartSplit(split); setChartSrc({ kind: 'field', col, title: `${f.label}${f.fleet ? ` with ${f.fleet}` : ''}`, rows: rows.map((r) => r.key) }) }
   const selectedRows = () => (rect ? navRows.slice(rect.r0, rect.r1 + 1) : [])
@@ -496,7 +500,7 @@ export function ModelView() {
     if (r) items.push({ label: `Chart ${r.key} by period`, run: () => openSched(`${m.label}: ${r.key}`, [r], '') })
     if (group) {
       const next = view.levels[group.depth + 1] ?? ''
-      items.push({ label: `Chart ${attrLabel(group.attr)} ${group.value} by period${next ? `, split by ${attrLabel(next)}` : ''}`, run: () => openSched(`${m.label}: ${attrLabel(group.attr)} ${group.value}`, group.rows, next) })
+      items.push({ label: `Chart ${groupName(group.attr, group.value)} by period${next ? `, split by ${attrLabel(next)}` : ''}`, run: () => openSched(`${m.label}: ${groupName(group.attr, group.value)}`, group.rows, next) })
     }
     if (sl.length > 1) items.push({ label: `Chart the ${sl.length} selected items by period`, run: () => openSched(`${m.label}: ${sl.length} selected items`, sl, firstSplit()) })
     const s0 = firstSplit()
@@ -510,7 +514,7 @@ export function ModelView() {
     const name = `${f.label}${f.fleet ? ` with ${f.fleet}` : ''}`
     const items: MenuItem[] = []
     const scope = group ? group.rows : view.rows
-    const where = group ? ` in ${attrLabel(group.attr)} ${group.value}` : ''
+    const where = group ? ` in ${groupName(group.attr, group.value)}` : ''
     const s0 = (group ? view.levels[group.depth + 1] : firstSplit()) ?? ''
     if (s0) items.push({ label: `Chart ${name} by ${levelName(s0)}${where}`, run: () => openField(col, scope, s0) })
     items.push({ label: `Chart ${name} for each item${where}`, run: () => openField(col, scope, '') })
@@ -546,9 +550,9 @@ export function ModelView() {
   const explainSum = (title: string, n: GroupNode | null, rows: Row[], c: number | null) => {
     const val = (rs: Row[]) => sum(rs.map((r) => (c === null ? rowTotal(r) : r.values[c])))
     const parts = n && n.children.length
-      ? n.children.map((g) => ({ label: `${attrLabel(g.attr)} ${g.value}`, value: val(g.rows), count: g.rows.length }))
+      ? n.children.map((g) => ({ label: `${groupName(g.attr, g.value)}`, value: val(g.rows), count: g.rows.length }))
       : !n && view.levels.length
-        ? view.tree.map((g) => ({ label: `${attrLabel(g.attr)} ${g.value}`, value: val(g.rows), count: g.rows.length }))
+        ? view.tree.map((g) => ({ label: `${groupName(g.attr, g.value)}`, value: val(g.rows), count: g.rows.length }))
         : rows.map((r) => ({ label: r.key, value: c === null ? rowTotal(r) : r.values[c], onGo: () => pick(r.key, c === null ? `p:${view.cols[0]}` : `p:${c}`) }))
     setFocus({ row: null, col: c })
     setSel({ entity: 'BlockQuantity', key: null, field: null, title, unit: unitText(m.unit, cur), total: val(rows),
@@ -651,9 +655,9 @@ export function ModelView() {
           const idx = td ? [...td.parentElement!.children].indexOf(td) - (view.cols.length + 2) : -1
           showMenu(e, idx >= 0 && phys[idx] ? [...fieldMenu(`f:${phys[idx].id}`, n), ...schedMenu(null, n)] : schedMenu(null, n))
         }}>
-          <td className="stick" style={{ paddingLeft: 6 + n.depth * 14 }}>{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{attrLabel(n.attr)} {n.value}</b> <span className="faint">{n.rows.length}</span></td>
-          {view.cols.map((c, i) => { const v = colTotal(n.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')} title="Click: what adds up to this subtotal, in the auditor" onClick={(e) => { if (e.altKey || e.shiftKey) return; e.stopPropagation(); explainSum(`${attrLabel(n.attr)} ${n.value}`, n, n.rows, c) }}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
-          <td className="num" title="Click: what adds up to this total, in the auditor" onClick={(e) => { if (e.altKey || e.shiftKey) return; e.stopPropagation(); explainSum(`${attrLabel(n.attr)} ${n.value}`, n, n.rows, null) }}><b>{fmt(sum(n.rows.map(rowTotal)), m.unit, cur)}</b></td>
+          <td className="stick" style={{ paddingLeft: 6 + n.depth * 14 }}>{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{groupName(n.attr, n.value)}</b> <span className="faint">{n.rows.length}</span></td>
+          {view.cols.map((c, i) => { const v = colTotal(n.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')} title="Click: what adds up to this subtotal, in the auditor" onClick={(e) => { if (e.altKey || e.shiftKey) return; e.stopPropagation(); explainSum(`${groupName(n.attr, n.value)}`, n, n.rows, c) }}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
+          <td className="num" title="Click: what adds up to this total, in the auditor" onClick={(e) => { if (e.altKey || e.shiftKey) return; e.stopPropagation(); explainSum(`${groupName(n.attr, n.value)}`, n, n.rows, null) }}><b>{fmt(sum(n.rows.map(rowTotal)), m.unit, cur)}</b></td>
           {physCells(null, n.rows)}
         </tr>
         {!closed && (n.children.length ? n.children.map((c) => renderNode(c)) : n.rows.map((r) => itemRow(r, n.depth + 1)))}

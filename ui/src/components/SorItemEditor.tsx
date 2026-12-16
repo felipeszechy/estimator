@@ -73,7 +73,7 @@ function Filters({ spec, option, labels, onChange }: { spec: Record<string, stri
   )
 }
 
-const SPLIT_LABELS: Record<string, string> = { pit: 'Pit', stage: 'Stage', bench: 'Bench RL', material_class: 'Material Class', weathering: 'Weathering', destination: 'Destination', fleet: 'Fleet', blast_pattern: 'Blast Pattern' }
+const SPLIT_LABELS: Record<string, string> = { project: 'Project', mine: 'Site', block_name: 'Block', pit: 'Pit', stage: 'Stage', bench: 'Bench RL', material_class: 'Material Class', weathering: 'Weathering', destination: 'Destination', fleet: 'Fleet', blast_pattern: 'Blast Pattern' }
 
 export function SorItemEditor({ item: initial, index, options, currency, splitBy, onClose, onSave }: {
   item: SorItem; index: number; options: MappingOptions; currency: string; splitBy: string[]

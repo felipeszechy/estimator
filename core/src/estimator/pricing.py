@@ -304,7 +304,7 @@ def expand_item(m: Model, item: dict, by: list[str]) -> list[dict]:
     forms list load and haul by pit, stage, bench, material and destination. Costs that do not follow
     the blocks cannot be split and are left on the first line."""
     facts = collect_facts(m)
-    by = [b for b in by if b in SPLIT_BY]
+    by = [b for b in SPLIT_BY if b in by]  # the widest level first, whatever order they were picked in
     q = item.get("quantity", {})
     src = QUANTITY_FACTS.get(q.get("source"))
     if not by or src not in ("load_and_haul", "drill_and_blast"):

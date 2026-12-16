@@ -23,7 +23,9 @@ const SOURCE: Record<string, string> = {
   drill_metres: 'Drill metres', drill_holes: 'Drill holes', explosive_mass: 'Explosive mass', loader_hours: 'Dig hours', truck_hours: 'Truck hours', haul_volume: 'bcm km',
   position_months: 'Position months', labour_hours: 'Labour hours', equipment_hours: 'Equipment hours', units_mobilised: 'Units mobilised', units_demobilised: 'Units demobilised', equipment_months: 'Equipment months',
 }
-const describe = (m: Record<string, string>) => [SOURCE[m.source] ?? m.source, ...Object.entries(m).filter(([k]) => k !== 'source').map(([k, v]) => `${k.replace(/_/g, ' ')} = ${v}`)].join(', ')
+// Names of the item levels and attributes as the user sees them ('mine' is the Site level, 'block_name' the Block).
+const ATTR_NAMES: Record<string, string> = { mine: 'site', block_name: 'block', material_class: 'material', rl_min: 'RL from', rl_max: 'RL to' }
+const describe = (m: Record<string, string>) => [SOURCE[m.source] ?? m.source, ...Object.entries(m).filter(([k]) => k !== 'source').map(([k, v]) => `${ATTR_NAMES[k] ?? k.replace(/_/g, ' ')} = ${v}`)].join(', ')
 const NEW_ITEM: SorItem = { code: 'X1.1', description: 'New item', unit: 'bcm', cost: [{ source: 'load_and_haul' }], quantity: { source: 'volume' } }
 
 export function Rates() {
