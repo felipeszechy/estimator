@@ -238,7 +238,7 @@ def _same_as_reloaded(p):
     p._reload()
     fresh = p.model
     fresh.calculate()
-    for ent in ("BlockQuantity", "Block", "Period", "FleetPeriod", "Totals"):
+    for ent in ("BlockQuantity", "Block", "BlockFleet", "Period", "FleetPeriod", "Totals"):
         a, b = patched.tables[ent], fresh.tables[ent]
         assert sorted(a.keys) == sorted(b.keys), ent
         order = [a.index[k] for k in b.keys]
@@ -271,4 +271,29 @@ def test_schedule_changes_patch_the_model_in_place(project):
     _same_as_reloaded(project)
     assert abs(project.model.value("Totals", "sell_value") - before) < 1e-6 * abs(before)
     project.redo()
+    _same_as_reloaded(project)
+
+
+def test_text_and_reference_changes_patch_the_model_in_place(project):
+    m = project.model
+    blocks = m.tables["Block"]
+    fleets = m.tables["Fleet"].keys
+    patterns = m.tables["BlastPattern"].keys
+    key = blocks.keys[0]
+    i = blocks.index[key]
+    other = next(f for f in fleets if f != blocks.ref_keys["fleet"][i])
+    # An override on a load and haul figure of the block follows it to the new fleet.
+    home = next((f for (e, f), r in m.compiler.rules.items()
+                 if e == "Block" and r.rule.text.split("=", 1)[-1].strip() == f"home.{f}"), None)
+    if home:
+        project.set_override("Block", key, home, 12.5, "test")
+    project.set_value("Block", key, "fleet", other)
+    _same_as_reloaded(project)
+    if len(patterns) > 1:
+        cur = blocks.ref_keys["blast_pattern"][blocks.index[key]]
+        project.set_value("Block", key, "blast_pattern", next(p for p in patterns if p != cur))
+        _same_as_reloaded(project)
+    project.undo()
+    _same_as_reloaded(project)
+    project.undo()
     _same_as_reloaded(project)

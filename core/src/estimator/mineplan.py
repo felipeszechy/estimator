@@ -183,7 +183,10 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
 # Layout: b"MV01", uint32 length of a JSON header, the header, then each buffer 8-byte aligned; the header's
 # "buffers" gives each one's offset, type and length.
 def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tuple[str, ...] = (),
-                           time_fields: tuple[str, ...] = (), fleets: bool = False) -> bytes:
+                           time_fields: tuple[str, ...] = (), fleets: bool = False, have: str = "") -> bytes:
+    """The Model View's data as typed columns. The part that changes only with the rows (keys, attributes,
+    where each schedule row sits) carries a tag: a client that already has it (have) is sent the rest only."""
+    import hashlib
     import json
     import struct
 
@@ -307,6 +310,21 @@ def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tupl
         "available_time_fields": [_field(m, "Period", f) for f, x in period_fields.items()
                                   if x.kind == "calc" and f not in ("is_last",)],
     }
+    static_bufs = [k for k in bufs if k.startswith("attr:") or k in ("s:row", "s:col", "s:bq")]
+    h = hashlib.sha1()
+    for k in static_bufs:
+        h.update(k.encode())
+        h.update(np.ascontiguousarray(bufs[k]).tobytes())
+    h.update(json.dumps([header["keys"], [a["values"] for a in attributes], header["periods"], multi],
+                        separators=(",", ":"), default=str).encode())
+    header["static"] = h.hexdigest()[:16]
+    if have and have == header["static"]:
+        header["same"] = True
+        for k in ("keys", "periods", "multi_fleet"):
+            header.pop(k)
+        header["attributes"] = [{**a, "values": None} for a in attributes]
+        for k in static_bufs:
+            bufs.pop(k)
     layout, off, parts = {}, 0, []
     for name, arr in bufs.items():
         arr = np.ascontiguousarray(arr)

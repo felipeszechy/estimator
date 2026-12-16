@@ -50,6 +50,12 @@ const TYPES: Record<string, (b: ArrayBuffer, o: number, n: number) => ArrayLike<
   uint8: (b, o, n) => new Uint8Array(b, o, n),
 }
 
+// What only changes with the rows: kept from the last read, so after an edit only the numbers come again.
+interface Static { tag: string; keys: string[]; attributes: Attribute[]; periods: Period[]; multi: Record<string, string[]>; sr: Int32Array; sc: Int32Array; sq: Int32Array; codes: Int32Array[] }
+let lastStatic: Static | null = null
+export const staticTag = () => lastStatic?.tag ?? ''
+class StaleStatic extends Error {}
+
 export function decode(buf: ArrayBuffer): MvData {
   const dv = new DataView(buf)
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3))
@@ -62,13 +68,25 @@ export function decode(buf: ArrayBuffer): MvData {
     const b = bufs[name]
     return b ? (TYPES[b.type](buf, base + b.offset, b.length) as T) : undefined
   }
+  let st: Static
+  if (head.same && lastStatic && lastStatic.tag === head.static) {
+    st = lastStatic
+    head.keys = st.keys; head.periods = st.periods; head.multi_fleet = st.multi; head.attributes = st.attributes
+  } else if (head.same) {
+    throw new StaleStatic()
+  } else {
+    st = { tag: head.static, keys: head.keys, attributes: head.attributes, periods: head.periods, multi: head.multi_fleet ?? {},
+      sr: get<Int32Array>('s:row')!, sc: get<Int32Array>('s:col')!, sq: get<Int32Array>('s:bq')!,
+      codes: (head.attributes as Attribute[]).map((a) => get<Int32Array>(`attr:${a.name}`)!) }
+    lastStatic = st
+  }
   const n: number = head.n
   const P: number = head.periods.length
   const dense = new Float64Array(n * P)
   const cnt = new Uint8Array(n * P)
   const first = new Int32Array(n * P).fill(-1)
-  const sr = get<Int32Array>('s:row')!, sc = get<Int32Array>('s:col')!, sv = get<Float64Array>('s:val')!
-  const se = get<Uint8Array>('s:err')!, sq = get<Int32Array>('s:bq')!
+  const { sr, sc, sq } = st
+  const sv = get<Float64Array>('s:val')!, se = get<Uint8Array>('s:err')!
   const errs = new Map<number, number[]>()
   for (let j = 0; j < sr.length; j++) {
     const k = sr[j] * P + sc[j]
@@ -78,7 +96,7 @@ export function decode(buf: ArrayBuffer): MvData {
     if (se[j]) { const l = errs.get(sr[j]) ?? []; l.push(sc[j]); errs.set(sr[j], l) }
   }
   const attrs: Attribute[] = head.attributes
-  const codes = attrs.map((a) => get<Int32Array>(`attr:${a.name}`)!)
+  const codes = st.codes
   const keys: string[] = head.keys
   const multi: Record<string, string[]> = head.multi_fleet ?? {}
   const rows: Row[] = new Array(n)
@@ -108,7 +126,10 @@ export function useMvData(path: string): { data: MvData | null; error: string | 
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    api.bin(path).then((b) => { if (live) { setData(decode(b)); setError(null) } })
+    const tag = staticTag()
+    api.bin(tag ? `${path}&have=${tag}` : path).then((b) => {
+      try { return decode(b) } catch (e) { if (e instanceof StaleStatic) return api.bin(path).then(decode); throw e }
+    }).then((d) => { if (live) { setData(d); setError(null) } })
       .catch((e) => live && setError(e instanceof ApiError ? e.message : String(e)))
     return () => { live = false }
   }, [path, revision])

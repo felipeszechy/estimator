@@ -162,7 +162,10 @@ class Model:
             t.errors[name][i] = 0 if not np.isnan(t.numbers[name][i]) else self._eid(f"Missing value for {entity}.{name}", entity, name)
         elif spec.kind == "ref":
             old = t.ref_keys[name][i]
-            t.ref_keys[name][i] = str(value)
+            t.ref_keys[name][i] = str(value or "")
+        elif spec.kind == "text":
+            old = t.texts[name][i]
+            t.texts[name][i] = str(value or "")
         else:
             raise OverrideError(f"{entity}.{name} is calculated; use set_override")
         self._log("input", entity, name, key, old, value, author, reason)

@@ -290,11 +290,82 @@ class Project:
             self.db.execute("UPDATE row SET data = ? WHERE entity = ? AND key = ?", (canonical(row), entity, key))
             _audit(self.db, self.author, "input", entity, field, key, old, value, reason)
         self._record(f"{entity} {key} {f.label or field}", [("values", [(entity, key, field, old)])])
-        # Text and references can change which rows add up where, so the whole model is rebuilt.
-        if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS or f.kind in ("text", "ref"):
+        # Text and references can change which rows add up where: they are patched in place where the derived
+        # references can follow, else the whole model is rebuilt.
+        if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS:
             self._reload()
+        elif f.kind in ("text", "ref"):
+            self._patch_words([(entity, key, field, value)], reason)
         else:
             self.model.set_input(entity, key, field, value, self.author, reason)
+
+    def _patch_words(self, changes: list[tuple[str, str, str, object]], reason: str) -> None:
+        """Put changed text and references into the model, and the derived references that read them
+        (a block's fleet decides its schedule lines' fleet by period), without rebuilding the model."""
+        from .domain.project import DERIVED_REFS
+        m = self.model
+        touched: dict[str, set[int]] = {}
+        for entity, key, field, value in changes:
+            moved = []
+            if entity == "Block" and field == "fleet":
+                # Overrides typed on the block follow it to its new fleet's line of Block by Fleet.
+                for (e, f), ovs in m.overrides.items():
+                    if e == "Block" and key in ovs:
+                        line = home_line(m, e, key, f)
+                        if line:
+                            m.overrides.get((line[0], f), {}).pop(line[1], None)
+                            m._mark((line[0], f))
+                        rule = m.compiler.rules.get(("Block", f))
+                        if rule and rule.rule.text.split("=", 1)[-1].strip() == f"home.{f}":
+                            moved.append((f, ovs[key]))
+            m.set_input(entity, key, field, value, self.author, reason)
+            if moved:
+                # The new home line exists once its row is known: Block by Fleet holds every block x fleet.
+                t = m.tables["Block"]
+                new_line = f"{key}|{t.ref_keys['fleet'][t.index[key]]}"
+                if new_line in m.tables["BlockFleet"].index:
+                    for f, ov in moved:
+                        m.overrides.setdefault(("BlockFleet", f), {})[new_line] = ov
+                        m._mark(("BlockFleet", f))
+            if entity in DERIVED_REFS:
+                touched.setdefault(entity, set()).add(m.tables[entity].index[key])
+            for ent2, refs in DERIVED_REFS.items():
+                spec2 = m.schema[ent2]
+                t2 = m.tables[ent2]
+                for how in refs.values():
+                    via = None
+                    if how[0] == "via" and spec2.fields[how[1]].target == entity and how[2] == field:
+                        via = how[1]
+                    elif how[0] == "own_or_via" and spec2.fields[how[2]].target == entity and how[3] == field:
+                        via = how[2]
+                    if via:
+                        col = t2.ref_keys[via]
+                        touched.setdefault(ent2, set()).update(i for i, k in enumerate(col) if k == key)
+
+        def lookup(target: str, k: str, fld: str):
+            t = m.tables[target]
+            i = t.index.get(k)
+            if i is None:
+                return None
+            if fld in t.ref_keys:
+                return t.ref_keys[fld][i]
+            return t.texts[fld][i] if fld in t.texts else None
+
+        for ent2, rows in touched.items():
+            t2 = m.tables[ent2]
+            spec2 = m.schema[ent2]
+            names = DERIVED_REFS[ent2]
+            for i in rows:
+                r = {"key": t2.keys[i], **{n: t2.ref_keys[n][i] for n in t2.ref_keys},
+                     **{n: t2.texts[n][i] for n in t2.texts}}
+                for n in names:
+                    r.pop(n, None)
+                d = derive_refs(ent2, r, lookup)
+                for n in names:
+                    if n in t2.ref_keys and t2.ref_keys[n][i] != (d.get(n) or ""):
+                        t2.ref_keys[n][i] = d.get(n) or ""
+                        m._mark((ent2, n))
+
 
     def set_values(self, changes: list[tuple[str, str, str, object]], reason: str = "") -> int:
         """Change many inputs in one step (a paste or a cleared range): every value is checked first and
@@ -305,10 +376,10 @@ class Project:
         structural = False
         for entity, key, field, value in changes:
             try:
-                f, v = self._checked(entity, key, field, value)
+                _f, v = self._checked(entity, key, field, value)
                 self._row(entity, key)
                 checked.append((entity, key, field, v))
-                if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS or f.kind in ("text", "ref"):
+                if entity in STRUCTURAL_ENTITIES or (entity, field) in STRUCTURAL_FIELDS:
                     structural = True
             except ProjectError as exc:
                 problems.append(f"{entity}[{key}].{field}: {exc}")
@@ -336,8 +407,15 @@ class Project:
             if structural:
                 self._reload()
             else:
+                words = []
                 for entity, key, field, _ in olds:
-                    self.model.set_input(entity, key, field, rows[(entity, key)].get(field), self.author, reason)
+                    v = rows[(entity, key)].get(field)
+                    if self.model.schema[entity].fields[field].kind in ("text", "ref"):
+                        words.append((entity, key, field, v))
+                    else:
+                        self.model.set_input(entity, key, field, v, self.author, reason)
+                if words:
+                    self._patch_words(words, reason)
             self._record(reason or f"{n} cells", [("values", olds)])
         return n
 

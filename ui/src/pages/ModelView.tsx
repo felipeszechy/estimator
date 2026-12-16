@@ -201,8 +201,13 @@ export function ModelView() {
       if (tr && tr.offsetHeight) rowH.current = tr.offsetHeight
       const th = el.querySelector<HTMLElement>('thead')
       if (th && th.offsetHeight) headH.current = th.offsetHeight
-      setWin((w) => (w.top === el.scrollTop && w.height === el.clientHeight && w.left === el.scrollLeft && w.width === el.clientWidth ? w
-        : { top: el.scrollTop, height: el.clientHeight, left: el.scrollLeft, width: el.clientWidth }))
+      // The window moves in steps of 8 rows and 160 px: the rows drawn beyond the edges cover the scroll in
+      // between, so most frames of a scroll are the browser's alone, with no redraw of the grid.
+      const step = rowH.current * 8
+      const top = Math.floor(el.scrollTop / step) * step
+      const left = Math.floor(el.scrollLeft / 160) * 160
+      setWin((w) => (w.top === top && w.height === el.clientHeight && w.left === left && w.width === el.clientWidth ? w
+        : { top, height: el.clientHeight, left, width: el.clientWidth }))
     }
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(read) }
     el.addEventListener('scroll', onScroll, { passive: true })
@@ -327,7 +332,7 @@ export function ModelView() {
   const colAt = (x: number) => { let lo = 0; let hi = NC - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (xs[mid] <= x) lo = mid; else hi = mid - 1 } return lo }
   const HOVER = 3
   const cFirst = Math.max(0, colAt(Math.max(0, win.left)) - HOVER)
-  const cLast = Math.min(NC - 1, colAt(Math.max(0, win.left + win.width - W_ITEM)) + HOVER)
+  const cLast = Math.min(NC - 1, colAt(Math.max(0, win.left + 160 + win.width - W_ITEM)) + HOVER)
   const inWin = (j: number) => j >= cFirst && j <= cLast
   const scrollToCol = (j: number) => {
     const el = gridRef.current
@@ -353,7 +358,7 @@ export function ModelView() {
     nPhysCols > 0 && cLast > P ? <td key="void" className="void" colSpan={cLast - Math.max(P + 1, cFirst) + 1} /> : null, padR(),
   ]
   const first = Math.max(0, Math.floor((win.top - headH.current) / rowH.current) - OVER)
-  const last = Math.min(lines.length, Math.ceil((win.top + win.height) / rowH.current) + OVER)
+  const last = Math.min(lines.length, Math.ceil((win.top + win.height) / rowH.current) + OVER + 8)
   const attrLabel = (a: string) => data.attributes.find((x) => x.name === a)?.label ?? a
   // A group's name: 'Pit North', but 'Stage 1' rather than 'Stage Stage 1' when the value already says what it is.
   const groupName = (a: string, v: string) => (v.toLowerCase().startsWith(attrLabel(a).toLowerCase()) ? v : `${attrLabel(a)} ${v}`)
