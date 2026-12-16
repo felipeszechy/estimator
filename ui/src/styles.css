@@ -141,7 +141,7 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 .mg-tables button.active { background: var(--primary-soft); color: #1d4ed8; font-weight: 600; }
 .mg-tables button .n { margin-left: auto; color: var(--faint); font-size: 11.5px; }
 .mg-centre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.fbar { display: flex; align-items: stretch; gap: 0; border-bottom: 1px solid var(--line); background: var(--card); height: 44px; flex: 0 0 44px; }
+.fbar { display: flex; align-items: stretch; gap: 0; border-bottom: 1px solid var(--line); background: var(--card); min-height: 34px; max-height: 96px; flex: 0 0 auto; }
 .fbar .ref { width: 240px; flex: 0 0 240px; border-right: 1px solid var(--line); padding: 6px 10px; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fbar .fx { padding: 6px 8px; color: var(--faint); font-style: italic; font-weight: 600; border-right: 1px solid var(--line); }
 .fbar .formula { flex: 1; padding: 5px 10px; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow: auto; }
@@ -376,3 +376,15 @@ th[data-tip], th { cursor: help; }
 .step b { color: var(--text); font-weight: 600; }
 .t.mv td.cur { outline: 2px solid var(--primary); outline-offset: -2px; }
 .mv-wrap:focus { outline: none; }
+/* A rule laid out to be read: the result on its own line, then the calculation with each reference's value. */
+.formula-box { font-family: var(--mono); font-size: 12px; line-height: 1.7; white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--line-2); border-radius: 7px; padding: 8px 10px; margin-bottom: 8px; overflow-x: auto; }
+.formula-box .fhead { color: var(--muted); font-size: 11.5px; margin-bottom: 2px; }
+.formula-box .kw { color: #7c3aed; }
+.term .tval { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #e0eaff; color: #1e3a8a; font-size: 10.5px; line-height: 16px; vertical-align: 1px; font-weight: 600; }
+.term.bad .tval { background: var(--bad-soft); color: #b42318; }
+.trail { display: flex; align-items: center; gap: 8px; padding: 6px 14px; background: #f8fafc; border-bottom: 1px solid var(--line-2); font-size: 12px; position: sticky; top: 0; z-index: 2; }
+.trail .crumbs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trail .crumb { color: #1d4ed8; cursor: pointer; }
+.trail .crumb:hover { text-decoration: underline; }
+.fbar .fback { all: unset; cursor: pointer; padding: 0 10px; display: flex; align-items: center; color: #1d4ed8; border-right: 1px solid var(--line); background: var(--primary-soft); }
+.fbar .fback:hover { background: #dbe7ff; }

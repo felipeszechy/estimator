@@ -213,7 +213,7 @@ export function ModelView() {
     setEdit({ row: r.key, col, text: text ?? raw(r, col) })
   }
   const onKey = (e: ReactKey) => {
-    if (edit || !at) return
+    if (edit || !at || e.altKey) return
     const r = rowOf(at.row)
     if (!r) return
     const k = e.key

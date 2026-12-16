@@ -1,9 +1,9 @@
 // The auditor: a panel on the right that shows how the selected value is calculated, what it feeds and who
 // changed it. It folds away to a thin strip with an arrow, so the grid gets the whole width, and opens again
 // from the same arrow. Open or closed is remembered, and is the same in the Model View and the Database view.
-import { ChevronLeft, ChevronRight, ExternalLink, SearchCheck } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, SearchCheck } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AuditEntry, TraceNode } from '../api'
 import { smart, unitLabel, when } from '../format'
 import { Formula, TraceTree } from '../pages/ModelGrid'
@@ -41,22 +41,52 @@ export function SidePanel({ open, onToggle, children }: { open: boolean; onToggl
 
 export interface AuditTarget { entity: string; key: string | null; field: string | null; title?: string; note?: string }
 
-/** The auditor for one cell of the Model View: the same story the Database view tells, opened from there. */
-export function CellAudit({ target }: { target: AuditTarget | null }) {
+/** The auditor for one cell of the Model View. Clicking a reference in its rule, or a line of its tree, follows
+ *  it here in the auditor; the trail above goes back step by step (or Alt+←), without leaving the grid. */
+export function CellAudit({ target: start }: { target: AuditTarget | null }) {
   const { go, session } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
   const fieldInfo = useFields()
+  const [trail, setTrail] = useState<AuditTarget[]>(start ? [start] : [])
+  useEffect(() => { setTrail(start ? [start] : []) }, [start])
+  const target = trail.length ? trail[trail.length - 1] : null
+  const back = (to = trail.length - 2) => { if (to >= 0) setTrail((t) => t.slice(0, to + 1)) }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.altKey && e.key === 'ArrowLeft' && trail.length > 1) { e.preventDefault(); setTrail((t) => t.slice(0, -1)) } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [trail.length])
   const f = target?.field ? fieldInfo(target.entity, target.field) : undefined
   const traced = !!(target?.key && f && f.kind !== 'text' && f.kind !== 'ref')
   const trace = useData<TraceNode>(traced ? `/api/trace?entity=${target!.entity}&field=${f!.name}&key=${encodeURIComponent(target!.key!)}&depth=2` : null)
   const history = useData<{ entries: AuditEntry[] }>(target?.key ? `/api/audit?limit=20&entity=${target.entity}&key=${encodeURIComponent(target.key)}` : null)
   if (!target) return <div className="empty small">Click a cell of the grid to see how it is calculated, what it feeds and who changed it.</div>
   const open = (n: { entity: string; key: string | null; field: string | null }) => go('grid', { entity: n.entity, key: n.key ?? undefined, field: n.field ?? undefined })
+  // A reference to one cell is followed here; a sum over many rows opens them in the Database view.
+  const drill = (n: TraceNode) => {
+    const key = n.key ?? (n.keys?.length === 1 ? n.keys[0] : null)
+    if (!key || !n.field) { open({ entity: n.entity, key: n.keys?.[0] ?? null, field: n.field || null }); return }
+    if (key === target.key && n.entity === target.entity && n.field === target.field) return
+    setTrail((t) => [...t, { entity: n.entity, key, field: n.field }])
+  }
+  const name = (a: AuditTarget) => (a.field ? fieldInfo(a.entity, a.field)?.label ?? a.field : a.title ?? a.key ?? a.entity)
   const t = trace.data
   const v = t?.value
   const u = (x: string) => (x === 'AUD' ? cur : unitLabel(x))
   return (
     <>
+      {trail.length > 1 && (
+        <div className="trail">
+          <button className="btn small" onClick={() => back()} title="Back to the value you came from (Alt+←)"><ArrowLeft size={13} />Back</button>
+          <span className="crumbs">
+            {trail.map((a, i) => (
+              <span key={i}>{i > 0 && <span className="faint"> › </span>}
+                {i === trail.length - 1 ? <b>{name(a)}</b> : <span className="crumb" onClick={() => back(i)} title={`${a.entity}${a.key ? `[${a.key}]` : ''}`}>{name(a)}</span>}
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
       <section>
         <h3>{f ? (f.kind === 'calc' ? 'Calculated value' : f.kind === 'input' ? 'Input' : 'Value') : target.title ?? 'Item'}</h3>
         <div className="muted small">{target.entity}{target.key ? ` · ${target.key}` : ''}</div>
@@ -75,8 +105,8 @@ export function CellAudit({ target }: { target: AuditTarget | null }) {
       {f?.kind === 'calc' && t && (
         <section>
           <h3>How it is calculated</h3>
-          <div className="mono small" style={{ background: '#f9fafb', padding: 8, borderRadius: 6, marginBottom: 8 }}><Formula text={t.rule ?? ''} terms={t.terms} onGo={open} /></div>
-          <TraceTree nodes={t.inputs ?? []} onGo={open} />
+          <div className="formula-box"><Formula structured text={t.rule ?? ''} terms={t.terms} onGo={drill} /></div>
+          <TraceTree nodes={t.inputs ?? []} onGo={drill} />
         </section>
       )}
       {t && (
@@ -84,7 +114,7 @@ export function CellAudit({ target }: { target: AuditTarget | null }) {
           <h3>Used by</h3>
           {(t.used_by ?? []).length === 0 ? <div className="muted small">No rule reads this field.</div> : (t.used_by ?? []).map((x) => {
             const [e, fl] = x.split('.')
-            return <span key={x} className="chip" onClick={() => open({ entity: e, field: fl, key: e === target.entity ? target.key : null })}>{x}</span>
+            return <span key={x} className="chip" onClick={() => drill({ entity: e, field: fl, key: e === target.entity ? target.key : null })}>{x}</span>
           })}
           <div className="muted small" style={{ marginTop: 6 }}>A change here recalculates {t.affects ?? 0} fields.</div>
         </section>

@@ -17,6 +17,9 @@ interface Ctx {
   page: Page
   target: Target | null
   go: (p: Page, t?: Target) => void
+  /** Back to the page (and cell) shown before the last jump; false when there is nothing to go back to. */
+  back: () => boolean
+  canBack: boolean
   refresh: () => Promise<void>
   mutate: <T extends object>(fn: () => Promise<T>, okMessage?: string) => Promise<T | null>
   toast: (msg: string, bad?: boolean) => void
@@ -81,7 +84,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [toast])
 
+  const here = useRef<{ page: Page; target: Target | null }>({ page, target })
+  here.current = { page, target }
+  const hist = useRef<{ page: Page; target: Target | null }[]>([])
+  const [depth, setDepth] = useState(0)
+  const back = useCallback(() => {
+    const h = hist.current.pop()
+    setDepth(hist.current.length)
+    if (!h) return false
+    setPage(h.page)
+    setTarget(h.target)
+    localStorage.setItem('estimator.page', h.page)
+    return true
+  }, [])
   const go = useCallback((p: Page, t?: Target) => {
+    hist.current.push(here.current)
+    if (hist.current.length > 50) hist.current.shift()
+    setDepth(hist.current.length)
     setPage(p)
     localStorage.setItem('estimator.page', p)
     setTarget(t ?? null)
@@ -100,7 +119,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AppCtx.Provider value={{ session, summary, revision, busy, page, target, go, refresh, mutate, toast }}>
+    <AppCtx.Provider value={{ session, summary, revision, busy, page, target, go, back, canBack: depth > 0, refresh, mutate, toast }}>
       {children}
       {toastMsg && (
         <div className={'toast' + (toastMsg.bad ? ' bad' : '')} role="status" onClick={() => setToast(null)}>

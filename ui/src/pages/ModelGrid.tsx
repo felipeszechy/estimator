@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { Calculator, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
+import { ArrowLeft, Calculator, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
@@ -32,7 +32,7 @@ const BLAST = 'blast_period'
 type Show = 'all' | 'input' | 'calc'
 
 export function ModelGrid() {
-  const { target, mutate, session, toast } = useApp()
+  const { target, mutate, session, toast, back: pageBack, canBack } = useApp()
   const schema = useData<EntityInfo[]>('/api/schema')
   const [entity, setEntity] = useState(target?.entity ?? 'Block')
   const [sel, setSel] = useState<{ row: number; col: number }>({ row: 0, col: 0 })
@@ -359,7 +359,7 @@ export function ModelGrid() {
   }
 
   const onKey = (e: KeyboardEvent) => {
-    if (editing !== null) return
+    if (editing !== null || e.altKey) return
     const max = { r: rows.length - 1, c: fields.length - 1 }
     const ctrl = e.ctrlKey || e.metaKey
     const go = (to: { row: number; col: number }, extend: boolean) => {
@@ -438,7 +438,22 @@ export function ModelGrid() {
     if (el) setScroll({ top: el.scrollTop, height: el.clientHeight })
   }, [entity, table.data])
 
-  const traceGo = (n: TraceNode) => {
+  // Each jump from a rule to the cell it reads is remembered, so Back (or Alt+←) returns to where the audit was.
+  const [crumbs, setCrumbs] = useState<{ entity: string; key: string; field: string; label: string }[]>([])
+  const goBack = () => {
+    const last = crumbs[crumbs.length - 1]
+    if (!last) { pageBack(); return }
+    setCrumbs((c) => c.slice(0, -1))
+    traceGo({ entity: last.entity, key: last.key, field: last.field }, false)
+  }
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.altKey && e.key === 'ArrowLeft' && editing === null) { e.preventDefault(); goBack() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  const traceGo = (n: TraceNode, remember = true) => {
+    if (remember && selKey !== null && selField) setCrumbs((c) => [...c.slice(-30), { entity, key: selKey, field: selField.name, label: `${selField.label} · ${selKey}` }])
+    setAnchor(null)
     pending.current = { entity: n.entity, key: n.key ?? n.keys?.[0], field: n.field }
     if (n.entity === entity) {
       const tgt = pending.current
@@ -515,6 +530,9 @@ export function ModelGrid() {
             <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} /></button>
           </div>
           <div className="fbar">
+            {(crumbs.length > 0 || canBack) && (
+              <button className="fback" onClick={goBack} title={crumbs.length ? `Back to ${crumbs[crumbs.length - 1].label} (Alt+←)` : 'Back to the page you came from (Alt+←)'}><ArrowLeft size={14} /></button>
+            )}
             <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
             <div className="fx">fx</div>
             <div className="formula">
@@ -622,6 +640,15 @@ export function ModelGrid() {
         <SidePanel open={auditor} onToggle={toggleAuditor}>
           {selField && selKey !== null && selCell ? (
             <>
+              {crumbs.length > 0 && (
+                <div className="trail">
+                  <button className="btn small" onClick={goBack} title="Back to the value you came from (Alt+←)"><ArrowLeft size={13} />Back</button>
+                  <span className="crumbs">
+                    {crumbs.slice(-3).map((c, i) => <span key={i}><span className="crumb" onClick={() => { const at = crumbs.length - Math.min(3, crumbs.length) + i; setCrumbs(crumbs.slice(0, at)); traceGo({ entity: c.entity, key: c.key, field: c.field }, false) }}>{c.label}</span><span className="faint"> › </span></span>)}
+                    <b>{selField.label}</b>
+                  </span>
+                </div>
+              )}
               <section>
                 <h3>{selField.kind === 'calc' ? 'Calculated value' : selField.kind === 'input' ? 'Input' : selField.kind === 'ref' ? 'Reference' : 'Text'}</h3>
                 <div className="muted small">{info?.label} · {selKey}</div>
@@ -641,7 +668,7 @@ export function ModelGrid() {
               {selField.kind === 'calc' && trace.data && (
                 <section>
                   <h3>How it is calculated</h3>
-                  <div className="mono small" style={{ background: '#f9fafb', padding: 8, borderRadius: 6, marginBottom: 8 }}><Formula text={trace.data.rule ?? ''} terms={trace.data.terms} onGo={traceGo} /></div>
+                  <div className="formula-box"><Formula structured text={trace.data.rule ?? ''} terms={trace.data.terms} onGo={traceGo} /></div>
                   <TraceTree nodes={trace.data.inputs ?? []} onGo={traceGo} />
                 </section>
               )}
@@ -715,29 +742,79 @@ function termTitle(t: FormulaTerm) {
   return `${t.label ?? t.field} = ${v} ${unitLabel(t.unit ?? '')}\n${where}\nClick to go to this cell`
 }
 
-/** A rule with every reference live: hover shows its value, click goes to the cell it comes from. */
-export function Formula({ text, terms, onGo }: { text: string; terms?: FormulaTerm[]; onGo?: (n: TraceNode) => void }) {
+/** Where to break a long rule so it reads as a structure: each argument of a function on its own line. */
+function layout(text: string, from: number): Map<number, string> {
+  const ins = new Map<number, string>()
+  const open: { at: number; depth: number; commas: number[] }[] = []
+  const pad = (d: number) => '\n' + '  '.repeat(d)
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '(') open.push({ at: i, depth: open.length + 1, commas: [] })
+    else if (ch === ',' && open.length) open[open.length - 1].commas.push(i)
+    else if (ch === ')' && open.length) {
+      const g = open.pop()!
+      if (g.commas.length && i - g.at > 34) {
+        ins.set(g.at + 1, pad(g.depth))
+        for (const c of g.commas) ins.set(c + 1, pad(g.depth))
+        ins.set(i, pad(g.depth - 1))
+      }
+    }
+  }
+  return ins
+}
+
+/** A rule with every reference live: hover shows its value, click goes to the cell it comes from.
+ *  Laid out (`structured`), it puts the result on its own line, each argument of a long function on its own
+ *  line and the value of every reference beside it. */
+export function Formula({ text, terms, onGo, structured = false }: { text: string; terms?: FormulaTerm[]; onGo?: (n: TraceNode) => void; structured?: boolean }) {
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
-  if (!terms?.length) return <>{keywords(text, 0)}</>
+  const eq = structured ? text.indexOf(' = ') : -1
+  const body = eq >= 0 ? eq + 3 : 0
+  const ins = structured ? layout(text, body) : new Map<number, string>()
+  // Text between references, with the line breaks of the layout; spaces after a break are dropped.
+  const plain = (a: number, b: number, key: string): ReactNode[] => {
+    if (!structured) return keywords(text.slice(a, b), a)
+    const out: ReactNode[] = []
+    let cut = a
+    // A break may fall right where the next reference starts, so the end of the stretch is looked at too.
+    for (let i = a; i <= b; i++) {
+      const br = ins.get(i)
+      if (br === undefined) continue
+      out.push(...keywords(text.slice(cut, i), cut), <span key={`${key}b${i}`}>{br}</span>)
+      cut = i
+      while (cut < b && text[cut] === ' ') cut++
+      i = Math.max(i, cut - 1)
+    }
+    out.push(...keywords(text.slice(cut, b), cut))
+    return out
+  }
   const out: ReactNode[] = []
   let last = 0
+  if (eq >= 0) {
+    out.push(<div key="head" className="fhead">{text.slice(0, eq)} =</div>)
+    last = body
+  }
+  if (!terms?.length) {
+    out.push(...plain(last, text.length, 'x'))
+    return <>{out}</>
+  }
   for (const t of [...terms].sort((a, b) => a.start - b.start)) {
     if (t.start < last) continue
-    out.push(...keywords(text.slice(last, t.start), last))
+    out.push(...plain(last, t.start, `p${t.start}`))
+    const v = t.count !== undefined ? `${t.count} rows` : typeof t.value === 'number' ? smart(t.value) : t.error ? '#ERROR' : null
     out.push(
       <span key={`t${t.start}`} className={'term' + (t.error ? ' bad' : '')}
         onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ text: termTitle(t), x: r.left, y: r.bottom + 6 }) }}
         onMouseLeave={() => setTip(null)}
         onClick={(e) => { e.stopPropagation(); setTip(null); onGo?.({ entity: t.entity, field: t.field ?? '', key: t.key ?? null, keys: t.keys }) }}>
-        {text.slice(t.start, t.end)}
+        {text.slice(t.start, t.end)}{structured && v !== null && <span className="tval">{v}</span>}
       </span>,
     )
     last = t.end
   }
-  out.push(...keywords(text.slice(last), last))
+  out.push(...plain(last, text.length, 'end'))
   return <>{out}{tip && <div className="termtip" style={{ left: Math.min(tip.x, window.innerWidth - 340), top: tip.y }}>{tip.text}</div>}</>
 }
-
 export function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) => void }) {
   if (!nodes.length) return <div className="muted small">Reads no other values.</div>
   return (
