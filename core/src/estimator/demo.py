@@ -97,6 +97,24 @@ def demo_document() -> dict:
     for item in doc["sor"]:
         item["schedule"] = names.get(item["code"][0], "")
     doc["sor"].sort(key=lambda it: it["code"])
+    # Project identity, water, the discount rate and the ore blocks' dilution and recovery.
+    d["OperatingParameters"][0].update(commodity="Gold", wacc=10, establishment_interest=7.5, personnel_water=180,
+                                       drill_water=12)
+    for e in d["EquipmentModel"]:
+        e["undercarriage"] = "Tracks" if e["group"] in ("Excavator", "Dozer", "Drill") else "Tyres"
+        if e["key"] == "WC50":
+            e["water_per_hour"] = 25_000
+    for b in d["Block"]:
+        b["mine"] = "Granite Ridge"
+        if b["material"].endswith("O"):
+            b.update(dilution=8, recovery=95)
+    d["EquipmentUnit"] = [
+        {"key": "EX250-01", "model": "EX250", "serial": "DEMO-4410", "year": "2019", "hour_meter": 21_450, "owner": "Company"},
+        {"key": "EX250-02", "model": "EX250", "serial": "DEMO-4417", "year": "2021", "hour_meter": 12_300, "owner": "Company"},
+        {"key": "RT136-01", "model": "RT136", "serial": "DEMO-7720", "year": "2018", "hour_meter": 33_900, "owner": "Company"},
+        {"key": "RT136-02", "model": "RT136", "serial": "DEMO-7731", "year": "2020", "hour_meter": 24_100, "owner": "Company"},
+        {"key": "WC50-01", "model": "WC50", "serial": "DEMO-1105", "year": "2017", "hour_meter": 29_800, "owner": "Hire"},
+    ]
     return doc
 
 

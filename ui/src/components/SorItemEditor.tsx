@@ -106,7 +106,7 @@ export function SorItemEditor({ item: initial, index, options, currency, splitBy
     }, 250)
     return () => clearTimeout(t)
   }, [item, split])
-  const blockBased = ['volume', 'wet_mass', 'blasted_volume', 'drill_metres', 'drill_holes', 'explosive_mass', 'loader_hours', 'truck_hours', 'haul_volume'].includes(item.quantity.source)
+  const blockBased = ['volume', 'wet_mass', 'dry_mass', 'rom_ore_volume', 'rom_ore_mass', 'blasted_volume', 'drill_metres', 'drill_holes', 'explosive_mass', 'loader_hours', 'truck_hours', 'haul_volume'].includes(item.quantity.source)
 
   const setCost = (i: number, spec: Record<string, string> | null) => {
     const cost = [...item.cost]

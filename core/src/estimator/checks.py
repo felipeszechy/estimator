@@ -182,6 +182,16 @@ def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> 
     out.append(CheckResult("K19", "No equipment is both support equipment and an indirect cost", WARNING,
                            not twice, f"{len(twice)} indirect items name equipment already in Support Equipment"
                            if twice else "", twice[:20]))
+
+    # The equipment register is optional: only models with registered units are compared with the peak.
+    reg, _ = m.column("EquipmentModel", "registered_units")
+    peak, _ = m.column("EquipmentModel", "peak_units")
+    em = m.tables["EquipmentModel"]
+    short_reg = [em.keys[i] for i in range(em.n) if reg[i] > 0 and reg[i] + 1e-9 < np.ceil(peak[i] - 1e-9)]
+    out.append(CheckResult("K20", "The equipment register holds the peak units of each registered model", INFORMATION,
+                           not short_reg, f"{len(short_reg)} models need more units than the register holds; "
+                           "the rest are to be bought or hired" if short_reg else "",
+                           [f"EquipmentModel.registered_units[{k}]" for k in short_reg[:20]]))
     return out
 
 

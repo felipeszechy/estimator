@@ -16,7 +16,7 @@ import { PickMenu } from '../components/PickMenu'
 const GROUPS: [string, string[]][] = [
   ['Project Settings', ['OperatingParameters', 'ShiftLoss', 'MarkupSet', 'Totals']],
   ['Calendar', ['Period']],
-  ['Resources', ['Labour', 'EquipmentModel', 'MaterialType']],
+  ['Resources', ['Labour', 'EquipmentModel', 'EquipmentUnit', 'MaterialType']],
   ['Load and Haul', ['Fleet', 'FleetAncillary']],
   ['Drill and Blast', ['BlastPattern', 'PatternAccessory', 'PatternDrill', 'PreSplitDesign', 'Explosive', 'BlastAccessory', 'PenetrationRate', 'DrillString', 'DrillStringComponent']],
   ['Mining Schedule', ['Block', 'BlockQuantity']],

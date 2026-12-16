@@ -166,6 +166,15 @@ On the Fleets page, **Each block in every fleet** shows one row per block and on
 
 To have a block, or part of it, worked by another fleet in a given period, set **Fleet** on that line of the Block Quantity table (Model View or Database). Blank means the block's own fleet. That period's hours, cost and fleet totals then come from the chosen fleet's line, and the block's volume stays the same.
 
+## Block density, dilution, water and the equipment register
+
+- **Density and moisture by block.** A block can carry its own **In-situ Dry Density** and **Moisture Content**, from the client's block model. Blank takes the material's. The block's wet density then sets its tonnes, the truck payload limit and the conversion of a client schedule in tonnes; **Dry Mass** is shown beside the wet mass.
+- **Dilution and recovery.** On ore blocks, **Mining Recovery** (blank is 100 %) and **Dilution** give the run of mine ore: volume times recovery plus dilution. The total volume and every cost stay the same; only the split between ore and waste moves. The Indicators show the run of mine ore and its strip ratio beside the in-situ ones, and a Schedule of Rates item can be paid on dry mass or run of mine ore.
+- **Water.** In Operating Parameters, **Water per Person per Day** and **Water per Metre Drilled**; on a water cart model, **Water Delivered per Operating Hour**. Each period shows water for personnel, drilling and water carts, and the Indicators show the total and the litres per bcm.
+- **Present value.** With a **WACC** in Operating Parameters, each period's cost and sell are discounted from the middle of the period, and the Indicators show the margin's net present value. **Interest on Establishment** shows what carrying the establishment cost would cost while it is recovered over the operating months; it is for information and is not added to the cost.
+- **Identification.** Commodity and diesel specific gravity (diesel in tonnes) in Operating Parameters; undercarriage (tyres or tracks) and size class on each equipment model; mine and material code on each block. Mine can filter Model View and the Schedule of Rates.
+- **Equipment register.** The Equipment Unit table (Database, Resources) lists each unit by asset number with its model, serial number, year, hour meter and owner. Each model shows how many units are registered, and check K20 lists the models whose peak on site is more than the register holds.
+
 ## Equipment cost by element
 
 Each equipment model's hourly rate is split into its elements: ownership (hourly, plus fixed monthly ownership), minimum hours, major repairs, maintenance (minors, attachments, oil), GET and tray, tyres or tracks, fuel, operator labour and maintenance labour. GET and tray wear and tyres each have a rate per weathering; older files that put tyres inside the wear rate still work with the tyre fields left blank.
@@ -225,6 +234,7 @@ Give items a Schedule to get a subtotal after each one, in the screen and in the
 | K17 | Every timed cost (establishment, indirect, labour, support) falls in a project period | Blocking |
 | K18 | No operator factor below 1 ÷ utilisation | Warning |
 | K19 | No indirect item names equipment already in Support Equipment | Warning |
+| K20 | The equipment register holds the peak units of each registered model | Information |
 
 Select a listed item in a check to go to it in the Database view.
 

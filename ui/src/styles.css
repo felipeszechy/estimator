@@ -440,7 +440,8 @@ th[data-tip], th { cursor: help; }
 .t.mv thead th .pin { position: sticky; left: 232px; }
 
 /* Overview indicators: four compact tables side by side */
-.ind { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.ind { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.ind .t { width: 100%; }
 .ind .t + .t { border-left: 1px solid var(--line); }
 .ind .t td, .ind .t th { padding: 3px 10px; }
 .t.elm tr.brk td { border-top: 2px solid var(--line); }

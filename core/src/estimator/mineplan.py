@@ -17,7 +17,7 @@ from .engine import Model
 
 # Block attributes that can filter and group the blocks, and where each one is read.
 ATTRIBUTES: dict[str, tuple[str, str]] = {
-    "pit": ("Pit", "Block.pit"), "stage": ("Stage", "Block.stage"), "bench": ("Bench", "Block.bench"),
+    "mine": ("Mine", "Block.mine"), "pit": ("Pit", "Block.pit"), "stage": ("Stage", "Block.stage"), "bench": ("Bench", "Block.bench"),
     "material": ("Material", "Block.material"), "material_class": ("Material Class", "MaterialType.material_class"),
     "weathering": ("Weathering", "MaterialType.weathering"), "destination": ("Destination", "Block.destination"),
     "fleet": ("Fleet", "Block.fleet"), "blast_pattern": ("Blast Pattern", "Block.blast_pattern"),

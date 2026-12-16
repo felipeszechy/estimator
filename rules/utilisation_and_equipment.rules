@@ -108,6 +108,7 @@ EquipmentPeriod.units_owned [] "Units Owned" = running_max(units_on_site, equipm
 EquipmentPeriod.capital_expenditure [AUD] "Capital Expenditure" =
     max(units_owned - previous(units_owned, equipment), 0) * equipment.capital_cost
 EquipmentPeriod.fuel_litres [L] "Diesel" = operating_hours * equipment.fuel_burn
+EquipmentPeriod.water [kL] "Water Spread" = operating_hours * equipment.water_per_hour
 EquipmentPeriod.operator_hours [h] "Operator Hours" = operating_hours * equipment.operator_labour_factor
 EquipmentPeriod.maintenance_hours [h] "Maintenance Labour Hours" = operating_hours * equipment.maintenance_labour_factor
 
@@ -139,6 +140,7 @@ EquipmentPeriod.depreciation [AUD] "Depreciation" =
 
 EquipmentModel.operating_hours [h] "Operating Hours" = sum(EquipmentPeriod.operating_hours by equipment)
 EquipmentModel.peak_units [] "Peak Units on Site" = maximum(EquipmentPeriod.units_on_site by equipment)
+EquipmentModel.registered_units [] "Units in the Equipment Register" = count(EquipmentUnit by model)
 EquipmentModel.fuel_litres [L] "Diesel" = sum(EquipmentPeriod.fuel_litres by equipment)
 
 # Dayworks -------------------------------------------------------------------------------------

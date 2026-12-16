@@ -691,3 +691,64 @@ BlockFleet,loader_hourly_cost,"Loader operating rate plus wear at the block's we
 BlockFleet,truck_hourly_cost,"Truck operating rate plus wear at the block's weathering."
 Block,home,"The line of Block by Fleet for the block's own fleet."
 BlockQuantity,block_fleet,"The line of Block by Fleet for the fleet that works this quantity."
+OperatingParameters,commodity,"Commodity mined (gold, iron ore, lithium...). Shown on the reports; it does not change any figure."
+OperatingParameters,fuel_sg,"Specific gravity of diesel in kg per litre, used to show the diesel used in tonnes. Blank uses 0.84."
+OperatingParameters,wacc,"Discount rate per year for the present values of cost, sell and margin. Each period is discounted from its middle. Blank means no discounting."
+OperatingParameters,establishment_interest,Interest per year on the establishment cost while it is recovered evenly over the operating months. Shown for information as Financing of Establishment; it is not added to the cost.
+OperatingParameters,personnel_water,"Drinking, camp and washing water per person on site per day."
+OperatingParameters,drill_water,"Water used per metre drilled, production and pre-split."
+Totals,dry_mass,Dry tonnes scheduled: volume times each block's dry density.
+Totals,rom_ore_volume,Ore sent to the mill: the ore blocks' volume times recovery plus dilution.
+Totals,rom_ore_mass,Wet tonnes of run of mine ore.
+Totals,rom_waste_volume,"Volume that is not run of mine ore, including the ore lost to waste."
+Totals,rom_strip_ratio,"Run of mine waste over run of mine ore, in bcm."
+Totals,water,"Water for personnel, drilling and water carts over the project."
+Totals,water_per_bcm,Water used per bcm moved.
+Totals,diesel_mass,"Diesel used, in tonnes, at the diesel specific gravity."
+Totals,discounted_cost,Total cost of every period discounted at the WACC.
+Totals,discounted_sell,Sell value of every period discounted at the WACC.
+Totals,net_present_value,Present value of sell less present value of cost: the margin in today's money.
+Totals,establishment_financing,"Interest on the establishment cost while it is recovered evenly over the operating months: cost times rate times years, halved. For information; add an indirect item to charge it."
+Period,presplit_drill_metres,Pre-split metres drilled in the period.
+Period,dry_mass,Dry tonnes scheduled in the period.
+Period,rom_ore_volume,"Run of mine ore volume in the period, after recovery and dilution."
+Period,rom_ore_mass,Run of mine ore wet tonnes in the period.
+Period,rom_waste_volume,Volume in the period that is not run of mine ore.
+Period,personnel_water,Headcount times days times water per person per day.
+Period,drill_water,Production and pre-split metres times water per metre drilled.
+Period,water_cart_water,Water spread by water carts: their operating hours times water per operating hour.
+Period,water,"Water for personnel, drilling and water carts in the period."
+Period,diesel_mass,"Diesel used in the period, in tonnes."
+Period,elapsed_months,Months from the start of the project to the end of this period.
+Period,discount_factor,"Factor that brings the period's money to today at the WACC, taken from the middle of the period."
+Period,discounted_cost,The period's total cost times its discount factor.
+Period,discounted_sell,The period's sell value times its discount factor.
+EquipmentModel,undercarriage,Tyres or tracks. Tells what the Tyres or Tracks rates are for.
+EquipmentModel,capacity_class,"Size class as the fleet list shows it, such as 250 t or 136 t."
+EquipmentModel,water_per_hour,Water a water cart spreads per operating hour. Leave blank for other equipment.
+EquipmentModel,registered_units,"How many units of this model are in the equipment register, to compare with the peak units on site."
+EquipmentUnit,key,Asset number of the unit.
+EquipmentUnit,model,Equipment model of the unit.
+EquipmentUnit,serial,Maker's serial number.
+EquipmentUnit,year,Year the unit was built.
+EquipmentUnit,hour_meter,Hour meter reading when the register was updated.
+EquipmentUnit,owner,"Who owns the unit: the company, a hire company or the client."
+EquipmentUnit,notes,Anything worth knowing about the unit.
+Block,mine,"Mine above the pit, for projects with more than one mine."
+Block,mat_code,Material code as the client's schedule uses it.
+Block,dry_density,"In-situ dry density of this block, from the client's model. Blank takes the material's."
+Block,moisture,Moisture content of this block. Blank takes the material's.
+Block,dilution,"Waste mined with the ore, as a share of the ore block's volume. Only on ore blocks."
+Block,recovery,Share of the ore block sent to the mill; the rest goes to waste. Blank is 100 %.
+Block,dry_density_used,"The block's dry density, or the material's when blank."
+Block,moisture_used,"The block's moisture content, or the material's when blank."
+Block,in_situ_density_wet,Wet density used for the block's tonnes and truck payload: dry density times one plus moisture.
+Block,dry_mass,Dry tonnes of the block.
+Block,recovery_used,"The block's mining recovery, or 100 % when blank."
+Block,rom_factor,"Run of mine ore per bcm of the block: recovery plus dilution on ore blocks, nothing on waste."
+BlockQuantity,dry_mass,Dry tonnes of the line.
+BlockQuantity,rom_ore_volume,Run of mine ore volume of the line.
+BlockQuantity,rom_ore_mass,Run of mine ore wet tonnes of the line.
+BlockQuantity,presplit_drill_metres,"The block's pre-split metres in the period, by its share of the block's volume."
+EquipmentPeriod,water,Water spread in the period: operating hours times water per operating hour.
+Block,rom_ore_volume,"Run of mine ore from the block: its volume times recovery plus dilution on ore blocks."

@@ -1,7 +1,10 @@
 # Results by period and for the project. Every report aggregates from these.
 
 BlockQuantity.share [] "Share of Block" = volume / block.volume
-BlockQuantity.wet_mass [wmt] "Wet Mass" = volume * block.material.in_situ_density_wet
+BlockQuantity.wet_mass [wmt] "Wet Mass" = volume * block.in_situ_density_wet
+BlockQuantity.dry_mass [dmt] "Dry Mass" = volume * block.dry_density_used
+BlockQuantity.rom_ore_volume [bcm] "Run of Mine Ore Volume" = volume * block.rom_factor
+BlockQuantity.rom_ore_mass [wmt] "Run of Mine Ore Wet Mass" = rom_ore_volume * block.in_situ_density_wet
 # Ore and waste, and the volume by weathering, for the summary indicators.
 BlockQuantity.ore_volume [bcm] "Ore Volume" = if(block.material.material_class == "Ore", volume, 0 [bcm])
 BlockQuantity.ore_mass [wmt] "Ore Wet Mass" = if(block.material.material_class == "Ore", wet_mass, 0 [wmt])
@@ -18,6 +21,7 @@ BlockQuantity.main_drill_hours [h] "Drill Hours, Pattern's Drill" = block.main_d
 BlockQuantity.drill_holes [] "Drill Holes" = block.drill_holes * share
 BlockQuantity.explosive_diesel [L] "Diesel in the Explosive" = block.explosive_diesel * share
 BlockQuantity.presplit_drill_hours [h] "Pre-split Drill Hours" = block.presplit_drill_hours * share
+BlockQuantity.presplit_drill_metres [m] "Pre-split Drill Metres" = block.presplit_drill_metres * share
 BlockQuantity.haul_volume [bcm*km] "Volume times Haul Distance" = volume * block.loaded_haul_distance
 BlockQuantity.explosive_mass [kg] "Explosive Mass" = block.explosive_mass * share
 BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = volume * block_fleet.load_and_haul_rate
@@ -45,6 +49,7 @@ Period.wet_mass [wmt] "Wet Mass" = sum(BlockQuantity.wet_mass by period)
 Period.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by period)
 Period.truck_hours [h] "Truck Hours" = sum(BlockQuantity.truck_hours by period)
 Period.drill_metres [m] "Drill Metres" = sum(BlockQuantity.drill_metres by period)
+Period.presplit_drill_metres [m] "Pre-split Drill Metres" = sum(BlockQuantity.presplit_drill_metres by period)
 Period.drill_hours [h] "Drill Hours" = sum(BlockQuantity.drill_hours by period)
 Period.explosive_mass [kg] "Explosive Mass" = sum(BlockQuantity.explosive_mass by period)
 Period.explosive_diesel [L] "Diesel in the Explosive" = sum(BlockQuantity.explosive_diesel by period)
@@ -65,6 +70,22 @@ Period.transitional_volume [bcm] "Transitional Volume" = sum(BlockQuantity.trans
 Period.fresh_volume [bcm] "Fresh Volume" = sum(BlockQuantity.fresh_volume by period)
 Period.operating_months [month] "Operating Months" = if(phase == "Operations", months, 0 [month])
 Period.headcount_months [month] "Headcount Months in Operations" = headcount * operating_months
+Period.dry_mass [dmt] "Dry Mass" = sum(BlockQuantity.dry_mass by period)
+Period.rom_ore_volume [bcm] "Run of Mine Ore Volume" = sum(BlockQuantity.rom_ore_volume by period)
+Period.rom_ore_mass [wmt] "Run of Mine Ore Wet Mass" = sum(BlockQuantity.rom_ore_mass by period)
+Period.rom_waste_volume [bcm] "Run of Mine Waste Volume" = volume - rom_ore_volume
+# Water: drinking and camp water for the people on site, drilling water and what the water carts spread.
+Period.personnel_water [kL] "Water for Personnel" = headcount * days * OperatingParameters.personnel_water
+Period.drill_water [kL] "Water for Drilling" = (drill_metres + presplit_drill_metres) * OperatingParameters.drill_water
+Period.water_cart_water [kL] "Water Spread by Water Carts" = sum(EquipmentPeriod.water by period)
+Period.water [kL] "Water" = personnel_water + drill_water + water_cart_water
+Period.diesel_mass [t] "Diesel Mass" = fuel_litres * OperatingParameters.fuel_sg
+# Discounted at the WACC from the middle of each period; no WACC means no discount.
+Period.elapsed_months [month] "Months to the End of the Period" = running_sum(months, totals)
+Period.discount_factor [] "Discount Factor" =
+    1 / (1 + OperatingParameters.wacc) ^ ((elapsed_months - months / 2) / 12 [month])
+Period.discounted_cost [AUD] "Discounted Cost" = total_cost * discount_factor
+Period.discounted_sell [AUD] "Discounted Sell Value" = sell_value * discount_factor
 Period.equipment_unit_months [month] "Equipment Unit Months in Operations" = equipment_units * operating_months
 Period.labour_hours [h] "Labour Hours" = sum(LabourPeriod.hours by period)
 Period.mandays [d] "Mandays" = sum(LabourPeriod.mandays by period)
@@ -154,6 +175,14 @@ Totals.strip_ratio [] "Strip Ratio (waste / ore, bcm)" = if_error(waste_volume /
 Totals.oxide_volume [bcm] "Oxide Volume" = sum(Period.oxide_volume by totals)
 Totals.transitional_volume [bcm] "Transitional Volume" = sum(Period.transitional_volume by totals)
 Totals.fresh_volume [bcm] "Fresh Volume" = sum(Period.fresh_volume by totals)
+Totals.dry_mass [dmt] "Dry Mass" = sum(Period.dry_mass by totals)
+Totals.rom_ore_volume [bcm] "Run of Mine Ore Volume" = sum(Period.rom_ore_volume by totals)
+Totals.rom_ore_mass [wmt] "Run of Mine Ore Wet Mass" = sum(Period.rom_ore_mass by totals)
+Totals.rom_waste_volume [bcm] "Run of Mine Waste Volume" = sum(Period.rom_waste_volume by totals)
+Totals.rom_strip_ratio [] "Strip Ratio, Run of Mine (waste / ore, bcm)" = if_error(rom_waste_volume / rom_ore_volume, 0)
+Totals.water [kL] "Water" = sum(Period.water by totals)
+Totals.water_per_bcm [L/bcm] "Water per bcm" = if_error(water / volume, 0 [L/bcm])
+Totals.diesel_mass [t] "Diesel Mass" = sum(Period.diesel_mass by totals)
 Totals.diesel_per_bcm [L/bcm] "Diesel per bcm" = if_error(fuel_litres / volume, 0 [L/bcm])
 Totals.diesel_per_wmt [L/wmt] "Diesel per wmt" = if_error(fuel_litres / wet_mass, 0 [L/wmt])
 Totals.operating_months [month] "Operating Months" = sum(Period.operating_months by totals)
@@ -179,6 +208,12 @@ Totals.fixed_cost [AUD] "Fixed Cost" = sum(Period.fixed_cost by totals)
 Totals.variable_cost [AUD] "Variable Cost" = sum(Period.variable_cost by totals)
 Totals.total_cost [AUD] "Total Cost" = sum(Period.total_cost by totals)
 Totals.sell_value [AUD] "Sell Value" = sum(Period.sell_value by totals)
+Totals.discounted_cost [AUD] "Present Value of Cost (WACC)" = sum(Period.discounted_cost by totals)
+Totals.discounted_sell [AUD] "Present Value of Sell (WACC)" = sum(Period.discounted_sell by totals)
+Totals.net_present_value [AUD] "Net Present Value of the Margin (WACC)" = discounted_sell - discounted_cost
+# Carrying the establishment cost while it is recovered evenly over the operating months.
+Totals.establishment_financing [AUD] "Financing of Establishment (for information)" =
+    establishment_cost * OperatingParameters.establishment_interest * operating_months / 12 [month] / 2
 Totals.establishment_and_mobilisation_cost [AUD] "Establishment and Mobilisation Cost" =
     sum(Period.establishment_and_mobilisation_cost by totals)
 Totals.variable_sell [AUD] "Sell Value, Variable" = variable_cost * MarkupSet.variable_sell_factor

@@ -2,7 +2,7 @@
 
 The periods are found in a header row: dates, or labels such as "Jan 2026", "Jan-26", "Q1 2028" or "P5".
 The items are matched to blocks by the column whose values are block keys. Quantities may be in bank cubic
-metres or in wet or dry tonnes; tonnes are turned into volume with the density of each block's material.
+metres or in wet or dry tonnes; tonnes are turned into volume with each block's density (its own, or its material's).
 Items or periods that cannot be matched are reported, never guessed.
 """
 
@@ -119,12 +119,13 @@ def read_schedule(m: Model, data: dict[str, list[dict]], table: list[list], unit
     if best is None:
         raise ValueError("No column of the file holds the block keys of this project: add the blocks first, "
                          "or put their keys in a column of the schedule")
-    density_field = {"wmt": "in_situ_density_wet", "dmt": "in_situ_density_dry"}.get(unit)
+    # Each block's own density and moisture when it has them, otherwise its material's.
+    density_field = {"wmt": "in_situ_density_wet", "dmt": "dry_density_used"}.get(unit)
     density: dict[str, float] = {}
     if density_field:
         for b in blocks.values():
-            d = m.value("MaterialType", density_field, b.get("material"))
-            density[b["key"]] = float(d) if d else float("nan")
+            d = m.value("Block", density_field, b["key"]) if b["key"] in m.tables["Block"].index else None
+            density[b["key"]] = d if isinstance(d, float) and d > 0 else float("nan")
     cells: dict[tuple[str, str], float] = {}
     unmatched, quantity_in, no_density = [], 0.0, set()
     for r in body:

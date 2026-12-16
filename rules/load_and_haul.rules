@@ -86,7 +86,7 @@ BlockFleet.bucket_load_bank [bcm] "Bucket Load, Bank" =
 # C3: every truck limit is converted to bank volume before comparing; never bcm against tonnes.
 BlockFleet.truck_limit [bcm] "Truck Limit" =
     min(fleet.truck.heaped_capacity / (1 + block.material.swell_factor) * 1 [bcm/lcm],
-        fleet.truck.payload / block.material.in_situ_density_wet,
+        fleet.truck.payload / block.in_situ_density_wet,
         fleet.truck.max_bank_volume)
 
 # C9: whole passes, the last one partial; load and load time both follow from them.
@@ -216,7 +216,17 @@ Block.truck_cost [AUD] "Truck Cost" = home.truck_cost
 Block.ancillary_cost [AUD] "Ancillary Equipment Cost" = home.ancillary_cost
 Block.load_and_haul_cost [AUD] "Load and Haul Cost" = home.load_and_haul_cost
 Block.load_and_haul_rate [AUD/bcm] "Load and Haul Cost per bcm" = home.load_and_haul_rate
-Block.wet_mass [wmt] "Wet Mass" = volume * material.in_situ_density_wet
+# A block can carry its own density and moisture (from the client's model); blank takes the material's.
+Block.dry_density_used [dmt/bcm] "In-situ Dry Density Used" = if_error(dry_density, material.in_situ_density_dry)
+Block.moisture_used [%] "Moisture Content Used" = if_error(moisture, material.moisture_content)
+Block.in_situ_density_wet [wmt/bcm] "In-situ Wet Density" = dry_density_used * (1 + moisture_used) * 1 [wmt/dmt]
+Block.wet_mass [wmt] "Wet Mass" = volume * in_situ_density_wet
+Block.dry_mass [dmt] "Dry Mass" = volume * dry_density_used
+# Ore sent to the mill: what is recovered of the ore block plus the waste mined with it (dilution).
+Block.recovery_used [%] "Mining Recovery Used" = if_error(recovery, 100 [%])
+Block.rom_factor [] "Run of Mine Ore per bcm of Ore" =
+    if(material.material_class == "Ore", recovery_used + dilution, 0)
+Block.rom_ore_volume [bcm] "Run of Mine Ore Volume" = volume * rom_factor
 
 # Fleet totals -------------------------------------------------------------
 Fleet.volume [bcm] "Volume" = sum(FleetPeriod.volume by fleet)

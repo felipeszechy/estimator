@@ -81,6 +81,7 @@ SINGLETONS = ("OperatingParameters", "MarkupSet", "Totals")
 PAY_TYPES = ("Salary", "Wages")
 PAY_BASES = ("Yearly", "Monthly", "Weekly", "Daily", "Hourly")
 YES_NO = ("Yes", "No")
+UNDERCARRIAGE = ("Tyres", "Tracks", "")
 WEATHERING = ("Oxide", "Transitional", "Fresh")
 LOSS_BASES = ("Per Shift", "Per Week")
 OWNERSHIP_BASES = ("Variable", "Fixed")
@@ -109,7 +110,13 @@ def schema() -> Schema:
         .input("explosive_loss", "%", "Default Explosive Loss") \
         .input("stemming_loss", "%", "Default Stemming Loss") \
         .optional("blast_consumables_per_hole", "AUD", "Blasting Consumables per Hole") \
-        .input("penetration_slide", "%", "Penetration Rate Slide (lower to higher)", default=50.0)
+        .input("penetration_slide", "%", "Penetration Rate Slide (lower to higher)", default=50.0) \
+        .text("commodity", "Commodity") \
+        .input("fuel_sg", "kg/L", "Diesel Specific Gravity", default=0.84) \
+        .optional("wacc", "%", "WACC (discount rate per year)") \
+        .optional("establishment_interest", "%", "Interest on Establishment (per year)") \
+        .optional("personnel_water", "L/d", "Water per Person per Day") \
+        .optional("drill_water", "L/m", "Water per Metre Drilled")
     # Time lost from every shift or every week (start of shift, meals, blasting, weather...).
     s.entity("ShiftLoss") \
         .ref("parameters", "OperatingParameters") \
@@ -209,6 +216,9 @@ def schema() -> Schema:
         .optional("tyre_transitional", "AUD/h", "Tyres or Tracks, Transitional") \
         .optional("tyre_fresh", "AUD/h", "Tyres or Tracks, Fresh") \
         .text("indirect_weathering", "Weathering for Support Work", WEATHERING) \
+        .text("undercarriage", "Undercarriage", UNDERCARRIAGE) \
+        .text("capacity_class", "Size Class") \
+        .optional("water_per_hour", "L/h", "Water Delivered per Operating Hour") \
         .optional("fuel_burn", "L/h", "Fuel Burn") \
         .input("efficiency", "%", "Job Efficiency") \
         .input("bucket_capacity", "lcm", "Bucket Capacity") \
@@ -222,6 +232,14 @@ def schema() -> Schema:
         .optional("flat_unloaded_speed", "km/h", "Flat Speed, Empty") \
         .optional("ramp_loaded_speed", "km/h", "Ramp Speed, Loaded") \
         .optional("ramp_unloaded_speed", "km/h", "Ramp Speed, Empty")
+    # The equipment register: each unit with its asset number, year and hour meter.
+    s.entity("EquipmentUnit") \
+        .ref("model", "EquipmentModel", "Equipment Model") \
+        .text("serial", "Serial Number") \
+        .text("year", "Year of Manufacture") \
+        .optional("hour_meter", "h", "Hour Meter") \
+        .text("owner", "Owner") \
+        .text("notes", "Notes")
     s.entity("Fleet") \
         .text("name", "Fleet Name") \
         .ref("loader", "EquipmentModel", "Loader Model") \
@@ -354,11 +372,17 @@ def schema() -> Schema:
         .input("drill_string_cost", "AUD/m", "Drill String Cost (without a drill string)")
     s.entity("Block") \
         .ref("totals", "Totals") \
+        .text("mine", "Mine") \
         .text("pit", "Pit") \
         .text("stage", "Stage") \
         .text("bench", "Bench RL") \
         .text("destination", "Destination") \
         .ref("material", "MaterialType", "Material Type") \
+        .text("mat_code", "Material Code") \
+        .input("dry_density", "dmt/bcm", "In-situ Dry Density (blank: the material's)") \
+        .input("moisture", "%", "Moisture Content (blank: the material's)") \
+        .optional("dilution", "%", "Dilution") \
+        .input("recovery", "%", "Mining Recovery", default=100.0) \
         .ref("fleet", "Fleet", "Load and Haul Fleet") \
         .ref("blast_pattern", "BlastPattern", "Blast Pattern") \
         .input("blast_share", "%", "Share Blasted") \

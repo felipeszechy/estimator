@@ -53,6 +53,16 @@ TOTAL_FIELDS = [
     ("drill_holes", "Drill Holes", ""),
     ("explosive_mass", "Explosive Mass", "kg"),
     ("operating_months", "Operating Months", "month"),
+    ("dry_mass", "Scheduled Dry Mass", "dmt"),
+    ("rom_ore_volume", "Run of Mine Ore Volume", "bcm"),
+    ("rom_ore_mass", "Run of Mine Ore Wet Mass", "wmt"),
+    ("rom_strip_ratio", "Strip Ratio, Run of Mine", ""),
+    ("water", "Water", "kL"),
+    ("water_per_bcm", "Water per bcm", "L/bcm"),
+    ("diesel_mass", "Diesel Mass", "t"),
+    ("discounted_sell", "Present Value of Sell (WACC)", "AUD"),
+    ("net_present_value", "Net Present Value of the Margin (WACC)", "AUD"),
+    ("establishment_financing", "Financing of Establishment (for information)", "AUD"),
 ]
 PERIOD_FIELDS = [("volume", "Volume", "bcm"), ("total_cost", "Total Cost", "AUD")]
 

@@ -38,8 +38,8 @@ interface Plan {
 interface Area { id: string; label: string; short?: string; measure: string; groupBy: string; inputs: string[]; calcs: string[]; time: string[] }
 const HAUL_IN = ['loaded_haul_distance', 'unloaded_haul_distance', 'ramp_distance', 'loaded_travel_time', 'unloaded_travel_time', 'other_cycle_time']
 const AREAS: Area[] = [
-  { id: 'overview', label: 'Overview', measure: 'volume', groupBy: 'bench', inputs: [...HAUL_IN, 'blast_share'],
-    calcs: ['volume', 'wet_mass', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate', 'direct_cost'],
+  { id: 'overview', label: 'Overview', measure: 'volume', groupBy: 'bench', inputs: [...HAUL_IN, 'blast_share', 'dry_density', 'moisture', 'dilution', 'recovery'],
+    calcs: ['volume', 'in_situ_density_wet', 'wet_mass', 'dry_mass', 'rom_ore_volume', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate', 'direct_cost'],
     time: ['volume', 'equipment_units', 'headcount', 'variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value'] },
   { id: 'haul', label: 'Load and Haul', short: 'Load & Haul', measure: 'volume', groupBy: 'fleet', inputs: [...HAUL_IN, 'loader_efficiency_override', 'truck_efficiency_override'],
     calcs: ['wet_mass', 'bucket_load', 'passes', 'truck_load', 'load_time', 'loaded_travel_time_used', 'unloaded_travel_time_used', 'equivalent_flat_haul', 'equivalent_flat_haul_ratio', 'truck_cycle_time', 'loader_productivity', 'truck_productivity',

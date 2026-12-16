@@ -239,7 +239,7 @@ def _label_field(m, f) -> str | None:
 
 # Text fields that name a category used for filters, grouping and the Schedule of Rates: a typing error
 # would silently move a cost, so the values in use are offered and a new one must be confirmed.
-CATEGORY_FIELDS = ("pit", "stage", "bench", "destination", "department", "scope", "group", "material_class",
+CATEGORY_FIELDS = ("mine", "pit", "mat_code", "commodity", "owner", "capacity_class", "stage", "bench", "destination", "department", "scope", "group", "material_class",
                    "maker", "kind", "item", "unit", "section", "topic")
 
 

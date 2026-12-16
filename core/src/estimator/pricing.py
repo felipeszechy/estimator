@@ -22,11 +22,11 @@ COST_KIND = {"load_and_haul": "variable", "drill_and_blast": "variable", "miscel
              "labour": "fixed", "indirect": "fixed", "support_equipment": "fixed", "equipment_fixed": "fixed",
              "establishment": "establishment", "equipment_mobilisation": "establishment",
              "equipment_demobilisation": "establishment"}
-QUANTITY_SOURCES = ("volume", "wet_mass", "blasted_volume", "drill_metres", "drill_holes", "explosive_mass",
+QUANTITY_SOURCES = ("volume", "wet_mass", "dry_mass", "rom_ore_volume", "rom_ore_mass", "blasted_volume", "drill_metres", "drill_holes", "explosive_mass",
                     "loader_hours", "truck_hours", "haul_volume", "operating_months", "lump_sum", "misc_quantity",
                     "position_months", "labour_hours", "equipment_hours", "units_mobilised", "units_demobilised",
                     "equipment_months")
-FILTERS = ("scope", "material_class", "weathering", "destination", "fleet", "pit", "stage", "bench", "blast_pattern",
+FILTERS = ("scope", "material_class", "weathering", "destination", "fleet", "mine", "pit", "stage", "bench", "blast_pattern",
            "block", "department", "group", "activity", "position", "equipment", "item", "period")
 # Numeric filters: a range of bench RL, inclusive at both ends.
 RANGES = {"rl_min": ("bench", 1), "rl_max": ("bench", -1)}
@@ -68,6 +68,7 @@ def collect_facts(m: Model) -> dict[str, Facts]:
         "weathering": [t["MaterialType"].texts["weathering"][i] for i in mat_idx],
         "destination": _texts(m, "Block", "destination", bidx),
         "fleet": _texts(m, "Block", "fleet", bidx),
+        "mine": _texts(m, "Block", "mine", bidx),
         "pit": _texts(m, "Block", "pit", bidx),
         "stage": _texts(m, "Block", "stage", bidx),
         "bench": _texts(m, "Block", "bench", bidx),
@@ -77,7 +78,7 @@ def collect_facts(m: Model) -> dict[str, Facts]:
         "scope": [""] * bq.n, "department": [""] * bq.n,
     }
     measures = {k: _col(m, "BlockQuantity", k) for k in
-                ("volume", "wet_mass", "blasted_volume", "drill_metres", "drill_holes", "explosive_mass",
+                ("volume", "wet_mass", "dry_mass", "rom_ore_volume", "rom_ore_mass", "blasted_volume", "drill_metres", "drill_holes", "explosive_mass",
                  "loader_hours", "truck_hours", "haul_volume")}
     facts = {
         "load_and_haul": Facts("load_and_haul", m.column("BlockQuantity", "load_and_haul_cost")[0], block_attrs, measures),
@@ -293,7 +294,7 @@ def build_rates(m: Model, items: list[dict], detail: bool = False) -> tuple[list
     return lines, coverage
 
 
-SPLIT_BY = ("pit", "stage", "bench", "material_class", "weathering", "destination", "fleet", "blast_pattern")
+SPLIT_BY = ("mine", "pit", "stage", "bench", "material_class", "weathering", "destination", "fleet", "blast_pattern")
 
 
 def expand_item(m: Model, item: dict, by: list[str]) -> list[dict]:
@@ -334,7 +335,8 @@ SOURCE_LABELS = {
     "miscellaneous": "Miscellaneous work",
 }
 QUANTITY_LABELS = {
-    "volume": "Volume", "wet_mass": "Wet mass", "blasted_volume": "Blasted volume", "drill_metres": "Drill metres",
+    "volume": "Volume", "wet_mass": "Wet mass", "dry_mass": "Dry mass", "rom_ore_volume": "Run of mine ore volume",
+    "rom_ore_mass": "Run of mine ore wet mass", "blasted_volume": "Blasted volume", "drill_metres": "Drill metres",
     "drill_holes": "Drill holes", "explosive_mass": "Explosive mass", "loader_hours": "Dig (loader) hours",
     "truck_hours": "Truck hours", "haul_volume": "Volume times haul distance (bcm km)",
     "operating_months": "Operating months", "lump_sum": "Lump sum", "misc_quantity": "Miscellaneous work quantity",
@@ -344,13 +346,14 @@ QUANTITY_LABELS = {
 }
 FILTER_LABELS = {
     "scope": "Scope", "material_class": "Material Class", "destination": "Destination", "fleet": "Fleet",
-    "pit": "Pit", "department": "Department", "group": "Group", "activity": "Activity",
+    "mine": "Mine", "pit": "Pit", "department": "Department", "group": "Group", "activity": "Activity",
     "weathering": "Weathering", "stage": "Stage", "bench": "Bench RL", "blast_pattern": "Blast Pattern",
     "block": "Block", "position": "Position", "equipment": "Equipment", "item": "Item", "period": "Period",
     "rl_min": "RL from", "rl_max": "RL to",
 }
 # Which cost facts give each quantity its rows, and so its filters.
-QUANTITY_FACTS = {"volume": "load_and_haul", "wet_mass": "load_and_haul", "blasted_volume": "load_and_haul",
+QUANTITY_FACTS = {"volume": "load_and_haul", "wet_mass": "load_and_haul", "dry_mass": "load_and_haul",
+                  "rom_ore_volume": "load_and_haul", "rom_ore_mass": "load_and_haul", "blasted_volume": "load_and_haul",
                   "drill_metres": "load_and_haul", "drill_holes": "load_and_haul", "explosive_mass": "load_and_haul",
                   "loader_hours": "load_and_haul", "truck_hours": "load_and_haul", "haul_volume": "load_and_haul",
                   "misc_quantity": "miscellaneous", "position_months": "labour", "labour_hours": "labour",

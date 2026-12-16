@@ -159,12 +159,16 @@ function Indicators({ t, cur }: { t: Record<string, number | null>; cur: string 
       ['Ore', `${num((v('ore_volume') ?? 0) / 1e3, 0)} kbcm`, `${num((v('ore_mass') ?? 0) / 1e3, 0)} kwmt`],
       ['Waste', `${num((v('waste_volume') ?? 0) / 1e3, 0)} kbcm`, `${num((v('waste_mass') ?? 0) / 1e3, 0)} kwmt`],
       ['Strip ratio', num(v('strip_ratio'), 2), 'waste / ore, bcm'],
+      ['Run of mine ore', `${num((v('rom_ore_volume') ?? 0) / 1e3, 0)} kbcm`, `${num((v('rom_ore_mass') ?? 0) / 1e3, 0)} kwmt · strip ${num(v('rom_strip_ratio'), 2)}`],
+      ['Dry mass', `${num((v('dry_mass') ?? 0) / 1e3, 0)} kdmt`, `${num((v('wet_mass') ?? 0) / 1e3, 0)} kwmt wet`],
       ['Oxide', pct(v('oxide_volume'), v('volume')), `${num((v('oxide_volume') ?? 0) / 1e3, 0)} kbcm`],
       ['Transitional', pct(v('transitional_volume'), v('volume')), `${num((v('transitional_volume') ?? 0) / 1e3, 0)} kbcm`],
       ['Fresh', pct(v('fresh_volume'), v('volume')), `${num((v('fresh_volume') ?? 0) / 1e3, 0)} kbcm`],
     ]],
     ['Consumption', [
-      ['Diesel', `${num((v('fuel_litres') ?? 0) / 1e6, 2)} ML`, `${num(v('diesel_per_bcm'), 3)} L/bcm · ${num(v('diesel_per_wmt'), 3)} L/wmt`],
+      ['Diesel', `${num((v('fuel_litres') ?? 0) / 1e6, 2)} ML`, `${num(v('diesel_mass'), 0)} t`],
+      ['Diesel per unit', `${num(v('diesel_per_bcm'), 3)} L/bcm`, `${num(v('diesel_per_wmt'), 3)} L/wmt`],
+      ['Water', `${num((v('water') ?? 0) / 1e3, 1)} ML`, `${num(v('water_per_bcm'), 1)} L/bcm`],
       ['Explosive', `${num((v('explosive_mass') ?? 0) / 1e3, 0)} t`, `${num(v('drill_holes'), 0)} holes`],
     ]],
     ['People and equipment', [
@@ -178,6 +182,8 @@ function Indicators({ t, cur }: { t: Record<string, number | null>; cur: string 
       ['Variable', money(v('variable_sell'), cur, true), pct(v('variable_sell'), v('sell_value'))],
       ['Fixed', money(v('fixed_sell'), cur, true), pct(v('fixed_sell'), v('sell_value'))],
       ['Establishment', money(v('establishment_sell'), cur, true), pct(v('establishment_sell'), v('sell_value'))],
+      ['Margin NPV', money(v('net_present_value'), cur, true), 'at the WACC'],
+      ['Establishment financing', money(v('establishment_financing'), cur, true), 'for information'],
     ]],
   ]
   return (
