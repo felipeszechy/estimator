@@ -135,6 +135,14 @@ Two slim bars sit above the grid; the grid takes the rest of the window, with it
 
 One page for drilling and blasting: the blast patterns and pre-split designs with their main inputs and results (powder factor, drill yield, explosive and accessories cost per bcm, drill cost per metre, cost per square metre of wall), and below them the blocks that use them with drilling and blasting by period. Click a pattern or design to show only its blocks; double-click to edit it in the Database view. The table below, grouped by blast pattern, can show blasted volume, drill metres, drill and pre-split hours, explosives or drill and blast cost by period.
 
+### Catalogues, components and more drills
+
+Explosives, accessories and penetration rates each have a catalogue (the buttons at the top of the Drill and Blast page). A pattern that names a catalogue explosive takes its density and price; one that names a penetration rate line takes the rate for its weathering, with the line's modifier. Accessories from the catalogue go in Accessories per Pattern, as units per hole, on top of those typed on the pattern.
+
+Explosive and stemming losses add to what is bought. When the client supplies the explosive, set Explosive Supplied by to Client: it is still loaded and reported, with its diesel, but costs nothing, and the pattern shows its price with and without explosive. Charging labour per hole and drilling labour per metre are there for crews priced by the hole or the metre.
+
+Each pattern shows its cost per hole and per bcm by component: drilling, explosive, accessories, stemming and labour, plus the design ratios to burden and holes per drill hour. To put more than one drill on a pattern, add lines in More Drills with each drill's share of the metres and its penetration rate; the pattern's own drill does the rest, and each drill's hours go to its own equipment schedule.
+
 ## Schedules
 
 Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Database view. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.

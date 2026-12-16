@@ -15,23 +15,31 @@ def _col(m, ent, f):
 
 
 def _drill_machine_cost(m):
-    """Drill hours times the drill's hourly rate (base plus wear), for patterns and pre-split."""
+    """Drill metres times the machine cost per metre (base rate plus wear, every drill), patterns and pre-split."""
     b = m.tables["Block"].refs
-    base = _col(m, "EquipmentModel", "base_operating_rate")
-    p_drill, s_drill = m.tables["BlastPattern"].refs["drill"], m.tables["PreSplitDesign"].refs["drill"]
-    p_wear, s_wear = _col(m, "BlastPattern", "drill_wear_rate"), _col(m, "PreSplitDesign", "drill_wear_rate")
-    h, hs = _col(m, "Block", "drill_hours"), _col(m, "Block", "presplit_drill_hours")
+    p_rate = _col(m, "BlastPattern", "machine_cost_per_metre")
+    s_rate = _col(m, "PreSplitDesign", "machine_cost_per_metre")
+    dm, sm = _col(m, "Block", "drill_metres"), _col(m, "Block", "presplit_drill_metres")
     total = 0.0
     for i in range(m.tables["Block"].n):
         p, s = b["blast_pattern"][i], b["presplit_design"][i]
-        if h[i] and p >= 0:
-            total += h[i] * (base[p_drill[p]] + p_wear[p])
-        if hs[i] and s >= 0:
-            total += hs[i] * (base[s_drill[s]] + s_wear[s])
+        if dm[i] and p >= 0:
+            total += dm[i] * p_rate[p]
+        if sm[i] and s >= 0:
+            total += sm[i] * s_rate[s]
     return total
 
 
-@pytest.mark.parametrize("doc", [sample_project, demo_document], ids=["sample", "demo"])
+def _two_drills():
+    doc = sample_project()
+    d = doc["data"]
+    second = dict(next(e for e in d["EquipmentModel"] if e["key"] == "DR165"), key="DR140", description="Second drill")
+    d["EquipmentModel"].append(second)
+    d["PatternDrill"] = [{"key": "PD1", "pattern": "BP-FR", "drill": "DR140", "share": 40, "penetration_rate": 18}]
+    return doc
+
+
+@pytest.mark.parametrize("doc", [sample_project, demo_document, _two_drills], ids=["sample", "demo", "two drills"])
 def test_elements_reconcile_with_activity_costs(doc):
     m = load_project(build_model(), doc()["data"])
     t = lambda f: float(_col(m, "Totals", f)[0])  # noqa: E731

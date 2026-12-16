@@ -47,6 +47,29 @@ def demo_document() -> dict:
                 p = periods[min(start + j, len(periods) - 1)]
                 d["BlockQuantity"].append({"key": f"{key}|{p['key']}|{j}", "block": key, "period": p["key"],
                                            "volume": round(total / 3, 1)})
+    # Drill and blast catalogues, at the same density, price and rates as the patterns, so they read the same.
+    d["Explosive"] = [
+        {"key": "ANFO", "description": "ANFO, dry holes", "explosive_class": "ANFO", "density": 0.85, "price": 0.95,
+         "diesel_per_tonne": 66, "supplier": "Explosives supplier"},
+        {"key": "HANFO-115", "description": "Heavy ANFO 30/70", "explosive_class": "HANFO", "density": 1.15, "price": 1.05,
+         "diesel_per_tonne": 47, "supplier": "Explosives supplier"},
+        {"key": "HANFO-120", "description": "Heavy ANFO 50/50", "explosive_class": "HANFO", "density": 1.20, "price": 1.05,
+         "diesel_per_tonne": 34, "supplier": "Explosives supplier"},
+        {"key": "EMUL-125", "description": "Gassed emulsion, wet holes", "explosive_class": "Emulsion", "density": 1.25,
+         "price": 1.05, "diesel_per_tonne": 20, "supplier": "Explosives supplier"},
+        {"key": "PKG-PS", "description": "Packaged pre-split product", "explosive_class": "Packaged", "density": 1.15,
+         "price": 4.20, "supplier": "Explosives supplier"},
+    ]
+    d["BlastAccessory"] = [
+        {"key": "BST-400", "description": "Cast booster 400 g", "kind": "Booster", "price": 9.80},
+        {"key": "DHD-500", "description": "Downhole delay 500 ms", "kind": "Downhole Delay", "price": 11.20},
+        {"key": "TLD-42", "description": "Surface delay 42 ms", "kind": "Surface Delay", "price": 6.40},
+        {"key": "LIL", "description": "Lead-in line, per shot", "kind": "Lead-in Line", "price": 85.0},
+    ]
+    d["PenetrationRate"] = [{"key": "DR165-GR", "description": "165 mm rotary in granite", "drill": "DR165", "rock": "Granite",
+                             "bit_size": 165, "rate_oxide": 42, "rate_transitional": 33, "rate_fresh": 24}]
+    for bp, ex in (("BP-OX", "HANFO-115"), ("BP-TR", "HANFO-120"), ("BP-FR", "EMUL-125")):
+        next(r for r in d["BlastPattern"] if r["key"] == bp).update(explosive=ex, explosive_supply="Contractor", penetration="DR165-GR")
     last = periods[-1]["number"]
     d["Labour"] += [
         labour_row("HSE", "Health and Safety Advisor", "Management", "Salary", 155_000, headcount=1, start=-1,

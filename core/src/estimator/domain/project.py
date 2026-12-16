@@ -33,6 +33,7 @@ CROSS = {
     "FleetPeriod": ("fleet", "Fleet", "period", "Period"),
     "PatternPeriod": ("pattern", "BlastPattern", "period", "Period"),
     "PreSplitPeriod": ("design", "PreSplitDesign", "period", "Period"),
+    "PatternDrillPeriod": ("item", "PatternDrill", "period", "Period"),
     "FleetAncillaryPeriod": ("item", "FleetAncillary", "period", "Period"),
     "SupportEquipmentPeriod": ("item", "SupportEquipment", "period", "Period"),
     "MiscActivityPeriod": ("activity", "MiscActivity", "period", "Period"),
@@ -50,6 +51,7 @@ DERIVED_REFS: dict[str, dict[str, tuple]] = {
     "MiscQuantity": {"activity_period": ("self", "activity")},
     "FleetPeriod": {"loader_period": ("via", "fleet", "loader"), "truck_period": ("via", "fleet", "truck")},
     "PatternPeriod": {"drill_period": ("via", "pattern", "drill")},
+    "PatternDrillPeriod": {"pattern_period": ("via", "item", "pattern"), "equipment_period": ("via", "item", "drill")},
     "PreSplitPeriod": {"drill_period": ("via", "design", "drill")},
     "FleetAncillaryPeriod": {"fleet_period": ("via", "item", "fleet"), "equipment_period": ("via", "item", "equipment")},
     "SupportEquipmentPeriod": {"equipment_period": ("via", "item", "equipment")},
@@ -78,6 +80,9 @@ OWNERSHIP_BASES = ("Variable", "Fixed")
 DEMOBILISATION = ("End of Project", "When Not Required")
 CONDITIONS = ("New", "Used", "Hired")
 RESPONSIBILITY = ("S", "I", "S/I", "X", "")
+EXPLOSIVE_CLASSES = ("ANFO", "HANFO", "Emulsion", "Packaged", "Other")
+ACCESSORY_KINDS = ("Booster", "Downhole Delay", "Surface Delay", "Lead-in Line", "Initiator", "Other")
+SUPPLY = ("Contractor", "Client")
 # On Cost: sell = cost x (1 + margin), as the estimating spreadsheets do. On Sell: margin is a share of the sell price.
 MARGIN_BASES = ("On Cost", "On Sell")
 INDIRECT_BASES = ("Per Month", "Per Manday", "Per Camp Manday", "Per Person per Month")
@@ -235,11 +240,41 @@ def schema() -> Schema:
         .input("life_oxide", "m", "Life in Oxide") \
         .input("life_transitional", "m", "Life in Transitional") \
         .input("life_fresh", "m", "Life in Fresh")
+    # Catalogues shared by every pattern: bulk and packaged explosives, initiating accessories and
+    # penetration rates by rock and bit, as in the Materials and Drilling sheets.
+    s.entity("Explosive") \
+        .text("description", "Description") \
+        .text("explosive_class", "Class", EXPLOSIVE_CLASSES) \
+        .input("density", "g/cm**3", "Density (SG)") \
+        .input("price", "AUD/kg", "Price") \
+        .optional("diesel_per_tonne", "L/t", "Diesel in the Explosive") \
+        .text("supplier", "Supplier")
+    s.entity("BlastAccessory") \
+        .text("description", "Description") \
+        .text("kind", "Kind", ACCESSORY_KINDS) \
+        .input("price", "AUD", "Unit Price") \
+        .text("supplier", "Supplier")
+    s.entity("PenetrationRate") \
+        .text("description", "Description") \
+        .ref("drill", "EquipmentModel", "Drill Model") \
+        .text("rock", "Rock") \
+        .optional("bit_size", "mm", "Bit Size") \
+        .input("rate_oxide", "m/h", "Penetration Rate, Oxide") \
+        .input("rate_transitional", "m/h", "Penetration Rate, Transitional") \
+        .input("rate_fresh", "m/h", "Penetration Rate, Fresh") \
+        .optional("modifier", "%", "Modifier")
     s.entity("BlastPattern") \
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
         .ref("drill_string", "DrillString", "Drill String") \
         .text("weathering", "Weathering", WEATHERING) \
+        .ref("explosive", "Explosive", "Explosive (catalogue)") \
+        .text("explosive_supply", "Explosive Supplied by", SUPPLY) \
+        .ref("penetration", "PenetrationRate", "Penetration Rate (table)") \
+        .optional("explosive_loss", "%", "Explosive Loss") \
+        .optional("stemming_loss", "%", "Stemming Loss") \
+        .optional("charging_labour_per_hole", "AUD", "Charging Labour per Hole") \
+        .optional("drilling_labour_per_metre", "AUD/m", "Drilling Labour per Metre") \
         .input("hole_diameter", "mm", "Hole Diameter") \
         .input("burden", "m", "Burden") \
         .input("spacing", "m", "Spacing") \
@@ -260,12 +295,27 @@ def schema() -> Schema:
         .optional("accessories_per_hole", "AUD", "Other Accessories per Hole") \
         .input("penetration_rate", "m/h", "Penetration Rate") \
         .input("drill_string_cost", "AUD/m", "Drill String Cost (without a drill string)")
+    # Accessories from the catalogue, by count per hole, on top of those typed on the pattern.
+    s.entity("PatternAccessory") \
+        .ref("pattern", "BlastPattern", "Blast Pattern") \
+        .ref("accessory", "BlastAccessory", "Accessory") \
+        .input("per_hole", "", "Units per Hole")
+    # More drills on one pattern: each takes a share of the metres at its own penetration rate.
+    s.entity("PatternDrill") \
+        .ref("pattern", "BlastPattern", "Blast Pattern") \
+        .ref("drill", "EquipmentModel", "Drill Model") \
+        .input("share", "%", "Share of Metres") \
+        .input("penetration_rate", "m/h", "Penetration Rate")
     # Pre-split: a line of closely spaced, lightly charged holes along the final wall.
     s.entity("PreSplitDesign") \
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
         .ref("drill_string", "DrillString", "Drill String") \
         .text("weathering", "Weathering", WEATHERING) \
+        .ref("explosive", "Explosive", "Packaged Explosive (catalogue)") \
+        .text("explosive_supply", "Explosive Supplied by", SUPPLY) \
+        .ref("penetration", "PenetrationRate", "Penetration Rate (table)") \
+        .optional("explosive_loss", "%", "Explosive Loss") \
         .input("hole_diameter", "mm", "Hole Diameter") \
         .input("hole_angle", "deg", "Hole Angle from Horizontal", default=90.0) \
         .input("spacing", "m", "Spacing") \

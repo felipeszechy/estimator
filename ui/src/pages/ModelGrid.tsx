@@ -18,7 +18,7 @@ const GROUPS: [string, string[]][] = [
   ['Calendar', ['Period']],
   ['Resources', ['Labour', 'EquipmentModel', 'MaterialType']],
   ['Load and Haul', ['Fleet', 'FleetAncillary']],
-  ['Drill and Blast', ['BlastPattern', 'DrillString', 'DrillStringComponent', 'PreSplitDesign']],
+  ['Drill and Blast', ['BlastPattern', 'PatternAccessory', 'PatternDrill', 'PreSplitDesign', 'Explosive', 'BlastAccessory', 'PenetrationRate', 'DrillString', 'DrillStringComponent']],
   ['Mining Schedule', ['Block', 'BlockQuantity']],
   ['Support and Other Work', ['SupportEquipment', 'MiscActivity', 'MiscActivityEquipment', 'MiscQuantity']],
   ['Overheads', ['IndirectItem', 'EstablishmentItem']],
