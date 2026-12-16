@@ -52,17 +52,23 @@ export function Rates() {
               {data.lines.map((l, i) => (
                 <tr key={l.code}>
                   <td className="mono">{l.code}</td>
-                  <td>{l.description}{l.error && <div className="small up">{l.error}</div>}</td>
+                  <td className="nowrap">{l.description}{l.error && <div className="small up">{l.error}</div>}</td>
                   <td>{l.unit}</td>
                   <td className="num">{num(l.quantity, 0)}</td>
                   <td className="num">{money(l.cost, cur)}</td>
                   <td className="num">{num(l.cost_rate, 2)}</td>
                   <td className="num"><b>{num(l.sell_rate, 2)}</b></td>
                   <td className="num">{money(l.amount, cur)}</td>
-                  <td className="small muted" style={{ maxWidth: 280 }}>
-                    {(data.items[i]?.cost ?? []).map((c, j) => <div key={j}>{describe(c)}</div>)}
-                    <div>per {describe(data.items[i]?.quantity ?? {})}</div>
-                  </td>
+                  {(() => {
+                    // One line per item: the first cost source, how many more, and the quantity; the whole mapping on hover.
+                    const costs = (data.items[i]?.cost ?? []).map((c) => describe(c))
+                    const per = `per ${describe(data.items[i]?.quantity ?? {})}`
+                    return (
+                      <td className="small muted" style={{ maxWidth: 380, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={[...costs, per].join('\n')}>
+                        {costs[0] ?? ''}{costs.length > 1 && <b> +{costs.length - 1}</b>} · {per}
+                      </td>
+                    )
+                  })()}
                   <td>{!ro && <button className="btn small" title="Edit mapping" disabled={!options} onClick={() => setEdit({ index: i, item: data.items[i] })}><Pencil size={13} /></button>}</td>
                 </tr>
               ))}

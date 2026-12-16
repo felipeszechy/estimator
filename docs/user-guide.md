@@ -91,6 +91,10 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 - **Operators and maintainers** follow the equipment hours: the Manning Schedule shows them by period, rounded up to whole people where the Labour row says so. Their cost is already in the equipment rates; only the people added by rounding up are charged again. Headcount includes relief for leave (× (1 + leave loading)), so mandays, flights and camp count the people covering leave. A blank operator factor means 1 ÷ utilisation.
 - **Indirects** each have a basis: **Per Month** (monthly cost × months), **Per Manday** (unit rate × mandays), **Per Camp Manday** (unit rate × camp mandays) or **Per Person per Month** (unit rate × headcount × months), so camp, messing and per-person items follow manning.
 
+## Screen space
+
+Every screen is laid out to show as many values as fit. The **«** arrow beside the Estimator name folds the menu to icons (hover an icon for its name); **»** opens it again. In the Database view the list of tables folds away the same way, and the auditor on the right folds to a thin strip with its arrow. Each choice is remembered the next time Estimator opens.
+
 ## Model View
 
 The Model View lays the estimate out in one grid, as the engineer reads it, using the same tables as the Database view: a change typed in either one recalculates everything and shows in both.

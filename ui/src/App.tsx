@@ -1,6 +1,6 @@
-import { BarChart3, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
+import { BarChart3, ChevronsLeft, ChevronsRight, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { money } from './format'
 import type { Page } from './state'
@@ -21,24 +21,27 @@ import { TipLayer } from './components/Tips'
 import { DrillBlast } from './pages/DrillBlast'
 
 const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
-  { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} />, group: 'Estimate' },
-  { id: 'settings', label: 'Project and Calendar', icon: <Settings2 size={18} />, group: 'Estimate' },
-  { id: 'mineplan', label: 'Model View', icon: <Layers size={18} />, group: 'Estimate' },
-  { id: 'grid', label: 'Database', icon: <Table2 size={18} />, group: 'Estimate' },
-  { id: 'drillblast', label: 'Drill and Blast', icon: <Bomb size={18} />, group: 'Estimate' },
-  { id: 'fleets', label: 'Fleets', icon: <Truck size={18} />, group: 'Estimate' },
-  { id: 'schedules', label: 'Schedules', icon: <CalendarRange size={18} />, group: 'Estimate' },
-  { id: 'rates', label: 'Rate Builder', icon: <DollarSign size={18} />, group: 'Estimate' },
-  { id: 'checks', label: 'Checks', icon: <ClipboardCheck size={18} />, group: 'Review' },
-  { id: 'sensitivity', label: 'Sensitivity', icon: <BarChart3 size={18} />, group: 'Review' },
-  { id: 'versions', label: 'Versions', icon: <GitCompare size={18} />, group: 'Review' },
-  { id: 'audit', label: 'Audit Trail', icon: <History size={18} />, group: 'Review' },
+  { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={17} />, group: 'Estimate' },
+  { id: 'settings', label: 'Project and Calendar', icon: <Settings2 size={17} />, group: 'Estimate' },
+  { id: 'mineplan', label: 'Model View', icon: <Layers size={17} />, group: 'Estimate' },
+  { id: 'grid', label: 'Database', icon: <Table2 size={17} />, group: 'Estimate' },
+  { id: 'drillblast', label: 'Drill and Blast', icon: <Bomb size={17} />, group: 'Estimate' },
+  { id: 'fleets', label: 'Fleets', icon: <Truck size={17} />, group: 'Estimate' },
+  { id: 'schedules', label: 'Schedules', icon: <CalendarRange size={17} />, group: 'Estimate' },
+  { id: 'rates', label: 'Rate Builder', icon: <DollarSign size={17} />, group: 'Estimate' },
+  { id: 'checks', label: 'Checks', icon: <ClipboardCheck size={17} />, group: 'Review' },
+  { id: 'sensitivity', label: 'Sensitivity', icon: <BarChart3 size={17} />, group: 'Review' },
+  { id: 'versions', label: 'Versions', icon: <GitCompare size={17} />, group: 'Review' },
+  { id: 'audit', label: 'Audit Trail', icon: <History size={17} />, group: 'Review' },
 ]
 
 export function App() {
   const { session, summary, page, go, busy, mutate, toast } = useApp()
   const readOnly = session?.project?.read_only ?? true
   const waiting = useRef<boolean | null>(null)
+  // The menu folds to icons to give the pages the width; remembered between sessions.
+  const [folded, setFolded] = useState(() => localStorage.getItem('estimator.nav') === 'folded')
+  const fold = () => setFolded((f) => { localStorage.setItem('estimator.nav', f ? 'open' : 'folded'); return !f })
   const undo = useCallback((redo: boolean) => {
     const label = redo ? summary?.history?.redo : summary?.history?.undo
     if (readOnly) return
@@ -78,10 +81,12 @@ export function App() {
   return (
     <div className="shell">
       <TipLayer />
-      <nav className="nav" aria-label="Main">
-        <div className="brand"><Mountain size={26} color="#F59E0B" /><span>Estimator</span></div>
+      <nav className={'nav' + (folded ? ' folded' : '')} aria-label="Main">
+        <div className="brand"><Mountain size={22} color="#F59E0B" /><span>Estimator</span>
+          <button className="fold" onClick={fold} title={folded ? 'Show the menu names' : 'Fold the menu to icons, to give the page more width'}>{folded ? <ChevronsRight size={15} /> : <ChevronsLeft size={15} />}</button>
+        </div>
         {PAGES.map((x) => {
-          const head = x.group !== lastGroup ? <div className="section">{x.group}</div> : null
+          const head = x.group !== lastGroup ? <><div className="section">{x.group}</div>{lastGroup && <div className="section-line" />}</> : null
           lastGroup = x.group
           return (
             <div key={x.id}>

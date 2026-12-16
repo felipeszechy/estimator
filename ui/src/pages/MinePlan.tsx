@@ -212,7 +212,7 @@ export function MinePlan({ view: preset = MINE_PLAN }: { view?: PlanView }) {
             <span>{data.measure.label}: <b>{fmt(shownTotal, unit, cur)}</b> {unit === 'AUD' ? cur : unitLabel(unit)}{allTotal ? ` · ${num((shownTotal / allTotal) * 100, 1)}% of all blocks` : ''}</span>
             {editable && <span>Click a period cell to type a new value; the whole estimate recalculates at once.</span>}
           </div>
-          <Chart option={option} className="chart" />
+          <Chart option={option} className="chart short" />
         </Card>
 
         <Card pad={false}>

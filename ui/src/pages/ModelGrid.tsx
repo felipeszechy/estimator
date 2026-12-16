@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
+import { Calculator, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
@@ -107,6 +107,8 @@ export function ModelGrid() {
   const trace = useData<TraceNode>(selKey && selField && selField.kind !== 'text' && selField.kind !== 'ref' ? `/api/trace?entity=${entity}&field=${selField.name}&key=${encodeURIComponent(selKey)}&depth=2` : null)
   const history = useData<{ entries: AuditEntry[] }>(selKey ? `/api/audit?limit=20&entity=${entity}&key=${encodeURIComponent(selKey)}` : null)
   const [auditor, toggleAuditor] = useAuditor()
+  const [tablesOpen, setTablesOpen] = useState(() => localStorage.getItem('estimator.tables') !== 'folded')
+  const foldTables = () => setTablesOpen((o) => { localStorage.setItem('estimator.tables', o ? 'folded' : 'open'); return !o })
   const precedents = useMemo(() => {
     const s = new Set<string>()
     for (const n of trace.data?.inputs ?? []) if (n.entity === entity && n.key === selKey) s.add(n.field)
@@ -459,7 +461,9 @@ export function ModelGrid() {
   return (
     <div className="page fill">
       <div className="mg">
-        <aside className="mg-tables" aria-label="Tables">
+        {!tablesOpen && <button className="side-rail left" onClick={foldTables} title="Show the list of tables"><ChevronRight size={15} /><span>{info?.label ?? 'Tables'}</span></button>}
+        {tablesOpen && <aside className="mg-tables" aria-label="Tables">
+          <div className="row" style={{ padding: '2px 4px 0 8px' }}><span className="small muted grow">Tables</span><button className="btn small icon" onClick={foldTables} title="Fold the list of tables away, to give the grid more width"><ChevronLeft size={14} /></button></div>
           {GROUPS.map(([g, names]) => (
             <div key={g}>
               <div className="grp">{g}</div>
@@ -479,34 +483,34 @@ export function ModelGrid() {
               {e.label}<span className="n">{e.rows}</span>
             </button>
           ))}
-        </aside>
+        </aside>}
         <div className="mg-centre">
-          <div className="row" style={{ padding: '8px 12px', background: '#fff', borderBottom: '1px solid var(--line)' }}>
+          <div className="row" style={{ padding: '4px 10px', gap: 8, background: '#fff', borderBottom: '1px solid var(--line)', flexWrap: 'nowrap' }}>
             <strong>{info?.label}</strong>
-            <span className="muted small">{table.data?.total_rows ?? 0} rows · {fields.length} columns</span>
+            <span className="muted small nowrap">{table.data?.total_rows ?? 0} rows · {fields.length} columns</span>
             <span className="grow" />
             <div className="row" style={{ gap: 4 }}>
               {(['all', 'input', 'calc'] as Show[]).map((s) => (
                 <button key={s} className={'btn small' + (show === s ? ' primary' : '')} onClick={() => setShow(s)}>
-                  {s === 'all' ? 'All columns' : s === 'input' ? 'Inputs' : 'Calculated'}
+                  {s === 'all' ? 'All' : s === 'input' ? 'Inputs' : 'Calculated'}
                 </button>
               ))}
             </div>
             {!info?.singleton && (
               <label className="row" style={{ gap: 4 }}><Search size={14} className="muted" />
-                <input className="input" style={{ width: 160, padding: '4px 8px' }} placeholder="Find a key" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <input className="input" style={{ width: 130, padding: '3px 7px' }} placeholder="Find a key" value={filter} onChange={(e) => setFilter(e.target.value)} />
               </label>
             )}
             {!readOnly && info && !info.singleton && !info.generated && (
               <>
-                <button className="btn small" onClick={addRow}><Plus size={14} />Add row</button>
-                <button className="btn small danger" onClick={deleteRow} disabled={!selKey}><Trash2 size={14} />Delete row</button>
-                <button className="btn small" onClick={() => fileInput.current?.click()} title="Import rows from Excel or CSV"><Upload size={14} />Import</button>
+                <button className="btn small icon" onClick={addRow} title="Add row"><Plus size={14} /></button>
+                <button className="btn small icon danger" onClick={deleteRow} disabled={!selKey} title="Delete the selected rows"><Trash2 size={14} /></button>
+                <button className="btn small" onClick={() => fileInput.current?.click()} title="Import rows from Excel or CSV"><Upload size={14} /></button>
                 <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv,.txt" style={{ display: 'none' }} onChange={(e) => void pickFile(e.target.files?.[0])} />
-                {entity === 'Block' && <HaulageImport />}
+                {entity === 'Block' && <HaulageImport compact />}
               </>
             )}
-            <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} />Export</button>
+            <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} /></button>
           </div>
           <div className="fbar">
             <div className="ref" title={selKey ?? ''}>{selKey !== null && selField ? `${entity}[${selKey}].${selField.name}` : ''}</div>
@@ -607,10 +611,10 @@ export function ModelGrid() {
             <span><i style={{ background: 'var(--calc)' }} />Calculated</span>
             <span><i style={{ background: 'var(--override)' }} />Override</span>
             <span><i style={{ background: 'var(--bad-soft)' }} />Error</span>
-            <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 2px #12b76a' }} />Feeds the selected cell</span>
+            <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 2px #12b76a' }} />Feeds selected</span>
             <span className="grow" />
             {multi ? <RangeStats values={(() => { const out: number[] = []; for (let r = rng.r0; r <= rng.r1; r++) for (let c = rng.c0; c <= rng.c1; c++) { const f = fields[c]; const v = f ? cell(r, f).v : null; if (typeof v === 'number') out.push(v) } return out })()} cells={(rng.r1 - rng.r0 + 1) * (rng.c1 - rng.c0 + 1)} />
-              : <span title="Shift+arrows or drag to select a range · Ctrl+C, Ctrl+X, Ctrl+V · Delete clears · Ctrl+arrows jump · Ctrl+Page Up/Down change table · Alt+↓ opens a list">Enter edits · Enter on a calculated cell overrides it · Delete clears (or removes an override) · Ctrl+C / Ctrl+V copy and paste</span>}
+              : <span title="Shift+arrows or drag to select a range · Ctrl+C, Ctrl+X, Ctrl+V · Delete clears · Ctrl+arrows jump · Ctrl+Page Up/Down change table · Alt+↓ opens a list · Enter on a calculated cell overrides it · Delete clears (or removes an override)"className="nowrap">Enter edits · Enter on a calculated cell overrides · Ctrl+C / Ctrl+V</span>}
           </div>
         </div>
         <SidePanel open={auditor} onToggle={toggleAuditor}>

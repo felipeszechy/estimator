@@ -48,7 +48,7 @@ function Designs({ entity, title, cols, pick, chosen }: { entity: string; title:
             {data.keys.map((k, i) => (
               <tr key={k} className={'click' + (chosen === k ? ' chosen' : '')} onClick={() => pick(chosen === k ? '' : k)} onDoubleClick={() => go('grid', { entity, key: k })}>
                 <td className="mono nowrap">{k}</td>
-                <td>{data.columns.description?.values[i] ?? ''}</td>
+                <td className="nowrap">{data.columns.description?.values[i] ?? ''}</td>
                 {cols.map(([c, , d]) => <td key={c} className={c === 'weathering' || c === 'drill' ? '' : 'num'}>{cell(c, i, d)}</td>)}
               </tr>
             ))}

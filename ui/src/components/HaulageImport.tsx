@@ -25,7 +25,7 @@ const FIELD: Record<string, string> = {
 }
 
 /** Read travel times and distances from a haulage simulation export into the blocks. */
-export function HaulageImport() {
+export function HaulageImport({ compact = false }: { compact?: boolean } = {}) {
   const { mutate, session } = useApp()
   const input = useRef<HTMLInputElement>(null)
   const [p, setP] = useState<Pending | null>(null)
@@ -56,7 +56,7 @@ export function HaulageImport() {
   const r = p?.result
   return (
     <>
-      <button className="btn small" disabled={readOnly} onClick={() => input.current?.click()} title="Excel or CSV export of a haulage simulation"><Route size={14} />Import haulage simulation</button>
+      <button className="btn small" disabled={readOnly} onClick={() => input.current?.click()} title="Import haulage simulation: Excel or CSV export of a haulage simulation"><Route size={14} />{!compact && 'Import haulage simulation'}</button>
       <input ref={input} type="file" accept=".xlsx,.xlsm,.csv,.txt" style={{ display: 'none' }} onChange={(e) => void pick(e.target.files?.[0])} />
       {p && (
         <Modal title={`Haulage simulation: ${p.filename}`} onClose={() => setP(null)} onOk={run} okLabel={r ? `Update ${r.blocks_matched} blocks` : 'Update'} okDisabled={!r || r.change_count === 0}>

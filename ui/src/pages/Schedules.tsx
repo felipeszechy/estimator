@@ -96,7 +96,7 @@ function Matrix({ name, currency }: { name: string; currency: string }) {
           </label>
           <label className="row small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Show rows with no values</label>
         </div>
-        <Chart option={option} className="chart" />
+        <Chart option={option} className="chart short" />
       </Card>
       <Card pad={false}>
         <div style={{ overflow: 'auto', maxHeight: 'calc(100vh - 520px)', minHeight: 240 }}>
@@ -111,7 +111,7 @@ function Matrix({ name, currency }: { name: string; currency: string }) {
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.key}>
-                  <td className="stick" title={r.key}><div>{r.label}</div><div className="small faint">{r.group}</div></td>
+                  <td className="stick nowrap" title={r.key}>{r.label} <span className="small faint">{r.group}</span></td>
                   {r.values.map((v, c) => (
                     <td key={c} className={'num click' + (r.errors.includes(c) ? ' up' : '') + (v ? '' : ' faint')} onClick={() => open(r.key, data.periods[c].key)}>
                       {r.errors.includes(c) ? '#ERROR' : v ? fmt(v, data.unit, currency) : '–'}

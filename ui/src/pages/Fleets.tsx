@@ -50,7 +50,7 @@ export function Fleets() {
             <Card key={f.key} title={<span className="row"><Truck size={16} />{f.name || f.key}</span>}
               hint={<span className="row">{eq[f.loader]?.description ?? f.loader}<ArrowRight size={12} />{eq[f.truck]?.description ?? f.truck}</span>}
               actions={<button className="btn small" onClick={() => go('grid', { entity: 'Fleet', key: f.key })}>Edit fleet</button>}>
-              <div className="grid-cards" style={{ marginBottom: 14 }}>
+              <div className="minis">
                 <Mini label="Volume" value={`${num((n('volume') ?? 0) / 1e6, 2)} Mbcm`} />
                 <Mini label="Blocks" value={num(n('blocks'))} />
                 <Mini label="Loader Hours" value={num(n('loader_hours'))} />
@@ -59,7 +59,7 @@ export function Fleets() {
                 <Mini label="Cost per bcm" value={`${cur} ${num(n('cost_per_bcm'), 2)}`} />
                 <Mini label="Trucks Allowed" value={`${num(n('min_trucks'))} to ${num(max)}`} />
               </div>
-              <Chart option={option} className="chart" onClick={(p) => {
+              <Chart option={option} className="chart short" onClick={(p) => {
                 const name = (p as { name?: string }).name
                 if (name) go('grid', { entity: 'Block', key: name, field: 'trucks_required' })
               }} />
@@ -94,9 +94,9 @@ export function Fleets() {
 
 function Mini({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 12px' }}>
+    <div style={{ background: '#f9fafb', borderRadius: 7, padding: '6px 10px' }}>
       <div className="small muted">{label}</div>
-      <div style={{ fontWeight: 650, fontSize: 16, marginTop: 2 }}>{value}</div>
+      <div style={{ fontWeight: 650, fontSize: 14.5, marginTop: 1 }}>{value}</div>
     </div>
   )
 }
