@@ -31,7 +31,7 @@ from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
 from .mineplan import build_mine_plan
-from .pricing import build_rates, mapping_options, preview_item
+from .pricing import RF_INDICES, SPLIT_BY, build_rates, expand_item, mapping_options, preview_item
 from .results import summary
 from .sample import sample_project
 from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
@@ -173,6 +173,11 @@ class SensitivityIn(BaseModel):
 class SorPreviewIn(BaseModel):
     item: dict
     index: int = -1
+
+
+class SorExpandIn(BaseModel):
+    item: dict
+    by: list[str]
 
 
 class SorIn(BaseModel):
@@ -605,8 +610,16 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     @app.get("/api/rates")
     def rates(s: State = Depends(auth)):
         p = s.require()
-        lines, cov = build_rates(p.model, p.sor())
-        return {"lines": [ln.__dict__ for ln in lines], "coverage": cov, "items": p.sor()}
+        lines, cov = build_rates(p.model, p.sor(), detail=True)
+        pt = p.model.tables["Period"]
+        return _clean({"lines": [ln.__dict__ for ln in lines], "coverage": cov, "items": p.sor(),
+                       "periods": {"keys": pt.keys, "labels": pt.texts["label"]}, "indices": list(RF_INDICES),
+                       "split_by": list(SPLIT_BY)})
+
+    @app.post("/api/sor/expand")
+    def sor_expand(body: SorExpandIn, s: State = Depends(auth)):
+        """The lines one item would become, split by the chosen block attributes (not saved)."""
+        return {"items": expand_item(s.require().model, body.item, body.by)}
 
     @app.get("/api/sor/options")
     def sor_options(s: State = Depends(auth)):
@@ -940,14 +953,36 @@ def export_workbook(p: Project) -> bytes:
                 cell.number_format = fmt
         ws.freeze_panes = "A2"
 
-    lines, _ = build_rates(p.model, p.sor())
+    lines, _ = build_rates(p.model, p.sor(), detail=True)
     meta = p.meta
+    # Items in the client's order, with a subtotal after each schedule, as the client forms show them.
+    rows, sched = [], None
+    for i, ln in enumerate(lines):
+        if ln.schedule != sched:
+            sched = ln.schedule
+            if sched:
+                rows.append([sched])
+        mt = ln.metrics or {}
+        rows.append([ln.code, ln.description, ln.unit, _f(ln.quantity), _f(ln.cost_rate), _f(ln.sell_rate), _f(ln.amount),
+                     _f(mt.get("haul_distance")), _f(mt.get("dig_rate")), ln.error])
+        nxt = lines[i + 1].schedule if i + 1 < len(lines) else None
+        if sched and nxt != sched:
+            rows.append(["", f"Subtotal {sched}", "", None, None, None,
+                         sum(_f(x.amount) or 0 for x in lines if x.schedule == sched)])
+    rows += [[], ["", "Total", "", None, None, None, sum(_f(ln.amount) or 0 for ln in lines)]]
     sheet(wb.active, "Schedule of Rates",
-          ["Item", "Description", "Unit", "Quantity", "Cost Rate", "Sell Rate", "Amount", "Note"],
-          [[ln.code, ln.description, ln.unit, _f(ln.quantity), _f(ln.cost_rate), _f(ln.sell_rate), _f(ln.amount),
-            ln.error] for ln in lines] + [[], ["", "Total", "", None, None, None,
-                                                sum(_f(ln.amount) or 0 for ln in lines)]],
-          [10, 48, 8, 16, 14, 14, 18, 30], {"D": "#,##0.00", "E": "#,##0.00", "F": "#,##0.00", "G": "#,##0"})
+          ["Item", "Description", "Unit", "Quantity", "Cost Rate", "Sell Rate", "Amount", "Haul Distance (km)",
+           "Dig Rate (bcm/h)", "Note"], rows,
+          [10, 48, 8, 16, 14, 14, 18, 12, 12, 30],
+          {"D": "#,##0.00", "E": "#,##0.00", "F": "#,##0.00", "G": "#,##0", "H": "0.00", "I": "#,##0"})
+    pt = p.model.tables["Period"]
+    sheet(wb.create_sheet(), "Cash Flow", ["Item", "Description", "Schedule", *pt.texts["label"], "Total"],
+          [[ln.code, ln.description, ln.schedule, *[_f(ln.by_period.get(k)) for k in pt.keys], _f(ln.amount)]
+           for ln in lines], [10, 40, 14, *[12] * pt.n, 16],
+          {get_column_letter(c): "#,##0" for c in range(4, pt.n + 5)})
+    sheet(wb.create_sheet(), "Rise and Fall", ["Item", "Description", *[i.title() for i in RF_INDICES]],
+          [[ln.code, ln.description, *[_f(ln.rise_and_fall.get(i)) for i in RF_INDICES]] for ln in lines],
+          [10, 48, *[12] * len(RF_INDICES)], {get_column_letter(c): "0.0%" for c in range(3, len(RF_INDICES) + 3)})
     res = summary(p.model, p.sor())
     from .results import TOTAL_FIELDS
     sheet(wb.create_sheet(), "Summary", ["Measure", "Value", "Unit"],

@@ -91,6 +91,12 @@ def demo_document() -> dict:
             for c in item["cost"]:
                 c["fleet"] = "F1,F2"
             item["quantity"]["fleet"] = "F1,F2"
+    # Client schedules, in the client's order, so the Rate Builder shows a subtotal for each.
+    names = {"A": "Schedule A, Mobilisation", "B": "Schedule B, Drill and Blast", "C": "Schedule C, Load and Haul",
+             "D": "Schedule D, Fixed Monthly", "E": "Schedule E, Civil Works"}
+    for item in doc["sor"]:
+        item["schedule"] = names.get(item["code"][0], "")
+    doc["sor"].sort(key=lambda it: it["code"])
     return doc
 
 

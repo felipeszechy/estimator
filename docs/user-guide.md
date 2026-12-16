@@ -186,6 +186,14 @@ The markup set has one margin, and may also have a margin for variable cost (loa
 
 The Overview shows the indicators of the spreadsheet Summary: ore and waste in bcm and wet tonnes, strip ratio, oxide, transitional and fresh, diesel per bcm and per wet tonne, explosive and holes, average and peak headcount and equipment over the operating months, cost and sell per wet tonne and per bcm, and the sell value split into variable, fixed and establishment.
 
+### Client forms: lines by combination, schedules, cash flow and rise and fall
+
+An item can be narrowed by pit, stage, bench, an RL range (from and to, both included), material class, weathering, destination, fleet, blast pattern, block, position, equipment, item or period. Besides volume, wet mass and blasted volume it can be paid on drill metres, drill holes, explosive mass, dig (loader) hours, truck hours, bcm km, position months, labour hours, equipment hours, units mobilised or demobilised (each) and equipment months.
+
+To build a client form that lists load and haul by pit, stage, bench, material and destination, edit one item and choose Split into one line per combination: it becomes one line per combination that has scheduled volume, numbered after it, and the total does not change. Lines paid on block quantities show their haul distance and dig rate.
+
+Give items a Schedule to get a subtotal after each one, in the screen and in the Excel export. Cash flow shows the sell value of each schedule (or item) by period, and Rise and fall the weight of labour, fuel, parts, explosives, materials, other and constant in the cost of each item, read from the cost by element and area. The export has both as sheets.
+
 ## Checks
 
 | Code | Check | Severity |

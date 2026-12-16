@@ -4,7 +4,7 @@ import { api } from '../api'
 import { money, num } from '../format'
 import { Modal } from './ui'
 
-export interface SorItem { code: string; description?: string; unit?: string; cost: Record<string, string>[]; quantity: Record<string, string> }
+export interface SorItem { code: string; description?: string; unit?: string; schedule?: string; cost: Record<string, string>[]; quantity: Record<string, string> }
 interface SourceOption { source: string; label: string; total?: number; filters: Record<string, string[]> }
 export interface MappingOptions { cost: SourceOption[]; quantity: SourceOption[]; filter_labels: Record<string, string> }
 interface Preview {
@@ -20,7 +20,7 @@ const split = (v?: string) => (v ?? '').split(',').map((x) => x.trim()).filter(B
 // Filters of one source: each filter is a set of values; a row matches when its attribute is any of them.
 function Filters({ spec, option, labels, onChange }: { spec: Record<string, string>; option?: SourceOption; labels: Record<string, string>; onChange: (s: Record<string, string>) => void }) {
   const available = option?.filters ?? {}
-  const used = Object.keys(spec).filter((k) => k !== 'source')
+  const used = Object.keys(spec).filter((k) => k !== 'source' && k !== 'rl_min' && k !== 'rl_max')
   const addable = Object.keys(available).filter((k) => !used.includes(k))
   const set = (k: string, values: string[]) => {
     const next = { ...spec }
@@ -49,6 +49,17 @@ function Filters({ spec, option, labels, onChange }: { spec: Record<string, stri
           </div>
         )
       })}
+      {'bench' in available && (
+        <div className="line">
+          <span className="flabel">RL range</span>
+          <input className="input" style={{ width: 80 }} placeholder="from" value={spec.rl_min ?? ''}
+            onChange={(e) => { const n = { ...spec }; if (e.target.value) n.rl_min = e.target.value; else delete n.rl_min; onChange(n) }} />
+          <span className="small muted">to</span>
+          <input className="input" style={{ width: 80 }} placeholder="to" value={spec.rl_max ?? ''}
+            onChange={(e) => { const n = { ...spec }; if (e.target.value) n.rl_max = e.target.value; else delete n.rl_max; onChange(n) }} />
+          <span className="small muted">bench RL, both ends included</span>
+        </div>
+      )}
       {addable.length > 0 && (
         <div className="line">
           <span className="flabel">{used.length ? 'Narrow further' : 'All rows; narrow by'}</span>
@@ -62,10 +73,14 @@ function Filters({ spec, option, labels, onChange }: { spec: Record<string, stri
   )
 }
 
-export function SorItemEditor({ item: initial, index, options, currency, onClose, onSave }: {
-  item: SorItem; index: number; options: MappingOptions; currency: string
-  onClose: () => void; onSave: (item: SorItem, reason: string) => void
+const SPLIT_LABELS: Record<string, string> = { pit: 'Pit', stage: 'Stage', bench: 'Bench RL', material_class: 'Material Class', weathering: 'Weathering', destination: 'Destination', fleet: 'Fleet', blast_pattern: 'Blast Pattern' }
+
+export function SorItemEditor({ item: initial, index, options, currency, splitBy, onClose, onSave }: {
+  item: SorItem; index: number; options: MappingOptions; currency: string; splitBy: string[]
+  onClose: () => void; onSave: (items: SorItem[], reason: string) => void
 }) {
+  const [split, setSplit] = useState<string[]>([])
+  const [lines, setLines] = useState<SorItem[] | null>(null)
   const [item, setItem] = useState<SorItem>(initial)
   const [reason, setReason] = useState('')
   const [asText, setAsText] = useState<string | null>(null)
@@ -83,6 +98,15 @@ export function SorItemEditor({ item: initial, index, options, currency, onClose
     }, 250)
     return () => clearTimeout(t)
   }, [item, index])
+
+  useEffect(() => {
+    if (!split.length) { setLines(null); return }
+    const t = setTimeout(() => {
+      api.post<{ items: SorItem[] }>('/api/sor/expand', { item, by: split }).then((r) => setLines(r.items)).catch(() => setLines(null))
+    }, 250)
+    return () => clearTimeout(t)
+  }, [item, split])
+  const blockBased = ['volume', 'wet_mass', 'blasted_volume', 'drill_metres', 'drill_holes', 'explosive_mass', 'loader_hours', 'truck_hours', 'haul_volume'].includes(item.quantity.source)
 
   const setCost = (i: number, spec: Record<string, string> | null) => {
     const cost = [...item.cost]
@@ -110,13 +134,14 @@ export function SorItemEditor({ item: initial, index, options, currency, onClose
   }
 
   return (
-    <Modal wide title={`Schedule of Rates item ${item.code}`} onClose={onClose} okLabel="Save item" okDisabled={!item.code.trim() || item.cost.length === 0}
-      onOk={() => { if (applyText()) onSave(item, reason) }}>
-      <div className="line" style={{ display: 'grid', gridTemplateColumns: '120px 1fr 100px', gap: 8 }}>
+    <Modal wide title={`Schedule of Rates item ${item.code}`} onClose={onClose} okLabel={lines && lines.length > 1 ? `Save as ${lines.length} lines` : 'Save item'} okDisabled={!item.code.trim() || item.cost.length === 0}
+      onOk={() => { if (applyText()) onSave(lines && lines.length > 1 ? lines : [item], reason) }}>
+      <div className="line" style={{ display: 'grid', gridTemplateColumns: '120px 1fr 100px 160px', gap: 8 }}>
         <label className="field">Item<input className="input mono" value={item.code} onChange={(e) => setItem({ ...item, code: e.target.value })} /></label>
         <label className="field">Description<input className="input" value={item.description ?? ''} onChange={(e) => setItem({ ...item, description: e.target.value })} /></label>
         <label className="field">Unit<input className="input" list="sor-units" value={item.unit ?? ''} onChange={(e) => setItem({ ...item, unit: e.target.value })} />
           <datalist id="sor-units">{SOR_UNITS.map((u) => <option key={u} value={u} />)}</datalist></label>
+        <label className="field">Schedule<input className="input" value={item.schedule ?? ''} placeholder="e.g. Sch 2.4" onChange={(e) => setItem({ ...item, schedule: e.target.value || undefined })} /></label>
       </div>
 
       {asText === null ? (
@@ -169,6 +194,18 @@ export function SorItemEditor({ item: initial, index, options, currency, onClose
         </button>
       </div>
 
+      {blockBased && asText === null && (
+        <>
+          <div className="small muted">Split into one line per combination, as client forms list load and haul</div>
+          <div className="line">
+            {splitBy.map((k) => (
+              <button key={k} className={`toggle${split.includes(k) ? ' on' : ''}`}
+                onClick={() => setSplit(split.includes(k) ? split.filter((x) => x !== k) : [...split, k])}>{SPLIT_LABELS[k] ?? k}</button>
+            ))}
+            {lines && lines.length > 1 && <span className="small">{lines.length} lines: {lines.slice(0, 3).map((l) => l.code).join(', ')}{lines.length > 3 ? '…' : ''}</span>}
+          </div>
+        </>
+      )}
       <div className="small muted">With this item as it stands</div>
       {preview && (
         <div className="map-preview">
