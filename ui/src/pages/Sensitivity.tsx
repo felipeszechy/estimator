@@ -1,5 +1,5 @@
-import { Play } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Play, Square } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Chart } from '../components/Chart'
 import { Card } from '../components/ui'
@@ -27,6 +27,9 @@ export function Sensitivity() {
   const [seed, setSeed] = useState(1)
   const [result, setResult] = useState<{ tab: Tab; data: Tornado | Spider | Mc; revision: number } | null>(null)
   const [running, setRunning] = useState(false)
+  // A Monte Carlo simulation runs in the background: how far it has gone, and a way to stop it.
+  const [job, setJob] = useState<{ id: string; done: number; runs: number; left: number | null } | null>(null)
+  const stopJob = useRef<string | null>(null)
 
   useEffect(() => {
     if (meta.data && drivers.length === 0) setDrivers(meta.data.drivers.map((d) => ({ ...d, low: -10, high: 10, most_likely: 0, on: true })))
@@ -36,15 +39,32 @@ export function Sensitivity() {
     setRunning(true)
     try {
       const body = { output_entity: 'Totals', output_field: output, runs, seed, drivers: drivers.filter((d) => d.on).map(({ on: _on, ...d }) => d) }
-      const path = t === 'tornado' ? '/api/sensitivity/tornado' : t === 'spider' ? '/api/sensitivity/spider' : '/api/sensitivity/monte-carlo'
+      if (t === 'mc') {
+        const { id } = await api.post<{ id: string }>('/api/sensitivity/monte-carlo/start', body)
+        stopJob.current = id
+        setJob({ id, done: 0, runs, left: null })
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 400))
+          const st = await api.get<{ state: string; done: number; runs: number; seconds_left: number | null; result: Mc | null; error: string | null }>(`/api/sensitivity/jobs/${id}`)
+          setJob({ id, done: st.done, runs: st.runs, left: st.seconds_left })
+          if (st.state === 'done' && st.result) { setResult({ tab: t, data: st.result, revision }); break }
+          if (st.state === 'stopped') { toast('Simulation stopped'); break }
+          if (st.state === 'failed') { toast(st.error ?? 'The simulation failed', true); break }
+        }
+        return
+      }
+      const path = t === 'tornado' ? '/api/sensitivity/tornado' : '/api/sensitivity/spider'
       const data = await api.post<Tornado | Spider | Mc>(path, body)
       setResult({ tab: t, data, revision })
     } catch (e) {
       toast(String(e), true)
     } finally {
       setRunning(false)
+      setJob(null)
+      stopJob.current = null
     }
   }
+  const stop = () => { if (stopJob.current) void api.post(`/api/sensitivity/jobs/${stopJob.current}/stop`) }
   const outLabel = meta.data?.outputs.find((o) => o.field === output)?.label ?? output
   const stale = result && result.revision !== revision
   const isMoney = !output.includes('volume') && !output.includes('mass') && !output.includes('hours') && !output.includes('headcount')
@@ -111,7 +131,13 @@ export function Sensitivity() {
           <div className="stack">
             <Card title={tab === 'mc' ? `${outLabel}: probability` : `${outLabel}: what moves it most`}
               hint={stale ? 'Inputs changed since this run: run again' : result ? `base ${fmt(result.tab === 'mc' ? mcOut?.base ?? 0 : (result.data as Tornado).base)}` : 'Run to see the result'}
-              actions={<button className="btn small primary" disabled={running} onClick={() => run()}><Play size={13} />{running ? 'Running…' : 'Run'}</button>}>
+              actions={job ? (
+                <span className="row" style={{ gap: 8 }}>
+                  <progress max={job.runs} value={job.done} style={{ width: 140 }} />
+                  <span className="small nowrap">{job.done} of {job.runs} runs{job.left !== null ? ` · about ${Math.ceil(job.left)} s left` : ''}</span>
+                  <button className="btn small" onClick={stop}><Square size={12} />Stop</button>
+                </span>
+              ) : <button className="btn small primary" disabled={running} onClick={() => run()}><Play size={13} />{running ? 'Running…' : 'Run'}</button>}>
               {result?.tab === tab && tab !== 'mc' && chart && <Chart option={chart} className="chart tall" />}
               {result?.tab === tab && tab === 'mc' && hist && <Chart option={hist} className="chart tall" />}
               {(!result || result.tab !== tab) && <div className="empty">Choose the drivers and ranges on the right, then run.</div>}

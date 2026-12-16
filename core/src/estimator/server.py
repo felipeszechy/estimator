@@ -37,7 +37,7 @@ from .pricing import RF_INDICES, SPLIT_BY, build_rates, expand_item, mapping_opt
 from .results import summary
 from .sample import sample_project
 from .schedules import build_schedule, dayworks_rows, schedule_names, schedules_workbook
-from .sensitivity import Driver, default_drivers, monte_carlo, spider, tornado
+from .sensitivity import Cancelled, Driver, default_drivers, monte_carlo, prepare, spider, tornado
 from .store import LockedError, Project, ProjectError, parse_number
 
 ACRONYMS = {"sor": "SoR", "bcm": "bcm", "lcm": "lcm", "wmt": "wmt", "id": "ID", "it": "IT", "rom": "ROM"}
@@ -885,6 +885,62 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         outputs = [("Totals", "total_cost"), (body.output_entity, body.output_field)]
         outputs = list(dict.fromkeys(outputs))
         return _clean(monte_carlo(p.model, _drivers(p, body), outputs, runs=body.runs, seed=body.seed))
+
+    # A simulation runs in the background on its own copy of the model, so the project stays usable,
+    # and reports how far it has gone; it can be stopped.
+    jobs: dict[str, dict] = {}
+
+    @app.post("/api/sensitivity/monte-carlo/start")
+    def start_mc(body: SensitivityIn, s: State = Depends(auth)):
+        import threading
+
+        p = s.require()
+        outputs = list(dict.fromkeys([("Totals", "total_cost"), (body.output_entity, body.output_field)]))
+        drivers = _drivers(p, body)
+        if not 10 <= body.runs <= 20_000:
+            raise HTTPException(400, "Runs must be between 10 and 20,000")
+        for j in [x for x, v in jobs.items() if v["state"] != "running"]:
+            jobs.pop(j)
+        for v in jobs.values():
+            v["stop"] = True
+        job = {"id": secrets.token_hex(6), "state": "running", "done": 0, "runs": body.runs, "stop": False,
+               "result": None, "error": None, "started": time.time()}
+        jobs[job["id"]] = job
+        copy_ = prepare(p.model)
+        model = p.model
+
+        def work():
+            def tick(done: int) -> bool:
+                job["done"] = done
+                return not job["stop"]
+            try:
+                job["result"] = _clean(monte_carlo(model, drivers, outputs, runs=body.runs, seed=body.seed,
+                                                   progress=tick, start=copy_))
+                job["state"] = "done"
+            except Cancelled:
+                job["state"] = "stopped"
+            except Exception as exc:
+                job["state"] = "failed"
+                job["error"] = str(exc)
+
+        threading.Thread(target=work, daemon=True).start()
+        return {"id": job["id"]}
+
+    @app.get("/api/sensitivity/jobs/{job_id}")
+    def job_status(job_id: str, s: State = Depends(auth)):
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "No such simulation")
+        took = time.time() - job["started"]
+        left = took / job["done"] * (job["runs"] - job["done"]) if job["done"] else None
+        return {k: job[k] for k in ("id", "state", "done", "runs", "result", "error")} | {"seconds_left": left}
+
+    @app.post("/api/sensitivity/jobs/{job_id}/stop")
+    def job_stop(job_id: str, s: State = Depends(auth)):
+        job = jobs.get(job_id)
+        if job is not None:
+            job["stop"] = True
+        return {"ok": True}
 
     @app.post("/api/import/{entity}")
     def import_rows(entity: str, body: ImportIn, s: State = Depends(auth)):

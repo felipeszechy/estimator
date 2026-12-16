@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import pairwise
 
 import numpy as np
 
@@ -506,20 +507,32 @@ class Model:
             order = np.argsort(groups, kind="stable")  # rows of a group keep their order
             if fn == "remaining_max":  # the largest value from this row to the last row of its group
                 order = order[::-1]
-            run_v, run_e, last_g = 0.0, 0, None
-            prev_v, prev_e = 0.0, 0
-            for i in order:
-                g = groups[i]
-                if g != last_g:
-                    run_v, run_e, prev_v, prev_e, last_g = (0.0 if fn == "running_sum" else -np.inf), 0, 0.0, 0, g
+            # Each group in one go with numpy (the rows of a group are a run in this order), not row by row.
+            gs = groups[order]
+            vs = np.asarray(v, dtype=float)[order]
+            es = np.asarray(e, dtype=np.int32)[order]
+            m = len(order)
+            if m:
+                start = np.r_[True, gs[1:] != gs[:-1]]
+                pos = np.arange(m)
+                bounds = np.r_[np.nonzero(start)[0], m]
                 if fn == "previous":
-                    out_v[i], out_e[i] = prev_v, prev_e
-                    prev_v, prev_e = v[i], e[i]
-                    continue
-                if e[i] and not run_e:
-                    run_e = e[i]
-                run_v = run_v + v[i] if fn == "running_sum" else max(run_v, v[i])
-                out_v[i], out_e[i] = run_v, run_e
+                    res_v = np.where(start, 0.0, np.r_[0.0, vs[:-1]])
+                    res_e = np.where(start, 0, np.r_[0, es[:-1]])
+                else:
+                    res_v = np.empty(m)
+                    seen = np.empty(m, dtype=np.int64)
+                    epos = np.where(es != 0, pos, m)
+                    for a0, a1 in pairwise(bounds):
+                        if fn == "running_sum":
+                            res_v[a0:a1] = np.cumsum(vs[a0:a1])
+                        else:
+                            res_v[a0:a1] = np.fmax.accumulate(np.r_[-np.inf, vs[a0:a1]])[1:]
+                        # The first error met in the group so far is carried on.
+                        seen[a0:a1] = np.minimum.accumulate(epos[a0:a1])
+                    res_e = np.where(seen < m, es[np.minimum(seen, m - 1)], 0)
+                out_v[order] = res_v
+                out_e[order] = res_e
             return out_v, out_e
         if k == "fn":
             name = c.payload

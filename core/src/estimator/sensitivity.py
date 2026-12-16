@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -151,9 +152,17 @@ def _triangular_ppf(u: np.ndarray, a: float, c: float, b: float) -> np.ndarray:
     return np.where(u < fc, a + np.sqrt(u * (b - a) * (c - a)), b - np.sqrt((1 - u) * (b - a) * (b - c)))
 
 
+class Cancelled(Exception):
+    """The person stopped the simulation."""
+
+
 def monte_carlo(m: Model, drivers: list[Driver], outputs: list[tuple[str, str]] | None = None,
-                runs: int = 500, seed: int = 1) -> dict:
-    """Latin hypercube sampling with triangular distributions (low, most likely, high)."""
+                runs: int = 500, seed: int = 1, progress: Callable[[int], bool] | None = None,
+                start: _Run | None = None) -> dict:
+    """Latin hypercube sampling with triangular distributions (low, most likely, high).
+
+    progress(done) is told after each run and stops the simulation by answering False. start is a copy
+    of the model made beforehand (see prepare), so the runs can go on while the project is used."""
     outputs = outputs or [("Totals", "total_cost"), ("Totals", "sell_value")]
     for o in outputs:
         _check(m, drivers, o)
@@ -165,13 +174,15 @@ def monte_carlo(m: Model, drivers: list[Driver], outputs: list[tuple[str, str]] 
     samples = np.column_stack([
         1 + _triangular_ppf(u[:, j], d.low, min(max(d.most_likely, d.low), d.high), d.high) / 100
         for j, d in enumerate(drivers)]) if k else np.ones((n, 0))
-    r = _copy(m)
+    r = start or _copy(m)
     base = {f"{e}.{f}": _read(r.m, (e, f)) for e, f in outputs}
     values = np.empty((n, len(outputs)))
     for i in range(n):
         _apply(r, drivers, list(samples[i]))
         for j, o in enumerate(outputs):
             values[i, j] = _read(r.m, o)
+        if progress is not None and not progress(i + 1):
+            raise Cancelled()
     out = {}
     for j, (e, f) in enumerate(outputs):
         v = values[:, j]
@@ -197,6 +208,11 @@ def monte_carlo(m: Model, drivers: list[Driver], outputs: list[tuple[str, str]] 
     return {"runs": n, "seed": seed, "method": "Latin hypercube, triangular distributions", "outputs": out,
             "assumptions": [{"driver": d.name, "low": d.low, "most_likely": d.most_likely, "high": d.high}
                             for d in drivers]}
+
+
+def prepare(m: Model) -> _Run:
+    """A copy of the model for a simulation to work on, apart from the project."""
+    return _copy(m)
 
 
 def _exceedance(v: np.ndarray, points: int = 60) -> list[dict]:

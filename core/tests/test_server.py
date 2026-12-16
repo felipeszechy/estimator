@@ -404,3 +404,27 @@ def test_table_keys_and_pages_cover_every_row(client):
     while len(keys) < k["total_rows"]:
         keys += client.get(f"/api/table/BlockQuantity?offset={len(keys)}&limit=7").json()["keys"]
     assert keys == k["keys"]
+
+
+def test_monte_carlo_runs_in_the_background_and_stops(client):
+    import time as _t
+    body = {"output_entity": "Totals", "output_field": "sell_value", "runs": 40, "seed": 3}
+    job = client.post("/api/sensitivity/monte-carlo/start", json=body).json()["id"]
+    for _ in range(600):
+        st = client.get(f"/api/sensitivity/jobs/{job}").json()
+        if st["state"] != "running":
+            break
+        _t.sleep(0.05)
+    assert st["state"] == "done" and st["done"] == 40
+    # The same answer as the simulation run in one go.
+    direct = client.post("/api/sensitivity/monte-carlo", json=body).json()
+    assert st["result"]["outputs"]["Totals.sell_value"]["p50"] == direct["outputs"]["Totals.sell_value"]["p50"]
+    # A long one can be stopped.
+    job = client.post("/api/sensitivity/monte-carlo/start", json={**body, "runs": 20000}).json()["id"]
+    client.post(f"/api/sensitivity/jobs/{job}/stop")
+    for _ in range(600):
+        st = client.get(f"/api/sensitivity/jobs/{job}").json()
+        if st["state"] != "running":
+            break
+        _t.sleep(0.05)
+    assert st["state"] == "stopped"
