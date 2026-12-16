@@ -40,6 +40,7 @@ A number may carry a unit in brackets: `30 [min]`, `1 [bcm/lcm]`. Bank and loose
 | `sin(angle)`, `cos(angle)` | Sine and cosine of an angle in degrees or radians |
 | `annuity_payment(rate, periods, present, future)` | Payment per period that recovers `present` less the discounted `future` value |
 | `if_error(x, fallback)`, `is_error(x)` | Explicit error handling. Errors never become zero silently |
+| `running_sum(x, ref)`, `running_max(x, ref)`, `remaining_max(x, ref)`, `previous(x, ref)` | Within the rows that share `ref`, in order (for example the periods of one equipment model): the sum or largest value so far, the largest value from this row to the last, and the value of the row before |
 
 ## Errors
 

@@ -180,13 +180,19 @@ BlockFleet.truck_tyre_rate [AUD/h] "Truck Tyres" =
     if(block.material.weathering == "Transitional", fleet.truck.tyre_transitional, fleet.truck.tyre_fresh))
 BlockFleet.loader_wear_rate [AUD/h] "Loader Wear Parts and Tyres" = loader_get_rate + loader_tyre_rate
 BlockFleet.truck_wear_rate [AUD/h] "Truck Wear Parts and Tyres" = truck_get_rate + truck_tyre_rate
+# A block can give its own truck fuel burn (for example from a haulage simulation); blank uses the truck model's.
+BlockFleet.truck_fuel_burn [L/h] "Truck Fuel Burn" = if_error(block.truck_fuel_burn, fleet.truck.fuel_burn)
+BlockFleet.truck_fuel_burn_difference [L/h] "Truck Fuel Burn over the Model's" = truck_fuel_burn - fleet.truck.fuel_burn
+BlockFleet.truck_fuel_rate_difference [AUD/h] "Truck Fuel Rate over the Model's" =
+    if(OperatingParameters.diesel_supplied_by_contractor,
+       truck_fuel_burn_difference * OperatingParameters.diesel_price, 0 [AUD/h])
 BlockFleet.loader_cost [AUD] "Loader Cost" = loader_hours * (fleet.loader.base_operating_rate + loader_wear_rate)
-BlockFleet.truck_cost [AUD] "Truck Cost" = truck_hours * (fleet.truck.base_operating_rate + truck_wear_rate)
+BlockFleet.truck_cost [AUD] "Truck Cost" = truck_hours * (fleet.truck.base_operating_rate + truck_wear_rate + truck_fuel_rate_difference)
 # Ancillary equipment works in proportion to loader hours (dozers, graders, water carts).
 BlockFleet.ancillary_cost [AUD] "Ancillary Equipment Cost" = loader_hours * fleet.ancillary_rate
 BlockFleet.load_and_haul_cost [AUD] "Load and Haul Cost" = loader_cost + truck_cost + ancillary_cost
 BlockFleet.loader_hourly_cost [AUD/h] "Loader Cost per Hour" = fleet.loader.base_operating_rate + loader_wear_rate
-BlockFleet.truck_hourly_cost [AUD/h] "Truck Cost per Hour" = fleet.truck.base_operating_rate + truck_wear_rate
+BlockFleet.truck_hourly_cost [AUD/h] "Truck Cost per Hour" = fleet.truck.base_operating_rate + truck_wear_rate + truck_fuel_rate_difference
 BlockFleet.load_and_haul_rate [AUD/bcm] "Load and Haul Cost per bcm" =
     loader_hours_per_bcm * (loader_hourly_cost + trucks_assigned * truck_hourly_cost + fleet.ancillary_rate)
 

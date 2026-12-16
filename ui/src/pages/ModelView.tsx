@@ -41,7 +41,7 @@ const AREAS: Area[] = [
   { id: 'overview', label: 'Overview', measure: 'volume', groupBy: 'bench', inputs: [...HAUL_IN, 'blast_share', 'dry_density', 'moisture', 'dilution', 'recovery'],
     calcs: ['volume', 'in_situ_density_wet', 'wet_mass', 'dry_mass', 'rom_ore_volume', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate', 'direct_cost'],
     time: ['volume', 'equipment_units', 'headcount', 'variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value'] },
-  { id: 'haul', label: 'Load and Haul', short: 'Load & Haul', measure: 'volume', groupBy: 'fleet', inputs: [...HAUL_IN, 'loader_efficiency_override', 'truck_efficiency_override'],
+  { id: 'haul', label: 'Load and Haul', short: 'Load & Haul', measure: 'volume', groupBy: 'fleet', inputs: [...HAUL_IN, 'loader_efficiency_override', 'truck_efficiency_override', 'truck_fuel_burn'],
     calcs: ['wet_mass', 'bucket_load', 'passes', 'truck_load', 'load_time', 'loaded_travel_time_used', 'unloaded_travel_time_used', 'equivalent_flat_haul', 'equivalent_flat_haul_ratio', 'truck_cycle_time', 'loader_productivity', 'truck_productivity',
       'trucks_required', 'trucks_assigned', 'loader_hours', 'truck_hours', 'loader_cost', 'truck_cost', 'ancillary_cost', 'load_and_haul_cost', 'load_and_haul_rate'],
     time: ['volume', 'average_haul_distance', 'loader_hours', 'truck_hours', 'average_loaders', 'average_trucks', 'load_and_haul_cost'] },

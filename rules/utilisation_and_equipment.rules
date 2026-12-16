@@ -39,6 +39,8 @@ PreSplitPeriod.drill_hours [h] "Drill Hours" = sum(BlockQuantity.presplit_drill_
 FleetPeriod.loader_get_cost [AUD] "Loader GET Wear Cost" = sum(BlockQuantity.loader_get_cost by fleet_period)
 FleetPeriod.loader_tyre_cost [AUD] "Loader Tyre Cost" = sum(BlockQuantity.loader_tyre_cost by fleet_period)
 FleetPeriod.truck_get_cost [AUD] "Truck GET and Tray Cost" = sum(BlockQuantity.truck_get_cost by fleet_period)
+FleetPeriod.truck_fuel_difference [L] "Truck Diesel over the Model's Burn" = sum(BlockQuantity.truck_fuel_difference by fleet_period)
+FleetPeriod.truck_fuel_cost_difference [AUD] "Truck Fuel Cost over the Model's Burn" = sum(BlockQuantity.truck_fuel_cost_difference by fleet_period)
 FleetPeriod.truck_tyre_cost [AUD] "Truck Tyre Cost" = sum(BlockQuantity.truck_tyre_cost by fleet_period)
 PatternPeriod.get_cost [AUD] "Drill GET Wear Cost" = sum(BlockQuantity.drill_get_cost by pattern_period)
 PatternPeriod.tyre_cost [AUD] "Drill Tyre Cost" = sum(BlockQuantity.drill_tyre_cost by pattern_period)
@@ -82,10 +84,16 @@ EquipmentPeriod.operating_hours [h] "Operating Hours" =
 EquipmentPeriod.support_units [] "Support Units" = sum(SupportEquipmentPeriod.units by equipment_period)
 EquipmentPeriod.units_required [] "Units Required" =
     if_error((operating_hours - support_hours) / (equipment.monthly_hours * period.months), 0) + support_units
-EquipmentPeriod.units_needed [] "Units Needed, Whole" = round_up(units_required)
-# Machines stay until the end of the project unless the model says to send them away when idle.
+# A model can cap the units on site (for example the fleet the contractor owns); blank is no cap.
+EquipmentPeriod.units_needed [] "Units Needed, Whole" =
+    if_error(min(round_up(units_required), equipment.maximum_units), round_up(units_required))
+# Machines stay until the end of the project; "When Not Required" sends them away whenever idle;
+# "When No Longer Needed" keeps them while any later period needs them (no demobilise and come back).
 EquipmentPeriod.units_on_site [] "Units on Site" =
-    if(equipment.demobilisation == "When Not Required", units_needed, running_max(units_needed, equipment))
+    if(equipment.demobilisation == "When Not Required", units_needed,
+    if(equipment.demobilisation == "When No Longer Needed",
+       min(running_max(units_needed, equipment), remaining_max(units_needed, equipment)),
+       running_max(units_needed, equipment)))
 EquipmentPeriod.mobilisations [] "Units Mobilised" =
     max(units_on_site - previous(units_on_site, equipment), 0)
 EquipmentPeriod.demobilisations [] "Units Demobilised" =
@@ -107,7 +115,11 @@ EquipmentPeriod.fixed_cost [AUD] "Equipment Fixed Cost" = fixed_ownership_cost +
 EquipmentPeriod.units_owned [] "Units Owned" = running_max(units_on_site, equipment)
 EquipmentPeriod.capital_expenditure [AUD] "Capital Expenditure" =
     max(units_owned - previous(units_owned, equipment), 0) * equipment.capital_cost
-EquipmentPeriod.fuel_litres [L] "Diesel" = operating_hours * equipment.fuel_burn
+# Hauling uses each block's own truck fuel burn where one is given.
+EquipmentPeriod.hauling_fuel_difference [L] "Hauling Diesel over the Model's Burn" = sum(FleetPeriod.truck_fuel_difference by truck_period)
+EquipmentPeriod.hauling_fuel_cost_difference [AUD] "Hauling Fuel Cost over the Model's Burn" =
+    sum(FleetPeriod.truck_fuel_cost_difference by truck_period)
+EquipmentPeriod.fuel_litres [L] "Diesel" = operating_hours * equipment.fuel_burn + hauling_fuel_difference
 EquipmentPeriod.water [kL] "Water Spread" = operating_hours * equipment.water_per_hour
 EquipmentPeriod.operator_hours [h] "Operator Hours" = operating_hours * equipment.operator_labour_factor
 EquipmentPeriod.maintenance_hours [h] "Maintenance Labour Hours" = operating_hours * equipment.maintenance_labour_factor
@@ -129,7 +141,7 @@ EquipmentPeriod.tyre_cost [AUD] "Tyres and Tracks Cost" =
     + sum(PatternPeriod.tyre_cost by drill_period) + sum(PreSplitPeriod.tyre_cost by drill_period)
     + sum(PatternDrillPeriod.tyre_cost by equipment_period)
     + other_hours * equipment.support_tyre_rate
-EquipmentPeriod.fuel_cost [AUD] "Fuel Cost" = operating_hours * equipment.fuel_rate
+EquipmentPeriod.fuel_cost [AUD] "Fuel Cost" = operating_hours * equipment.fuel_rate + hauling_fuel_cost_difference
 EquipmentPeriod.operator_cost [AUD] "Operator Labour Cost" = operating_hours * equipment.operator_rate
 EquipmentPeriod.maintainer_cost [AUD] "Maintenance Labour Cost" = operating_hours * equipment.maintainer_rate
 EquipmentPeriod.element_cost [AUD] "Equipment Cost, All Elements" =

@@ -85,7 +85,7 @@ UNDERCARRIAGE = ("Tyres", "Tracks", "")
 WEATHERING = ("Oxide", "Transitional", "Fresh")
 LOSS_BASES = ("Per Shift", "Per Week")
 OWNERSHIP_BASES = ("Variable", "Fixed")
-DEMOBILISATION = ("End of Project", "When Not Required")
+DEMOBILISATION = ("End of Project", "When Not Required", "When No Longer Needed")
 CONDITIONS = ("New", "Used", "Hired")
 RESPONSIBILITY = ("S", "I", "S/I", "X", "")
 EXPLOSIVE_CLASSES = ("ANFO", "HANFO", "Emulsion", "Packaged", "Other")
@@ -205,6 +205,7 @@ def schema() -> Schema:
         .optional("mobilisation_cost", "AUD", "Mobilisation Cost") \
         .optional("demobilisation_cost", "AUD", "Demobilisation Cost") \
         .text("demobilisation", "Demobilise", DEMOBILISATION) \
+        .input("maximum_units", "", "Most Units on Site") \
         .optional("minors_rate", "AUD/h", "Minor Repairs") \
         .optional("majors_rate", "AUD/h", "Major Repairs") \
         .optional("attachment_rate", "AUD/h", "Attachments") \
@@ -395,7 +396,8 @@ def schema() -> Schema:
         .optional("unloaded_haul_distance", "km", "Unloaded Haul Distance") \
         .optional("ramp_distance", "km", "Ramp Distance") \
         .input("loader_efficiency_override", "%", "Loader Efficiency Override") \
-        .input("truck_efficiency_override", "%", "Truck Efficiency Override")
+        .input("truck_efficiency_override", "%", "Truck Efficiency Override") \
+        .input("truck_fuel_burn", "L/h", "Truck Fuel Burn")
     s.entity("BlockQuantity") \
         .ref("block", "Block", "Block") \
         .ref("period", "Period", "Period") \

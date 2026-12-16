@@ -139,10 +139,14 @@ def elements(m: Model) -> dict | None:
             for a, sh in share_other.items():
                 cells[a] += float((other * sh).sum())
         else:
+            if f == "fuel_cost":  # a block's own truck fuel burn belongs to hauling only
+                extra = col("EquipmentPeriod", "hauling_fuel_cost_difference")
+                cells["hauling"] += float(extra.sum())
+                v = v - extra
             for a, sh in share_all.items():
                 cells[a] += float((v * sh).sum())
             cells["standby"] += float(v[idle].sum())
-        rows.append({"element": f, "label": label, "cells": cells, "total": float(v.sum()), "kind": "equipment"})
+        rows.append({"element": f, "label": label, "cells": cells, "total": float(col("EquipmentPeriod", f).sum()), "kind": "equipment"})
 
     # Everything else the estimate costs, so the matrix closes on cost and on sell per wet tonne, as the
     # spreadsheet Summary does. The diesel inside bulk explosive moves from explosive to fuel.

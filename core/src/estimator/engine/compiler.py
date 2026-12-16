@@ -43,10 +43,10 @@ class CompiledRule:
 
 
 FUNCTIONS = {"min", "max", "if", "abs", "sin", "cos", "round_up", "round_down", "round", "is_error", "if_error",
-             "annuity_payment", "running_sum", "running_max", "previous"}
+             "annuity_payment", "running_sum", "running_max", "remaining_max", "previous"}
 # Window functions read earlier rows of the same entity that share a reference, in row order
 # (generated rows such as EquipmentPeriod are in period order): running_sum(x, equipment).
-WINDOW_FUNCTIONS = {"running_sum", "running_max", "previous"}
+WINDOW_FUNCTIONS = {"running_sum", "running_max", "remaining_max", "previous"}
 
 
 class Compiler:

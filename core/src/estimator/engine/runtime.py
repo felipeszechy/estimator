@@ -460,6 +460,8 @@ class Model:
             out_v = np.zeros(n)
             out_e = np.zeros(n, dtype=np.int32)
             order = np.argsort(groups, kind="stable")  # rows of a group keep their order
+            if fn == "remaining_max":  # the largest value from this row to the last row of its group
+                order = order[::-1]
             run_v, run_e, last_g = 0.0, 0, None
             prev_v, prev_e = 0.0, 0
             for i in order:
