@@ -20,7 +20,11 @@ import { num, smart, unitLabel } from '../format'
 import { useApp, useData, useKept, useKeptScroll } from '../state'
 
 interface Field { field: string; label: string; unit: string; input: boolean }
-interface Row { key: string; attrs: Record<string, string>; fields: Record<string, number | null>; values: (number | null)[]; errors: number[]; quantity_keys: string[][] }
+interface Row { key: string; attrs: Record<string, string>; fields: Record<string, number | null>; values: (number | null)[]; errors: number[]; quantity_keys: string[][]
+  fleets: string[]; fleet_fields: Record<string, Record<string, number | null>> }
+// A physical column: a field of the item, or, side by side, the same calculation for one fleet.
+interface Col extends Field { id: string; fleet?: string }
+interface FleetTime { fleet: string; name: string; rows: (Field & { values: (number | null)[]; keys: (string | null)[] })[] }
 interface Plan {
   measure: Field
   measures: Field[]
@@ -31,6 +35,8 @@ interface Plan {
   rows: Row[]
   time_based: (Field & { values: (number | null)[] })[]
   available_time_fields: Field[]
+  fleets: { key: string; name: string }[]
+  fleet_time: FleetTime[]
 }
 
 // Areas of the estimate: each one is the same grid with the schedule measure, physicals, calculations and
@@ -62,6 +68,8 @@ const AREAS: Area[] = [
 // Quantities that add up over items; rates, times and distances do not, so their subtotal is left blank.
 const ADDS = new Set(['bcm', 'wmt', 'dmt', 'lcm', 'h', 'm', 'kg', 'AUD', 't', 'm**2'])
 const PEAK = new Set(['equipment_units', 'headcount'])
+// Loads of one bucket or one truck: in bcm or lcm, but a load of each item, so they are not added up.
+const PER_LOAD = new Set(['bucket_load', 'bucket_load_bank', 'truck_load', 'truck_limit'])
 const MAX_ROWS = 400
 
 // Columns and time-based rows are shown in themed groups, so where Load and Haul ends and Drill and Blast starts,
@@ -159,6 +167,7 @@ export function ModelView() {
   const prompt = usePrompt()
   const [showAll, setShowAll] = useKept('mv.showAll', false)
   const [hideEmpty, setHideEmpty] = useKept('mv.hideEmpty', false)
+  const [byFleet, setByFleet] = useKept('mv.byFleet', false)
   // Sections of the time-based rows that are folded.
   const [tfold, setTfold] = useKept<Set<string>>('mv.tfold', new Set())
   // The cell the auditor explains.
@@ -185,10 +194,13 @@ export function ModelView() {
     const levels = groupBy.filter((g) => data.attributes.some((a) => a.name === g))
     const tree = buildTree(rows, levels)
     const nodes = allNodes(tree)
-    const ins = byTheme(data.block_fields.filter((f) => f.input), cur)
-    const outs = byTheme(data.block_fields.filter((f) => !f.input), cur)
+    const ins: Col[] = byTheme(data.block_fields.filter((f) => f.input), cur).map((f) => ({ ...f, id: f.field }))
+    // Fleets side by side: each calculation that depends on the fleet is shown once per fleet, the home fleet first in bold.
+    const fleetsShown = (data.fleets ?? []).filter((fl) => !(filters.fleet ?? []).length || filters.fleet.includes(fl.key) || rows.some((r) => r.fleets?.includes(fl.key)))
+    const outs: Col[] = byTheme(data.block_fields.filter((f) => !f.input), cur).flatMap((f) =>
+      byFleet && data.rows[0]?.fleet_fields?.[f.field] ? fleetsShown.map((fl) => ({ ...f, id: `${f.field}@${fl.key}`, fleet: fl.key })) : [{ ...f, id: f.field }])
     return { options, rows, cols, tree, nodes, levels, ins, outs }
-  }, [data, filters, find, groupBy, range, hideEmpty, cur])
+  }, [data, filters, find, groupBy, range, hideEmpty, cur, byFleet])
   // Coming back to the page (Back, or the menu) shows the grid scrolled as it was left.
   useKeptScroll(gridRef, 'mv.scroll', !!view)
 
@@ -206,7 +218,7 @@ export function ModelView() {
   // Cells move as in Excel: a click selects, typing replaces the value, F2 or a double-click edits it, Enter moves
   // down and Tab across, Delete clears, and Ctrl+C / Ctrl+V copy and paste a block of cells to and from Excel.
   const limit = showAll ? Infinity : MAX_ROWS
-  const navCols = [...view.cols.map((c) => `p:${c}`), ...[...view.ins, ...view.outs].map((f) => `f:${f.field}`)]
+  const navCols = [...view.cols.map((c) => `p:${c}`), ...[...view.ins, ...view.outs].map((f) => `f:${f.id}`)]
   const navRows: Row[] = []
   const walk = (ns: GroupNode[]) => { for (const n of ns) if (!collapsed.has(n.path)) { if (n.children.length) walk(n.children); else for (const r of n.rows) if (navRows.length < limit) navRows.push(r) } }
   if (view.levels.length) walk(view.tree); else for (const r of view.rows) if (navRows.length < limit) navRows.push(r)
@@ -219,14 +231,16 @@ export function ModelView() {
   const fieldOf = (col: string) => data.block_fields.find((x) => `f:${x.field}` === col)
   const rowOf = (key: string) => data.rows.find((x) => x.key === key)
   const isPeriod = (col: string) => col.startsWith('p:')
+  const colOf = (col: string) => [...view.ins, ...view.outs].find((x) => `f:${x.id}` === col)
+  const pv = (r: Row, f: Col | undefined) => (!f ? undefined : f.fleet ? r.fleet_fields?.[f.field]?.[f.fleet] : r.fields[f.field])
   const pIdx = (col: string) => Number(col.slice(2))
   const typable = (r: Row, col: string) => (isPeriod(col) ? scheduleEditable && r.quantity_keys[pIdx(col)].length <= 1 : !!fieldOf(col)?.input && !ro)
   const raw = (r: Row, col: string) => {
-    const v = isPeriod(col) ? r.values[pIdx(col)] : r.fields[col.slice(2)]
+    const v = isPeriod(col) ? r.values[pIdx(col)] : pv(r, colOf(col))
     return v === null || v === undefined || (isPeriod(col) && v === 0) ? '' : String(v)
   }
   const auditOf = (r: Row, col: string): AuditTarget => {
-    if (!isPeriod(col)) return { entity: 'Block', key: r.key, field: col.slice(2) }
+    if (!isPeriod(col)) { const f = colOf(col); return f?.fleet ? { entity: 'BlockFleet', key: `${r.key}|${f.fleet}`, field: f.field } : { entity: 'Block', key: r.key, field: f?.field ?? col.slice(2) } }
     const c = pIdx(col)
     const k = r.quantity_keys[c]
     return k.length ? { entity: 'BlockQuantity', key: k[0], field: m.field, note: k.length > 1 ? `${k.length} schedule rows in ${data.periods[c].label}: the first is shown` : undefined }
@@ -269,7 +283,7 @@ export function ModelView() {
     for (let i = rect.r0; i <= rect.r1; i++) for (let j = rect.c0; j <= rect.c1; j++) out.push({ row: navRows[i], col: navCols[j] })
     return out
   }
-  const value = (r: Row, col: string) => (isPeriod(col) ? r.values[pIdx(col)] : r.fields[col.slice(2)])
+  const value = (r: Row, col: string) => (isPeriod(col) ? r.values[pIdx(col)] : pv(r, colOf(col)))
   const stats = (() => {
     if (!rect || (rect.r0 === rect.r1 && rect.c0 === rect.c1)) return null
     const vs = rectCells().map((x) => value(x.row, x.col)).filter((v): v is number => typeof v === 'number')
@@ -411,9 +425,9 @@ export function ModelView() {
 
   const copy = () => {
     const head = ['Item', ...data.attributes.map((a) => a.label), ...view.cols.map((c) => data.periods[c].label), 'Total',
-      ...[...view.ins, ...view.outs].map((f) => `${f.label} (${unitText(f.unit, cur)})`)]
+      ...[...view.ins, ...view.outs].map((f) => `${f.label}${f.fleet ? `, ${f.fleet}` : ''} (${unitText(f.unit, cur)})`)]
     const body = view.rows.map((r) => [r.key, ...data.attributes.map((a) => r.attrs[a.name]), ...view.cols.map((c) => String(r.values[c] ?? '')), String(rowTotal(r)),
-      ...[...view.ins, ...view.outs].map((f) => String(r.fields[f.field] ?? ''))])
+      ...[...view.ins, ...view.outs].map((f) => String(pv(r, f) ?? ''))])
     const time = data.time_based.map((t) => [t.label, ...data.attributes.map(() => ''), ...view.cols.map((c) => String(t.values[c] ?? '')), String(sum(view.cols.map((c) => t.values[c])))])
     void navigator.clipboard.writeText([head, ...body, [], ...time].map((x) => x.join('\t')).join('\n'))
     toast(`${view.rows.length} items and the time-based calculations copied`)
@@ -441,7 +455,7 @@ export function ModelView() {
     const start = i > 0 && i !== view.ins.length && themeOf(phys[i - 1], cur) !== t
     return ` th-${t.replace('$', 'm')}` + (t.endsWith('$') ? ' money' : '') + (start ? ' themestart' : '')
   }
-  const themeRuns = (list: Field[], from: number) => {
+  const themeRuns = (list: Col[], from: number) => {
     const runs: { t: Theme; n: number; i: number }[] = []
     list.forEach((f, j) => { const t = themeOf(f, cur); const l = runs[runs.length - 1]; if (l && l.t === t) l.n++; else runs.push({ t, n: 1, i: from + j }) })
     return runs
@@ -449,14 +463,17 @@ export function ModelView() {
   const physCells = (r: Row | null, rows: Row[]) => phys.map((f, i) => {
     const first = (i === 0 || i === view.ins.length ? ' bandstart' : '') + themeCls(i)
     const band = f.input ? ' band-i' : ' band-c'
-    if (!r) return <td key={f.field} className={'num' + band + first}><b>{ADDS.has(f.unit) ? fmt(sum(rows.map((x) => x.fields[f.field])), f.unit, cur) : ''}</b></td>
-    const v = r.fields[f.field]
-    const col = `f:${f.field}`
-    if (editing(r, col)) return <td key={f.field} className={'num editing' + band + first}>{editor()}</td>
+    const home = f.fleet && r ? (f.fleet === r.attrs.fleet ? ' homefleet' : ' otherfleet') : ''
+    if (!r) return <td key={f.id} className={'num' + band + first}><b>{ADDS.has(f.unit) && !PER_LOAD.has(f.field) ? fmt(sum(rows.map((x) => pv(x, f))), f.unit, cur) : ''}</b></td>
+    const v = pv(r, f)
+    const col = `f:${f.id}`
+    if (editing(r, col)) return <td key={f.id} className={'num editing' + band + first}>{editor()}</td>
     const can = f.input && !ro
     return (
-      <td key={f.field} className={'num click' + band + first + (can ? ' editable' : '') + isAt(r, col)}
-        title={can ? 'Item physical: type to replace it, F2 or double-click to edit, Ctrl+V to paste from Excel' : 'Calculated from the item physicals: double-click to see how, in the Database view'}
+      <td key={f.id} className={'num click' + band + first + home + (can ? ' editable' : '') + isAt(r, col)}
+        title={can ? 'Item physical: type to replace it, F2 or double-click to edit, Ctrl+V to paste from Excel'
+          : f.fleet ? `${f.label} if ${f.fleet} loads this item${f.fleet === r.attrs.fleet ? ' (its own fleet, the one the estimate uses)' : ''}: double-click to see how, in the Database view`
+          : 'Calculated from the item physicals: double-click to see how, in the Database view'}
         {...cellProps(r, col)}>
         {fmt(v, f.unit, cur)}
       </td>
@@ -468,7 +485,7 @@ export function ModelView() {
     shown += 1
     const xr = focus.row === r.key ? ' xrow' : ''
     // The attributes the grouping does not already show, as a tag beside the item.
-    const tag = ['block_name', 'material_class', 'weathering', 'fleet'].filter((a) => !view.levels.includes(a) && r.attrs[a]).map((a) => r.attrs[a])
+    const tag = ['block_name', 'material_class', 'weathering', 'fleet'].filter((a) => !view.levels.includes(a) && r.attrs[a]).map((a) => (a === 'fleet' && r.fleets?.length > 1 ? r.fleets.join('+') : r.attrs[a]))
     return (
       <tr key={r.key} className={xr}>
         <td className="stick click" style={depth ? { paddingLeft: 8 + depth * 14 } : undefined} title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: usedLevels.filter((a) => r.attrs[a]).map((a) => `${attrLabel(a)} ${r.attrs[a]}`).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
@@ -584,6 +601,7 @@ export function ModelView() {
           ['Time-based rows', data.available_time_fields, time, setTime, areaNow.time],
         ])}
         <label title="Hide the items with nothing in the periods shown"><input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />Hide empty rows</label>
+        <label title="Show each calculation that depends on the fleet once per fleet, side by side: what the item would cost and take with each fleet. The item's own fleet, the one the estimate uses, is in bold."><input type="checkbox" checked={byFleet} onChange={(e) => setByFleet(e.target.checked)} />Fleets side by side</label>
         <span className="grow" />
         <span className="seg" title="Scroll the grid to a band">
           <button onClick={() => goTo('band-s')}>Schedule</button>
@@ -614,7 +632,7 @@ export function ModelView() {
                 <tr>
                   {view.cols.map((c, i) => { const p = data.periods[c]; return <th key={p.key} className={'num band-s click' + (i === 0 ? ' bandstart' : '') + (p.phase === 'Pre-project' ? ' pre' : '') + colClass(c)} title={`${p.phase}, period ${p.number}\nClick: select the column · Shift+click: a run of columns`} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`p:${c}`, e.shiftKey)}>{p.label}</th> })}
                   <th className="num band-s">Total</th>
-                  {phys.map((f, i) => <th key={f.field} className={'num click' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '') + themeCls(i)} {...fieldTip(fieldInfo('Block', f.field), cur)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`f:${f.field}`, e.shiftKey)}>{f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
+                  {phys.map((f, i) => <th key={f.id} className={'num click' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '') + themeCls(i)} {...fieldTip(fieldInfo(f.fleet ? 'BlockFleet' : 'Block', f.field), cur)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`f:${f.id}`, e.shiftKey)}>{f.fleet ? <><span className="fleettag">{f.fleet}</span> {f.label}</> : f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
                 </tr>
               </thead>
               <tbody>
@@ -656,6 +674,43 @@ export function ModelView() {
                     </Fragment>
                   )
                 })}
+                {(data.fleet_time ?? []).filter((ft) => !(filters.fleet ?? []).length || filters.fleet.includes(ft.fleet)).length > 0 && (() => {
+                  const list = data.fleet_time.filter((ft) => !(filters.fleet ?? []).length || filters.fleet.includes(ft.fleet))
+                  const closedAll = tfold.has('fleets')
+                  return (
+                    <Fragment>
+                      <tr className="tsect click tsect-fleet" title="Each fleet by period: volume, loaders and trucks working, hours and cost. Click to fold or open; the Fleet filter narrows the fleets shown."
+                        onClick={() => { const n = new Set(tfold); if (closedAll) n.delete('fleets'); else n.add('fleets'); setTfold(n) }}>
+                        <td className="stick">{closedAll ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>Fleets</b> <span className="faint">{list.length}</span></td>
+                        <td className="bandstart" colSpan={view.cols.length + 1} />
+                        {nPhys > 0 && <td className="void" colSpan={nPhys} />}
+                      </tr>
+                      {!closedAll && list.map((ft) => {
+                        const fk = `fleet:${ft.fleet}`
+                        const closed = tfold.has(fk)
+                        return (
+                          <Fragment key={ft.fleet}>
+                            <tr className="click fleethead" title="Click to fold or open this fleet; Alt+click folds or opens every fleet"
+                              onClick={(e) => { const n = new Set(tfold); if (e.altKey) { for (const x of list) { if (closed) n.delete(`fleet:${x.fleet}`); else n.add(`fleet:${x.fleet}`) } } else if (closed) n.delete(fk); else n.add(fk); setTfold(n) }}>
+                              <td className="stick" style={{ paddingLeft: 14 }}>{closed ? <ChevronRight size={12} /> : <ChevronDown size={12} />} <span className="fleettag">{ft.fleet}</span> {ft.name}</td>
+                              {view.cols.map((c, i) => { const v = ft.rows.find((x) => x.field === 'volume')?.values[c]; return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')}>{closed ? (v ? fmt(v, 'bcm', cur) : '–') : ''}</td> })}
+                              <td className="num" />
+                              {nPhys > 0 && <td className="void" colSpan={nPhys} />}
+                            </tr>
+                            {!closed && ft.rows.map((t) => (
+                              <tr key={t.field} className="click trow-fleet" onDoubleClick={() => go('grid', { entity: 'FleetPeriod', field: t.field })} title="Double-click to open it in the Database view">
+                                <td className="stick" style={{ paddingLeft: 32 }} {...fieldTip(fieldInfo('FleetPeriod', t.field), cur)}>{t.label} <span className="faint">{unitText(t.unit, cur)}</span></td>
+                                {view.cols.map((c, i) => <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + (isSel('FleetPeriod', t.keys[c], t.field) ? ' asel' : '') + (t.values[c] ? '' : ' faint')} onClick={() => { setAt(null); setFocus({ row: null, col: c }); if (t.keys[c]) setSel({ entity: 'FleetPeriod', key: t.keys[c], field: t.field }) }}>{t.values[c] ? fmt(t.values[c], t.unit, cur) : '–'}</td>)}
+                                <td className="num"><b>{t.field.startsWith('average_') ? `peak ${fmt(Math.max(...view.cols.map((c) => t.values[c] ?? 0)), t.unit, cur)}` : fmt(sum(view.cols.map((c) => t.values[c])), t.unit, cur)}</b></td>
+                                {nPhys > 0 && <td className="void" colSpan={nPhys} />}
+                              </tr>
+                            ))}
+                          </Fragment>
+                        )
+                      })}
+                    </Fragment>
+                  )
+                })()}
               </tbody>
             </table>
         </div>

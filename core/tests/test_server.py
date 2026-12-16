@@ -320,3 +320,18 @@ def test_client_schedule_with_periods_across_is_imported(client):
     r = client.post("/api/schedule/import", json={**body, "preview": False})
     assert r.status_code == 200, r.text
     assert abs(client.get("/api/summary").json()["totals"]["volume"] - before) < 1
+
+
+def test_mine_plan_shows_every_fleet(client):
+    plan = client.get("/api/mine-plan?measure=volume&fields=load_and_haul_rate,truck_cycle_time").json()
+    fleets = [f["key"] for f in plan["fleets"]]
+    assert len(fleets) >= 1
+    r = plan["rows"][0]
+    # Each fleet's result for the block, the home fleet's being the block's own.
+    assert set(r["fleet_fields"]["load_and_haul_rate"]) == set(fleets)
+    assert abs(r["fleet_fields"]["load_and_haul_rate"][r["attrs"]["fleet"]] - r["fields"]["load_and_haul_rate"]) < 1e-9
+    assert r["fleets"] == [r["attrs"]["fleet"]]
+    # The fleets' volumes by period add up to the schedule.
+    vol = [x for ft in plan["fleet_time"] for x in ft["rows"] if x["field"] == "volume"]
+    total = sum(v or 0 for x in vol for v in x["values"])
+    assert abs(total - sum(v or 0 for row in plan["rows"] for v in row["values"])) < 1e-3 * max(1, total)

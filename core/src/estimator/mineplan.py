@@ -31,6 +31,8 @@ ATTRIBUTES: dict[str, tuple[str, str]] = {
 TIME_BASED = ("equipment_units", "headcount", "equipment_fixed_cost", "equipment_mobilisation_cost",
               "manning_cost", "support_equipment_cost", "misc_cost", "indirect_cost", "establishment_cost",
               "fixed_cost", "total_cost")
+# Fleet results by period, shown fleet by fleet under the schedule.
+FLEET_TIME = ("volume", "loader_hours", "truck_hours", "average_loaders", "average_trucks", "load_and_haul_cost")
 
 
 def _num(x: float) -> float | None:
@@ -98,8 +100,31 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
             v, e = m.column("Block", f)
             bcols[f] = [None if e[i] else _num(v[i]) for i in range(blocks.n)]
 
+    # The block results of every fleet (a block can be loaded by any fleet; the home fleet gives the block's own).
+    bf = m.tables["BlockFleet"]
+    fleets = m.tables["Fleet"]
+    bf_fields = m.schema["BlockFleet"].fields
+    per_fleet: dict[str, list[dict[str, float | None]]] = {}
+    fb, ff = bf.refs["block"], bf.refs["fleet"]
+    for f in bcols:
+        if f in bf_fields and bf_fields[f].kind == "calc":
+            v, e = m.column("BlockFleet", f)
+            out: list[dict[str, float | None]] = [{} for _ in range(blocks.n)]
+            for r in range(bf.n):
+                if fb[r] >= 0 and ff[r] >= 0:
+                    out[fb[r]][fleets.keys[ff[r]]] = None if e[r] else _num(v[r])
+            per_fleet[f] = out
+    # The fleets each block is scheduled with: its own, or another one typed on a schedule row.
+    fleet_texts = _text(m, "BlockQuantity", "fleet") if "fleet" in m.schema["BlockQuantity"].fields else [""] * bq.n
+    sched_fleets: list[set[str]] = [set() for _ in range(blocks.n)]
+    for r in range(bq.n):
+        if bi[r] >= 0:
+            sched_fleets[bi[r]].add(fleet_texts[r] or attrs["fleet"][bi[r]])
+
     rows = [{
         "key": blocks.keys[i],
+        "fleets": sorted(x for x in sched_fleets[i] if x),
+        "fleet_fields": {f: per_fleet[f][i] for f in per_fleet},
         "attrs": {a: attrs[a][i] for a in ATTRIBUTES},
         "fields": {f: bcols[f][i] for f in bcols},
         "values": [None if bad[i, c] else _num(grid[i, c]) for c in range(periods.n)],
@@ -114,6 +139,27 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
             v, e = m.column("Period", f)
             time_based.append({**_field(m, "Period", f), "values": [None if e[p] else _num(v[p]) for p in order]})
 
+    fp = m.tables["FleetPeriod"]
+    fp_fields = m.schema["FleetPeriod"].fields
+    fpf, fpp = fp.refs["fleet"], fp.refs["period"]
+    fleet_time = []
+    for k in range(fleets.n):
+        items = []
+        for f in FLEET_TIME:
+            if f not in fp_fields:
+                continue
+            v, e = m.column("FleetPeriod", f)
+            vals: list[float | None] = [None] * periods.n
+            keys: list[str | None] = [None] * periods.n
+            for r in np.nonzero(fpf == k)[0]:
+                if fpp[r] >= 0:
+                    c = col_of[int(fpp[r])]
+                    vals[c] = None if e[r] else _num(v[r])
+                    keys[c] = fp.keys[r]
+            items.append({**_field(m, "FleetPeriod", f), "values": vals, "keys": keys})
+        fleet_time.append({"fleet": fleets.keys[k], "name": fleets.texts["name"][k] if "name" in fleets.texts else fleets.keys[k],
+                           "rows": items})
+
     return {
         "measure": _field(m, "BlockQuantity", measure),
         "measures": [_field(m, "BlockQuantity", f) for f in measures if f not in ("share",)],
@@ -125,6 +171,8 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
                      "number": _num(numbers[p])} for p in order],
         "rows": rows,
         "time_based": time_based,
+        "fleets": [{"key": fleets.keys[k], "name": fleet_time[k]["name"]} for k in range(fleets.n)],
+        "fleet_time": fleet_time,
         "available_time_fields": [_field(m, "Period", f) for f, x in period_fields.items()
                                   if x.kind == "calc" and f not in ("is_last",)],
     }
