@@ -136,7 +136,9 @@ def schedules_workbook(m: Model, project_name: str, currency: str = "AUD") -> by
     used: set[str] = set()
     for name, field in SHEETS:
         s = build_schedule(m, name, field)
-        title = f"{s['title'].replace(' Schedule', '')} - {s['label']}"[:31]
+        base = s['title'].replace(' Schedule', '')
+        # Excel keeps 31 characters of a sheet name: say the table once when the label repeats it.
+        title = (s['label'] if s['label'].lower().startswith(base.lower()) else f"{base} - {s['label']}")[:31]
         while title in used:
             title = title[:29] + "_2"
         used.add(title)

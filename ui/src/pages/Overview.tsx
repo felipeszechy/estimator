@@ -225,7 +225,8 @@ function Tracking({ p, cur }: { p: Periods; cur: string }) {
     if (view === 'rate') {
       const rate = Array.from({ length: n }, (_, i) => (at('volume', i) > 0 ? at('total_cost', i) / at('volume', i) : null))
       const sell = Array.from({ length: n }, (_, i) => (at('volume', i) > 0 ? at('sell_value', i) / at('volume', i) : null))
-      return { ...base, yAxis: [{ type: 'value', name: `${cur}/bcm` }, { type: 'value', name: 'strip', splitLine: { show: false } }],
+      return { ...base, tooltip: { trigger: 'axis', valueFormatter: (v: number) => (v == null ? '' : num(v, 2)) },
+        yAxis: [{ type: 'value', name: `${cur}/bcm` }, { type: 'value', name: 'strip', splitLine: { show: false } }],
         series: [
           { name: 'Cost per bcm', type: 'line', data: rate, symbol: 'none', connectNulls: false },
           { name: 'Sell per bcm', type: 'line', data: sell, symbol: 'none', lineStyle: { type: 'dashed' } },
@@ -237,7 +238,7 @@ function Tracking({ p, cur }: { p: Periods; cur: string }) {
       const cost = p.labels.map((_, i) => (c += at('total_cost', i)))
       const sell = p.labels.map((_, i) => (v += at('sell_value', i)))
       const vol = p.labels.map((_, i) => (q += at('volume', i)))
-      return { ...base, tooltip: { trigger: 'axis' },
+      return { ...base, tooltip: { trigger: 'axis', valueFormatter: (v: number) => (v == null ? '' : num(v, 0)) },
         yAxis: [{ type: 'value', name: cur, axisLabel: { formatter: (x: number) => (Math.abs(x) >= 1e10 ? num(x / 1e9, 0) + ' bn' : num(x / 1e6, 0) + ' m') } }, { type: 'value', name: 'bcm', splitLine: { show: false }, axisLabel: { formatter: (x: number) => num(x / 1e6, 1) + ' M' } }],
         series: [
           { name: 'Cumulative cost', type: 'line', data: cost, symbol: 'none', areaStyle: { opacity: 0.08 } },
@@ -245,7 +246,8 @@ function Tracking({ p, cur }: { p: Periods; cur: string }) {
           { name: 'Cumulative volume', type: 'line', yAxisIndex: 1, data: vol, symbol: 'none', lineStyle: { type: 'dashed' } },
         ] }
     }
-    return { ...base, yAxis: [{ type: 'value', name: 'units' }, { type: 'value', name: 'people', splitLine: { show: false } }],
+    return { ...base, tooltip: { trigger: 'axis', valueFormatter: (v: number) => (v == null ? '' : num(v, 1)) },
+      yAxis: [{ type: 'value', name: 'units' }, { type: 'value', name: 'people', splitLine: { show: false } }],
       series: [
         { name: 'Average trucks', type: 'line', step: 'middle', data: s.average_trucks, symbol: 'none' },
         { name: 'Average loaders', type: 'line', step: 'middle', data: s.average_loaders, symbol: 'none' },

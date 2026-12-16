@@ -1128,7 +1128,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         if job is None:
             raise HTTPException(404, "No such simulation")
         took = time.time() - job["started"]
-        left = took / job["done"] * (job["runs"] - job["done"]) if job["done"] else None
+        # No estimate while the workers start: the first runs are done here, at a pace the rest will not have.
+        left = took / job["done"] * (job["runs"] - job["done"]) if job["done"] >= max(5, job["runs"] * 0.05) else None
         return {k: job[k] for k in ("id", "state", "done", "runs", "result", "error")} | {"seconds_left": left}
 
     @app.post("/api/sensitivity/jobs/{job_id}/stop")
