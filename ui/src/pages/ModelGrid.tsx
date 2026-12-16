@@ -3,6 +3,7 @@ import { Calculator, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucid
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
+import { SidePanel, useAuditor } from '../components/AuditPanel'
 import { fieldTip } from '../components/Tips'
 import { api } from '../api'
 import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNode } from '../api'
@@ -105,6 +106,7 @@ export function ModelGrid() {
   const selField = fields[sel.col] ?? null
   const trace = useData<TraceNode>(selKey && selField && selField.kind !== 'text' && selField.kind !== 'ref' ? `/api/trace?entity=${entity}&field=${selField.name}&key=${encodeURIComponent(selKey)}&depth=2` : null)
   const history = useData<{ entries: AuditEntry[] }>(selKey ? `/api/audit?limit=20&entity=${entity}&key=${encodeURIComponent(selKey)}` : null)
+  const [auditor, toggleAuditor] = useAuditor()
   const precedents = useMemo(() => {
     const s = new Set<string>()
     for (const n of trace.data?.inputs ?? []) if (n.entity === entity && n.key === selKey) s.add(n.field)
@@ -611,7 +613,7 @@ export function ModelGrid() {
               : <span title="Shift+arrows or drag to select a range · Ctrl+C, Ctrl+X, Ctrl+V · Delete clears · Ctrl+arrows jump · Ctrl+Page Up/Down change table · Alt+↓ opens a list">Enter edits · Enter on a calculated cell overrides it · Delete clears (or removes an override) · Ctrl+C / Ctrl+V copy and paste</span>}
           </div>
         </div>
-        <aside className="inspector" aria-label="Inspector">
+        <SidePanel open={auditor} onToggle={toggleAuditor}>
           {selField && selKey !== null && selCell ? (
             <>
               <section>
@@ -661,7 +663,7 @@ export function ModelGrid() {
           ) : (
             <div className="empty">Select a cell to see how it is calculated.</div>
           )}
-        </aside>
+        </SidePanel>
       </div>
       {prompt.node}
       {imp && (
@@ -708,7 +710,7 @@ function termTitle(t: FormulaTerm) {
 }
 
 /** A rule with every reference live: hover shows its value, click goes to the cell it comes from. */
-function Formula({ text, terms, onGo }: { text: string; terms?: FormulaTerm[]; onGo?: (n: TraceNode) => void }) {
+export function Formula({ text, terms, onGo }: { text: string; terms?: FormulaTerm[]; onGo?: (n: TraceNode) => void }) {
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
   if (!terms?.length) return <>{keywords(text, 0)}</>
   const out: ReactNode[] = []
@@ -730,7 +732,7 @@ function Formula({ text, terms, onGo }: { text: string; terms?: FormulaTerm[]; o
   return <>{out}{tip && <div className="termtip" style={{ left: Math.min(tip.x, window.innerWidth - 340), top: tip.y }}>{tip.text}</div>}</>
 }
 
-function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) => void }) {
+export function TraceTree({ nodes, onGo }: { nodes: TraceNode[]; onGo: (n: TraceNode) => void }) {
   if (!nodes.length) return <div className="muted small">Reads no other values.</div>
   return (
     <ul className="trace">

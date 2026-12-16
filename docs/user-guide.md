@@ -100,11 +100,12 @@ The Model View lays the estimate out in one grid, as the engineer reads it, usin
 | one row per item (bench, material, weathering…) | volume (typed), or tonnes, hours, drill metres, cost… | haul distances, travel times, blast share… (typed) | productivities, trucks, hours, cost per bcm… |
 | **Time-based calculations** | equipment, manning, indirects, total cost… by period | | |
 
-- **Areas** across the top choose what the grid shows: **Overview**, **Load and Haul**, **Drill and Blast**, **Equipment and Support**, **People and Overheads** and **Cost**. Each sets the schedule measure, the grouping, the item physicals, the calculations and the time-based rows that matter for it; every one of them can still be changed with **Schedule in**, **Group by**, **Item physicals**, **Physical calculations** and **Time-based rows**.
-- **Filters** narrow the items by any attribute (tick one or more values) or by key. **Periods** limits the period columns. Groups have subtotals and collapse with a click.
-- **Go to** jumps across the grid to the schedule, the item physicals or the calculations.
-- Click a cell to light up its item and its period, down through the time-based rows. Scheduled volume and item physicals (white) are typed in place: a new volume schedules the item in that period, 0 or blank takes it out. Double-click any cell to see it in the Database view with its calculation.
-- **Copy** puts the grid and the time-based rows on the clipboard to paste into Excel.
+Two slim bars sit above the grid; the grid takes the rest of the window, with its scroll bars always at the window's edge.
+
+- **First bar.** The **areas**, **Overview**, **Load & Haul**, **Drill & Blast**, **Equipment**, **People** and **Cost**, choose what the grid shows: each sets the schedule measure, the grouping, the item physicals, the calculations and the time-based rows that matter for it. Every one of them can still be changed with **Schedule in**, **Group by**, **Periods** and **Columns** (item physicals, physical calculations and time-based rows, ticked in one list). The copy button puts the grid and the time-based rows on the clipboard to paste into Excel.
+- **Second bar.** **Filters** narrow the items by any attribute (tick one or more values) or by key. **Schedule**, **Physicals** and **Calculations** at its right end scroll the grid to that band. Groups have subtotals and collapse with a click.
+- Click a cell to light up its item and its period, down through the time-based rows. Scheduled volume and item physicals (white) are typed in place: a new volume schedules the item in that period, 0 or blank takes it out. Double-click any cell to open it in the Database view.
+- **Auditor.** The panel on the right explains the cell clicked last: its value, how it is calculated (click any term to open it), what it feeds and the history of its row. The arrow at its top folds it away to a thin strip, giving the grid the whole width; the arrow on the strip opens it again. It opens or stays folded the same way in the Database view.
 
 ## Drill and Blast
 
