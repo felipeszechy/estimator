@@ -120,7 +120,22 @@ def test_a_free_dig_block_needs_no_blast_pattern():
     blk["blast_share"] = 0
     blk.pop("blast_pattern", None)
     m = _m(doc)
+    i = m.tables["Block"].keys.index(blk["key"])
     for f in ["drill_metres", "drill_holes", "explosive_mass", "drill_cost", "explosive_cost", "drill_machine_cost"]:
+        assert not m.tables["Block"].errors[f][i], f
         assert _v(m, "Block", f, blk["key"]) == 0
     assert np.isfinite(float(np.asarray(m.column("Totals", "total_cost")[0])[0]))
     assert _v(m, "Block", "loader_hours", blk["key"]) > 0
+
+
+def test_a_period_with_no_days_has_no_fleet_operating():
+    doc = sample_project()
+    last = doc["data"]["Period"][-1]
+    doc["data"]["Period"].append({**last, "key": "PX", "number": last["number"] + 1, "days": 0, "months": 0,
+                                  "label": "Demobilisation", "phase": "Demobilisation"})
+    m = _m(doc)
+    i = m.tables["Period"].keys.index("PX")
+    for f in ["average_loaders", "average_trucks", "dig_shifts"]:
+        assert not m.tables["Period"].errors[f][i], f
+        assert _v(m, "Period", f, "PX") == 0
+    assert np.isfinite(float(np.asarray(m.column("Totals", "total_cost")[0])[0]))

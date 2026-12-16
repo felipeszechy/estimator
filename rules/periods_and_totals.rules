@@ -42,8 +42,11 @@ BlockQuantity.presplit_tyre_cost [AUD] "Pre-split Drill Tyre Cost" =
 # fleet's loader and truck utilisation, so they agree with units required in the equipment schedule.
 Period.available_hours [h] "Scheduled Hours per Unit" =
     days * OperatingParameters.shifts_per_day * OperatingParameters.hours_per_shift
-FleetPeriod.average_trucks [] "Average Trucks Operating" = truck_hours / (period.available_hours * fleet.truck.utilisation)
-FleetPeriod.average_loaders [] "Average Loaders Operating" = loader_hours / (period.available_hours * fleet.loader.utilisation)
+# A period with no working hours (for example demobilisation) has no trucks or loaders operating.
+FleetPeriod.average_trucks [] "Average Trucks Operating" =
+    if(period.available_hours > 0 [h], truck_hours / (period.available_hours * fleet.truck.utilisation), 0)
+FleetPeriod.average_loaders [] "Average Loaders Operating" =
+    if(period.available_hours > 0 [h], loader_hours / (period.available_hours * fleet.loader.utilisation), 0)
 Period.volume [bcm] "Volume" = sum(BlockQuantity.volume by period)
 Period.wet_mass [wmt] "Wet Mass" = sum(BlockQuantity.wet_mass by period)
 Period.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by period)
