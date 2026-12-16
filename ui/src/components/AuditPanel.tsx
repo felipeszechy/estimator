@@ -9,6 +9,8 @@ import { smart, unitLabel, when } from '../format'
 import { Formula, TraceTree } from '../pages/ModelGrid'
 import { useApp, useData } from '../state'
 import { useFields } from './Tips'
+import type { Part } from './Contributors'
+import { PartsList } from './Contributors'
 
 const KEY = 'estimator.auditor'
 
@@ -39,7 +41,11 @@ export function SidePanel({ open, onToggle, children }: { open: boolean; onToggl
   )
 }
 
-export interface AuditTarget { entity: string; key: string | null; field: string | null; title?: string; note?: string }
+export interface AuditTarget { entity: string; key: string | null; field: string | null; title?: string; note?: string
+  // A total of the grid that is not a cell of the model (a subtotal of a group, the total of a column): what makes it up.
+  parts?: Part[]; unit?: string; total?: number }
+interface Aggregate { function: string; entity: string; by: string; fields: string[]; count: number; total: number
+  rows: { key: string; value: number | null }[]; breakdowns: { name: string; label: string; groups: { label: string; value: number; count: number }[] }[] }
 
 /** The auditor for one cell of the Model View. Clicking a reference in its rule, or a line of its tree, follows
  *  it here in the auditor; the trail above goes back step by step (or Alt+←), without leaving the grid. */
@@ -59,6 +65,9 @@ export function CellAudit({ target: start }: { target: AuditTarget | null }) {
   const f = target?.field ? fieldInfo(target.entity, target.field) : undefined
   const traced = !!(target?.key && f && f.kind !== 'text' && f.kind !== 'ref')
   const trace = useData<TraceNode>(traced ? `/api/trace?entity=${target!.entity}&field=${f!.name}&key=${encodeURIComponent(target!.key!)}&depth=2` : null)
+  const contrib = useData<{ aggregates: Aggregate[] }>(traced && f!.kind === 'calc' ? `/api/contributions?entity=${target!.entity}&field=${f!.name}&key=${encodeURIComponent(target!.key!)}` : null)
+  const [dims, setDims] = useState<Record<number, string>>({})
+  useEffect(() => { setDims({}) }, [target?.entity, target?.key, target?.field])
   const history = useData<{ entries: AuditEntry[] }>(target?.key ? `/api/audit?limit=20&entity=${target.entity}&key=${encodeURIComponent(target.key)}` : null)
   if (!target) return <div className="empty small">Click a cell of the grid to see how it is calculated, what it feeds and who changed it.</div>
   const open = (n: { entity: string; key: string | null; field: string | null }) => go('grid', { entity: n.entity, key: n.key ?? undefined, field: n.field ?? undefined })
@@ -89,7 +98,7 @@ export function CellAudit({ target: start }: { target: AuditTarget | null }) {
       )}
       <section>
         <h3>{f ? (f.kind === 'calc' ? 'Calculated value' : f.kind === 'input' ? 'Input' : 'Value') : target.title ?? 'Item'}</h3>
-        <div className="muted small">{target.entity}{target.key ? ` · ${target.key}` : ''}</div>
+        {!target.parts && <div className="muted small">{target.entity}{target.key ? ` · ${target.key}` : ''}</div>}
         {f && <div style={{ fontWeight: 600, marginTop: 4 }}>{f.label}</div>}
         {traced && <div className="big">{t?.error ? <span className="up">#ERROR</span> : typeof v === 'number' ? smart(v) : '–'} <span className="muted small">{u(f!.unit)}</span></div>}
         {t?.error && <div className="error-box" style={{ marginTop: 8 }}>{t.error}</div>}
@@ -102,6 +111,33 @@ export function CellAudit({ target: start }: { target: AuditTarget | null }) {
         )}
         {target.key && <button className="btn small" style={{ marginTop: 10 }} onClick={() => open(target)}><ExternalLink size={13} />Open in the Database view</button>}
       </section>
+      {target.parts && (
+        <section>
+          <h3>What adds up to it</h3>
+          <PartsList parts={target.parts} unit={target.unit ?? ''} total={target.total} />
+        </section>
+      )}
+      {(contrib.data?.aggregates ?? []).filter((a) => a.count > 0).map((a, ai) => {
+        const dim = dims[ai] ?? ''
+        const bd = a.breakdowns.find((b) => b.name === dim)
+        const fld = a.fields.length === 1 && a.fields[0].startsWith(`${a.entity}.`) ? a.fields[0].split('.')[1] : null
+        const parts: Part[] = bd ? bd.groups.map((g) => ({ label: g.label, value: g.value, count: g.count }))
+          : a.rows.map((r) => ({ label: r.key, value: r.value, onGo: fld ? () => setTrail((tr) => [...tr, { entity: a.entity, key: r.key, field: fld }]) : undefined }))
+        return (
+          <section key={ai}>
+            <h3>What adds up to it{(contrib.data?.aggregates.length ?? 0) > 1 ? ` (${ai + 1})` : ''}</h3>
+            <div className="small muted">{a.function} of {a.fields.join(', ') || a.entity} over {a.count} {a.entity} {a.count === 1 ? 'row' : 'rows'}{a.function === 'sum' ? '' : `; ${a.function} ${smart(a.function === 'maximum' ? Math.max(...a.rows.map((r) => r.value ?? -Infinity)) : a.function === 'minimum' ? Math.min(...a.rows.map((r) => r.value ?? Infinity)) : a.total)}`}</div>
+            {a.breakdowns.length > 0 && (
+              <div className="seg wrap" style={{ marginTop: 4 }} title="Break the rows down">
+                <button className={!dim ? 'active' : ''} onClick={() => setDims({ ...dims, [ai]: '' })}>Each row</button>
+                {a.breakdowns.map((b) => <button key={b.name} className={dim === b.name ? 'active' : ''} onClick={() => setDims({ ...dims, [ai]: b.name })}>{b.label}</button>)}
+              </div>
+            )}
+            <PartsList parts={parts} unit={f ? u(f.unit) : ''} total={a.function === 'sum' ? a.total : undefined} />
+            {a.count > a.rows.length && !bd && <div className="small muted">The {a.rows.length} largest of {a.count} rows are listed; the breakdowns count them all.</div>}
+          </section>
+        )
+      })}
       {f?.kind === 'calc' && t && (
         <section>
           <h3>How it is calculated</h3>

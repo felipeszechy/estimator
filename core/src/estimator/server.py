@@ -499,6 +499,64 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return {**_clean(node), "terms": _clean(terms), "used_by": p.model.used_by(entity, field),
                 "affects": len(p.model.affected_by(entity, field))}
 
+    @app.get("/api/contributions")
+    def contributions(entity: str, field: str, key: str, s: State = Depends(auth)):
+        """The rows behind each aggregate of a calculated value, with what each gives and its share, and the same
+        broken down by period, fleet, block, pit, bench... so a total over a matrix of cells can be checked."""
+        p = s.require()
+        m = p.model
+        out = []
+        for agg in m.contributions(entity, field, key):
+            ce = agg["entity"]
+            ct = m.tables[ce]
+            spec = m.schema[ce]
+            vals = agg["values"]
+            total = float(sum(v for v in vals if v is not None))
+            idx = [ct.index[k] for k in agg["keys"]]
+            # Ways to break the rows down: each reference of the row, and the item levels of its block.
+            dims: list[tuple[str, str, list[str]]] = []
+            for rname, f in spec.fields.items():
+                if f.kind != "ref" or f.derived:
+                    continue
+                target = m.tables.get(f.target)
+                keys = [ct.ref_keys[rname][i] for i in idx]
+                names = [keys[n] for n in range(len(keys))]
+                if target is not None:
+                    for tf in ("label", "name", "description"):
+                        if tf in target.texts:
+                            col = target.texts[tf]
+                            names = [f"{k} · {col[target.index[k]]}" if k in target.index and col[target.index[k]] and col[target.index[k]] != k else k
+                                     for k in keys]
+                            break
+                dims.append((rname, f.label or rname, names))
+                if f.target == "Block" and target is not None:
+                    for lv, lab in (("mine", "Site"), ("pit", "Pit"), ("stage", "Stage"), ("bench", "Bench"), ("block_name", "Block"),
+                                    ("material", "Material Type"), ("fleet", "Fleet")):
+                        col = target.texts.get(lv) or target.ref_keys.get(lv)
+                        if col is None:
+                            continue
+                        lvals = [col[target.index[k]] if k in target.index else "" for k in keys]
+                        if any(lvals):
+                            dims.append((f"{rname}.{lv}", lab, lvals))
+            breakdowns = []
+            for dname, dlabel, labels in dims:
+                acc: dict[str, list[float]] = {}
+                for lab, v in zip(labels, vals, strict=True):
+                    a = acc.setdefault(lab or "(blank)", [0.0, 0])
+                    a[0] += v or 0.0
+                    a[1] += 1
+                if len(acc) < 2 and len(vals) > 1:
+                    continue
+                breakdowns.append({"name": dname, "label": dlabel,
+                                   "groups": sorted(({"label": k, "value": a[0], "count": a[1]} for k, a in acc.items()),
+                                                    key=lambda g: -abs(g["value"]))})
+            order = sorted(range(len(vals)), key=lambda n: -abs(vals[n] or 0))
+            out.append({"function": agg["function"], "entity": ce, "by": agg["by"], "fields": agg["fields"],
+                        "count": len(vals), "total": total,
+                        "rows": [{"key": agg["keys"][n], "value": vals[n]} for n in order[:300]],
+                        "breakdowns": breakdowns})
+        return _clean({"entity": entity, "field": field, "key": key, "aggregates": out})
+
     # Changes ---------------------------------------------------------------------------------
     @app.post("/api/cell")
     def set_cell(body: CellIn, s: State = Depends(auth)):

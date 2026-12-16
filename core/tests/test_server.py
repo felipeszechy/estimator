@@ -335,3 +335,20 @@ def test_mine_plan_shows_every_fleet(client):
     vol = [x for ft in plan["fleet_time"] for x in ft["rows"] if x["field"] == "volume"]
     total = sum(v or 0 for x in vol for v in x["values"])
     assert abs(total - sum(v or 0 for row in plan["rows"] for v in row["values"])) < 1e-3 * max(1, total)
+
+
+def test_contributions_take_a_total_apart(client):
+    keys = client.get("/api/table/FleetPeriod?limit=200").json()["keys"]
+    for k in keys:
+        tr = client.get(f"/api/trace?entity=FleetPeriod&field=volume&key={k}").json()
+        if tr["value"]:
+            break
+    c = client.get(f"/api/contributions?entity=FleetPeriod&field=volume&key={k}").json()
+    agg = c["aggregates"][0]
+    assert agg["entity"] == "BlockQuantity" and agg["function"] == "sum"
+    assert abs(agg["total"] - tr["value"]) < 1e-6 * max(1, tr["value"])
+    assert abs(sum(r["value"] for r in agg["rows"]) - agg["total"]) < 1e-6 * max(1, agg["total"])
+    names = {b["name"] for b in agg["breakdowns"]}
+    assert "block" in names or agg["count"] == 1
+    for b in agg["breakdowns"]:
+        assert abs(sum(g["value"] for g in b["groups"]) - agg["total"]) < 1e-6 * max(1, agg["total"])

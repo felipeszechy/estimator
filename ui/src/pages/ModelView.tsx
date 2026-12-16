@@ -542,6 +542,19 @@ export function ModelView() {
       series: [t, ...same].map((x) => ({ name: x.label, values: x.values })) }) })
     return items
   }
+  // A subtotal of the grid explained in the auditor: the groups or items under it, each with its share.
+  const explainSum = (title: string, n: GroupNode | null, rows: Row[], c: number | null) => {
+    const val = (rs: Row[]) => sum(rs.map((r) => (c === null ? rowTotal(r) : r.values[c])))
+    const parts = n && n.children.length
+      ? n.children.map((g) => ({ label: `${attrLabel(g.attr)} ${g.value}`, value: val(g.rows), count: g.rows.length }))
+      : !n && view.levels.length
+        ? view.tree.map((g) => ({ label: `${attrLabel(g.attr)} ${g.value}`, value: val(g.rows), count: g.rows.length }))
+        : rows.map((r) => ({ label: r.key, value: c === null ? rowTotal(r) : r.values[c], onGo: () => pick(r.key, c === null ? `p:${view.cols[0]}` : `p:${c}`) }))
+    setFocus({ row: null, col: c })
+    setSel({ entity: 'BlockQuantity', key: null, field: null, title, unit: unitText(m.unit, cur), total: val(rows),
+      note: `${m.label}${c === null ? ', periods shown' : `, ${data.periods[c].label}`}: the sum of ${rows.length} ${rows.length === 1 ? 'item' : 'items'}`,
+      parts: parts.filter((p) => p.value) })
+  }
   // The Chart button: the selection if there is one, else the cell in focus, else everything shown.
   const chartNow = () => {
     const sl = selectedRows()
@@ -639,8 +652,8 @@ export function ModelView() {
           showMenu(e, idx >= 0 && phys[idx] ? [...fieldMenu(`f:${phys[idx].id}`, n), ...schedMenu(null, n)] : schedMenu(null, n))
         }}>
           <td className="stick" style={{ paddingLeft: 6 + n.depth * 14 }}>{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{attrLabel(n.attr)} {n.value}</b> <span className="faint">{n.rows.length}</span></td>
-          {view.cols.map((c, i) => { const v = colTotal(n.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
-          <td className="num"><b>{fmt(sum(n.rows.map(rowTotal)), m.unit, cur)}</b></td>
+          {view.cols.map((c, i) => { const v = colTotal(n.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')} title="Click: what adds up to this subtotal, in the auditor" onClick={(e) => { if (e.altKey || e.shiftKey) return; e.stopPropagation(); explainSum(`${attrLabel(n.attr)} ${n.value}`, n, n.rows, c) }}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
+          <td className="num" title="Click: what adds up to this total, in the auditor" onClick={(e) => { if (e.altKey || e.shiftKey) return; e.stopPropagation(); explainSum(`${attrLabel(n.attr)} ${n.value}`, n, n.rows, null) }}><b>{fmt(sum(n.rows.map(rowTotal)), m.unit, cur)}</b></td>
           {physCells(null, n.rows)}
         </tr>
         {!closed && (n.children.length ? n.children.map((c) => renderNode(c)) : n.rows.map((r) => itemRow(r, n.depth + 1)))}
@@ -760,8 +773,8 @@ export function ModelView() {
                 {shown >= limit && <tr><td colSpan={2 + view.cols.length + nPhys} className="small">Showing the first {MAX_ROWS} items. <button className="btn small" onClick={() => setShowAll(true)}>Show all {view.rows.length}</button> or narrow the filters.</td></tr>}
                 <tr className="total" onContextMenu={(e) => showMenu(e, schedMenu(null, null))}>
                   <td className="stick">{nFilters ? 'Items shown' : 'All items'}</td>
-                  {view.cols.map((c, i) => { const v = colTotal(view.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c)}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
-                  <td className="num">{fmt(sum(view.rows.map(rowTotal)), m.unit, cur)}</td>
+                  {view.cols.map((c, i) => { const v = colTotal(view.rows, c); return <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c)} title="Click: what adds up to this total, in the auditor" onClick={() => explainSum(nFilters ? 'Items shown' : 'All items', null, view.rows, c)}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
+                  <td className="num click" onClick={() => explainSum(nFilters ? 'Items shown' : 'All items', null, view.rows, null)}>{fmt(sum(view.rows.map(rowTotal)), m.unit, cur)}</td>
                   {physCells(null, view.rows)}
                 </tr>
               </tbody>

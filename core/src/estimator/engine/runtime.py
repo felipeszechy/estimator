@@ -240,6 +240,50 @@ class Model:
                         node["inputs"].append(self.trace(ent, fld, k, depth - 1))
         return node
 
+    def contributions(self, entity: str, name: str, key: str) -> list[dict]:
+        """What each row adds to the aggregates of a calculated value: for every sum, maximum, average or count over
+        rows in its rule, the rows it reads and what each one gives (the expression inside the aggregate, row by
+        row), so a total over many cells can be taken apart and checked."""
+        self._ensure_current()
+        cr = self.compiler.rules.get((entity, name))
+        if not cr:
+            return []
+        i = self.tables[entity].index[key]
+        out: list[dict] = []
+
+        def walk(c: C, ent: str, row: int) -> None:
+            if c.kind == "agg":
+                fn, child_ent, by = c.payload
+                ct = self.tables[child_ent]
+                rows = np.nonzero(ct.refs[by] == row)[0]
+                if c.children:
+                    v, e = self._eval(c.children[0], child_ent)
+                    v = np.broadcast_to(np.asarray(v, dtype=float), (ct.n,))
+                    e = np.broadcast_to(np.asarray(e), (ct.n,))
+                else:
+                    v, e = np.ones(ct.n), np.zeros(ct.n, dtype=np.int32)
+                fields = sorted({f"{a}.{b}" for a, b in _fields_in(c.children[0])}) if c.children else []
+                out.append({"function": fn, "entity": child_ent, "by": by, "fields": fields,
+                            "keys": [ct.keys[r] for r in rows],
+                            "values": [None if e[r] else float(v[r]) for r in rows]})
+                return
+            if c.kind == "gather":
+                src, ref, target = c.payload
+                j = int(self.tables[src].refs[ref][row])
+                if j >= 0:
+                    for ch in c.children:
+                        walk(ch, target, j)
+                return
+            if c.kind == "single":
+                for ch in c.children:
+                    walk(ch, c.payload, 0)
+                return
+            for ch in c.children:
+                walk(ch, ent, row)
+
+        walk(cr.root, entity, i)
+        return out
+
     def formula_terms(self, entity: str, name: str, key: str) -> list[dict]:
         """Each reference in the rule text with what it points at for this row: its value, or the rows it adds up.
 
