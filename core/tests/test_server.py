@@ -394,3 +394,13 @@ def test_model_view_binary_matches_the_json_plan(client):
     bq = int(cols["s:bq"][0])
     keys = client.get(f"/api/row-keys?entity=BlockQuantity&index={bq}").json()
     assert keys[0] in client.get("/api/table/BlockQuantity?limit=100000").json()["keys"]
+
+
+def test_table_keys_and_pages_cover_every_row(client):
+    k = client.get("/api/table-keys/BlockQuantity").json()
+    assert k["total_rows"] == len(k["keys"]) > 0
+    # Pages read one after the other give back every row in the same order.
+    keys = []
+    while len(keys) < k["total_rows"]:
+        keys += client.get(f"/api/table/BlockQuantity?offset={len(keys)}&limit=7").json()["keys"]
+    assert keys == k["keys"]

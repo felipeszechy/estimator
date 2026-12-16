@@ -7,11 +7,12 @@ import { ScheduleImport } from '../components/ScheduleImport'
 import { SidePanel, useAuditor } from '../components/AuditPanel'
 import { fieldTip } from '../components/Tips'
 import { api } from '../api'
-import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNode } from '../api'
+import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TraceNode } from '../api'
 import { Modal, usePrompt } from '../components/ui'
 import { smart, unitLabel, when } from '../format'
 import { useApp, useData, useKept, useKeptScroll } from '../state'
 import { PickMenu } from '../components/PickMenu'
+import { usePagedTable } from '../components/tablepages'
 
 const GROUPS: [string, string[]][] = [
   ['Project Settings', ['OperatingParameters', 'ShiftLoss', 'MarkupSet', 'Totals']],
@@ -49,7 +50,7 @@ export function ModelGrid() {
   const editCell = useRef<HTMLTableCellElement | null>(null)
   // The cell being edited, as state so the list opens on the first render of the editor.
   const [editEl, setEditEl] = useState<HTMLTableCellElement | null>(null)
-  const table = useData<TableData>(`/api/table/${entity}?limit=20000`)
+  const table = usePagedTable(entity)
   const prompt = usePrompt()
   const wrap = useRef<HTMLDivElement>(null)
   // Set once Enter or Escape has settled the edit, so the blur that follows neither saves again nor saves a cancelled value.
@@ -140,20 +141,22 @@ export function ModelGrid() {
   }, [trace.data, entity, selKey])
 
   const cell = (ri: number, f: FieldInfo) => {
-    if (f.name === BLAST && table.data) {
-      const i = rows[ri] - table.data.offset
-      const parts = ['pattern_period', 'presplit_period'].map((n) => table.data!.columns[n])
+    const none = { v: null as number | string | null, err: undefined as string | undefined, ov: undefined as unknown, wait: true }
+    const pg = rows[ri] === undefined ? null : table.at(rows[ri])
+    if (!pg) return none
+    const i = pg.j
+    if (f.name === BLAST) {
+      const parts = ['pattern_period', 'presplit_period'].map((n) => pg.page.columns[n])
       const v = parts.map((c) => c?.values[i]).filter(Boolean).join(' + ')
       const err = parts.map((c) => c?.errors[String(i)]).filter(Boolean).join('; ') || undefined
-      return { v: v || null, err, ov: undefined as unknown }
+      return { v: v || null, err, ov: undefined as unknown, wait: false }
     }
-    const col = table.data?.columns[f.name]
-    if (!col || !table.data) return { v: null as number | string | null, err: undefined as string | undefined, ov: undefined as unknown }
-    const i = rows[ri] - table.data.offset
+    const col = pg.page.columns[f.name]
+    if (!col) return { ...none, wait: false }
     const e = col.errors[String(i)]
     // A blank input is shown as blank; any calculation that needs it shows the error
     const err = e && f.kind === 'input' && e.startsWith('Missing value') ? undefined : e
-    return { v: col.values[i], err, ov: col.overrides?.[table.data.keys[rows[ri]]] }
+    return { v: col.values[i], err, ov: col.overrides?.[pg.page.keys[i]], wait: false }
   }
 
   // The selected range: the rectangle between the anchor and the active cell.
@@ -186,6 +189,7 @@ export function ModelGrid() {
     return ok
   }
   const clearRange = async () => {
+    await table.need(rangeRows(), 25)
     const changes = []
     let calc = 0
     for (let r = rng.r0; r <= rng.r1; r++) {
@@ -359,7 +363,7 @@ export function ModelGrid() {
     ...GROUPS.flatMap(([, names]) => names).filter((n) => schema.data?.some((x) => x.name === n)),
     ...(schema.data ?? []).filter((x) => x.generated).map((x) => x.name),
   ], [schema.data])
-  const openTable = (n: string) => { setEntity(n); setSel({ row: 0, col: 0 }); setAnchor(null); setFilter('') }
+  const openTable = (n: string) => { setEntity(n); setSel({ row: 0, col: 0 }); setAnchor(null); setFilter(''); if (wrap.current) wrap.current.scrollTop = 0 }
   const switchTable = (d: number) => {
     const i = order.indexOf(entity)
     const n = order[(i + d + order.length) % order.length]
@@ -460,6 +464,10 @@ export function ModelGrid() {
     const el = wrap.current
     if (el) setScroll({ top: el.scrollTop, height: el.clientHeight })
   }, [entity, table.data])
+  // The values of the rows in the window, and of a selected range, are read as they are needed.
+  useEffect(() => { if (table.data) void table.need(rows.slice(Math.max(0, first - 40), last + 40)) })
+  const rangeRows = () => rows.slice(rng.r0, rng.r1 + 1)
+  useEffect(() => { if (table.data && multi && rng.r1 - rng.r0 < 50_000) void table.need(rangeRows(), 25) }, [rng.r0, rng.r1, multi, table.data])
 
   // Each jump from a rule to the cell it reads is remembered, so Back (or Alt+←) returns to where the audit was.
   const [crumbs, setCrumbs] = useKept<{ entity: string; key: string; field: string; label: string; top: number; left: number }[]>('grid.crumbs', [])
@@ -579,8 +587,8 @@ export function ModelGrid() {
             </div>
           </div>
           <div className="gridwrap" ref={wrap} tabIndex={0} onKeyDown={onKey}
-            onCopy={(e) => { if (editing !== null) return; e.preventDefault(); e.clipboardData.setData('text/plain', rangeText()) }}
-            onCut={(e) => { if (editing !== null) return; e.preventDefault(); e.clipboardData.setData('text/plain', rangeText()); if (!readOnly) void clearRange() }}
+            onCopy={(e) => { if (editing !== null) return; e.preventDefault(); if (table.loaded(rangeRows())) e.clipboardData.setData('text/plain', rangeText()); else void table.need(rangeRows(), 25).then(() => navigator.clipboard.writeText(rangeText())).then(() => toast('Copied')) }}
+            onCut={(e) => { if (editing !== null) return; e.preventDefault(); void table.need(rangeRows(), 25).then(() => navigator.clipboard.writeText(rangeText())).then(() => { if (!readOnly) void clearRange() }) }}
             onPaste={(e) => { if (editing !== null) return; e.preventDefault(); if (readOnly) { toast('This project is open read-only', true); return } void pasteText(e.clipboardData.getData('text/plain')) }}
             onMouseUp={() => { dragging.current = false }} onMouseLeave={() => { dragging.current = false }} onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
             {table.error && <div className="error-box" style={{ margin: 12 }}>{table.error}</div>}
@@ -649,7 +657,7 @@ export function ModelGrid() {
                             }}
                             onMouseEnter={() => { if (dragging.current) setSel({ row: r, col: ci }) }}
                             onDoubleClick={() => { setSel({ row: r, col: ci }); if (readOnly) return; if (f.kind === 'calc') void override(f, r); else if (typed(f)) setEditing(String(c.v ?? '')) }}>
-                            {c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
+                            {c.wait ? <span className="faint">…</span> : c.err ? '#ERROR' : typeof c.v === 'number' ? smart(c.v) : (c.v ?? '')}
                             {!readOnly && hasList(f) && (
                               <span className={'dd' + (isSel ? ' on' : '')} title="Choose from the list (Alt+↓)"
                                 onMouseDown={(e) => e.preventDefault()}

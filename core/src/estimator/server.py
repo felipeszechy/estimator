@@ -506,6 +506,16 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return {"entity": entity, "total_rows": t.n, "offset": sl.start, "keys": keys, "columns": cols,
                 "current": m.is_current}
 
+    @app.get("/api/table-keys/{entity}")
+    def table_keys(entity: str, s: State = Depends(auth)):
+        """Every key of a table, for a view that reads its values a page at a time."""
+        m = s.require().model
+        if entity not in m.schema.entities:
+            raise HTTPException(404, f"There is no table {entity}")
+        m.calculate()
+        t = m.tables[entity]
+        return {"entity": entity, "total_rows": t.n, "keys": list(t.keys), "current": m.is_current}
+
     @app.get("/api/trace")
     def trace(entity: str, field: str, key: str | None = None, depth: int = 2, s: State = Depends(auth)):
         p = s.require()
