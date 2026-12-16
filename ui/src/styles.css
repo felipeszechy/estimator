@@ -413,3 +413,28 @@ th[data-tip], th { cursor: help; }
 .pick-item label input { margin: 2px 0 0; }
 .pick-only { visibility: hidden; font: inherit; font-size: 10.5px; border: 0; background: none; color: var(--primary); cursor: pointer; padding: 1px 4px; }
 .pick-item:hover .pick-only { visibility: visible; }
+
+/* Model View themes: physical columns grouped by Load and Haul, Drill and Blast and money */
+.t.mv thead tr.themes th { top: 31px; height: 22px; box-sizing: border-box; padding: 2px 9px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; border-bottom: 0; }
+.t.mv thead tr:nth-child(3) th { top: 53px; }
+.t.mv thead tr.themes th.theme { border-top: 3px solid transparent; }
+.t.mv .themestart { border-left: 2px solid #94a3b8 !important; }
+.t.mv th.th-gen { color: #475467; }
+.t.mv thead tr.themes th.th-gen { border-top-color: #94a3b8; background: #f1f5f9; }
+.t.mv th.th-lh { color: #1d4ed8; }
+.t.mv thead tr.themes th.th-lh { border-top-color: #3b82f6; background: #eaf1ff; }
+.t.mv th.th-db { color: #b45309; }
+.t.mv thead tr.themes th.th-db { border-top-color: #f59e0b; background: #fff5e6; }
+.t.mv th.money { color: #047857; }
+.t.mv thead tr.themes th.money { border-top-color: #10b981; background: #e9f8f1; }
+.t.mv td.money { background: #f6fcf9; }
+.t.mv tr.tsect td { background: #f3f6fa; font-size: 12px; border-top: 1px solid var(--line); }
+.t.mv tr.tsect td.stick { background: #f3f6fa; box-shadow: inset 4px 0 0 #94a3b8, 1px 0 0 var(--line); }
+.t.mv tr.tsect-phys td.stick { box-shadow: inset 4px 0 0 #3b82f6, 1px 0 0 var(--line); }
+.t.mv tr.tsect-res td.stick { box-shadow: inset 4px 0 0 #f59e0b, 1px 0 0 var(--line); }
+.t.mv tr.tsect-money td, .t.mv tr.tsect-money td.stick { background: #e9f8f1; }
+.t.mv tr.tsect-money td.stick { box-shadow: inset 4px 0 0 #10b981, 1px 0 0 var(--line); }
+.t.mv tr.trow-money td.num { background: #f6fcf9; }
+.t.mv tr.trow-phys td.stick, .t.mv tr.trow-res td.stick, .t.mv tr.trow-money td.stick { padding-left: 22px; }
+/* A group heading's name stays in sight while its columns scroll under the item column */
+.t.mv thead th .pin { position: sticky; left: 232px; }

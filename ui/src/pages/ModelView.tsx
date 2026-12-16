@@ -63,6 +63,37 @@ const ADDS = new Set(['bcm', 'wmt', 'dmt', 'lcm', 'h', 'm', 'kg', 'AUD', 't', 'm
 const PEAK = new Set(['equipment_units', 'headcount'])
 const MAX_ROWS = 400
 
+// Columns and time-based rows are shown in themed groups, so where Load and Haul ends and Drill and Blast starts,
+// and what is money and what is physical, can be seen at a glance.
+const isMoney = (unit: string, cur: string) => unit === cur || unit.startsWith(`${cur}/`) || /\bAUD\b/.test(unit)
+const THEMES = [
+  { id: 'gen', label: 'General' },
+  { id: 'lh', label: 'Load and Haul' },
+  { id: 'db', label: 'Drill and Blast' },
+  { id: 'lh$', label: 'Load and Haul cost', money: true },
+  { id: 'db$', label: 'Drill and Blast cost', money: true },
+  { id: 'dir$', label: 'Direct cost', money: true },
+] as const
+type Theme = (typeof THEMES)[number]['id']
+const themeOf = (f: { field: string; unit: string }, cur: string): Theme => {
+  const n = f.field
+  const db = /drill|blast|explosive|presplit|pattern/.test(n)
+  const lh = !db && /load|haul|truck|bucket|passes|cycle|travel|ancillary|fleet|efficiency/.test(n)
+  if (/^direct_/.test(n)) return 'dir$'
+  if (isMoney(f.unit, cur)) return db ? 'db$' : lh ? 'lh$' : 'dir$'
+  return db ? 'db' : lh ? 'lh' : 'gen'
+}
+const byTheme = <F extends { field: string; unit: string }>(list: F[], cur: string) => {
+  const order = (f: F) => THEMES.findIndex((t) => t.id === themeOf(f, cur))
+  return list.map((f, i) => ({ f, i })).sort((a, b) => order(a.f) - order(b.f) || a.i - b.i).map((x) => x.f)
+}
+const SECTIONS = [
+  { id: 'phys', label: 'Physical quantities', hint: 'volumes, masses, metres, distances, fuel' },
+  { id: 'res', label: 'Hours, equipment and people', hint: 'hours, units on site, headcount, days, trips' },
+  { id: 'money', label: 'Cost and sell value', hint: 'money' },
+] as const
+const sectionOf = (unit: string, cur: string) => (isMoney(unit, cur) ? 'money' : ['h', 'd', 'trip', ''].includes(unit) ? 'res' : 'phys')
+
 // The year and phase of a period, for the Quick choice of periods: 'Oct 2025' → ['2025', 'Operations'].
 const periodTags = (p: { label: string; phase: string }) => [...(p.label.match(/\b(19|20)\d{2}\b/g) ?? []), ...(p.phase ? [p.phase] : [])]
 const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((a, v) => a + (v ?? 0), 0)
@@ -104,6 +135,8 @@ export function ModelView() {
   const prompt = usePrompt()
   const [showAll, setShowAll] = useKept('mv.showAll', false)
   const [hideEmpty, setHideEmpty] = useKept('mv.hideEmpty', false)
+  // Sections of the time-based rows that are folded.
+  const [tfold, setTfold] = useKept<Set<string>>('mv.tfold', new Set())
   // The cell the auditor explains.
   const [sel, setSel] = useKept<AuditTarget | null>('mv.sel', null)
   const [auditor, toggleAuditor] = useAuditor()
@@ -134,10 +167,10 @@ export function ModelView() {
     // Benches read from the top down, as in the pit; other groupings alphabetically.
     const numeric = (s: string) => s !== '' && !Number.isNaN(Number(s))
     const sorted = [...groups.entries()].sort((a, b) => (groupBy === 'bench' && numeric(a[0]) && numeric(b[0]) ? Number(b[0]) - Number(a[0]) : a[0].localeCompare(b[0])))
-    const ins = data.block_fields.filter((f) => f.input)
-    const outs = data.block_fields.filter((f) => !f.input)
+    const ins = byTheme(data.block_fields.filter((f) => f.input), cur)
+    const outs = byTheme(data.block_fields.filter((f) => !f.input), cur)
     return { options, rows, cols, groups: sorted, ins, outs }
-  }, [data, filters, find, groupBy, range, hideEmpty])
+  }, [data, filters, find, groupBy, range, hideEmpty, cur])
   // Coming back to the page (Back, or the menu) shows the grid scrolled as it was left.
   useKeptScroll(gridRef, 'mv.scroll', !!view)
 
@@ -376,8 +409,20 @@ export function ModelView() {
   const isSel = (entity: string, key: string | null, field: string | null) => !!sel && sel.entity === entity && sel.key === key && sel.field === field
 
   let shown = 0
-  const physCells = (r: Row | null, rows: Row[]) => [...view.ins, ...view.outs].map((f, i) => {
-    const first = i === 0 || i === view.ins.length ? ' bandstart' : ''
+  // Each physical column carries its theme: a coloured heading, a divider where a theme starts, a tint for money.
+  const phys = [...view.ins, ...view.outs]
+  const themeCls = (i: number) => {
+    const t = themeOf(phys[i], cur)
+    const start = i > 0 && i !== view.ins.length && themeOf(phys[i - 1], cur) !== t
+    return ` th-${t.replace('$', 'm')}` + (t.endsWith('$') ? ' money' : '') + (start ? ' themestart' : '')
+  }
+  const themeRuns = (list: Field[], from: number) => {
+    const runs: { t: Theme; n: number; i: number }[] = []
+    list.forEach((f, j) => { const t = themeOf(f, cur); const l = runs[runs.length - 1]; if (l && l.t === t) l.n++; else runs.push({ t, n: 1, i: from + j }) })
+    return runs
+  }
+  const physCells = (r: Row | null, rows: Row[]) => phys.map((f, i) => {
+    const first = (i === 0 || i === view.ins.length ? ' bandstart' : '') + themeCls(i)
     const band = f.input ? ' band-i' : ' band-c'
     if (!r) return <td key={f.field} className={'num' + band + first}><b>{ADDS.has(f.unit) ? fmt(sum(rows.map((x) => x.fields[f.field])), f.unit, cur) : ''}</b></td>
     const v = r.fields[f.field]
@@ -426,10 +471,9 @@ export function ModelView() {
             <option value="">None</option>
             {data.attributes.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
           </select>
-          {groupBy && <>
-            <button className="btn small icon" title="Open every group" onClick={() => setCollapsed(new Set())}><ChevronsUpDown size={13} /></button>
-            <button className="btn small icon" title="Fold every group" onClick={() => setCollapsed(new Set(view.groups.map(([g]) => g)))}><ChevronsDownUp size={13} /></button>
-          </>}
+          {groupBy && (collapsed.size < view.groups.length
+            ? <button className="btn small" title="Fold every group to its subtotal row (Alt+click on a group heading does the same)" onClick={() => setCollapsed(new Set(view.groups.map(([g]) => g)))}><ChevronsDownUp size={13} />Fold all</button>
+            : <button className="btn small" title="Open every group (Alt+click on a group heading does the same)" onClick={() => setCollapsed(new Set())}><ChevronsUpDown size={13} />Open all</button>)}
         </label>
         <label>Periods
           <select className="input" value={range?.[0] ?? 0} onChange={(e) => setRange([Number(e.target.value), range?.[1] ?? data.periods.length - 1])}>
@@ -466,15 +510,22 @@ export function ModelView() {
             <table className="t schedule mineplan mv">
               <thead>
                 <tr className="bands">
-                  <th className="stick" rowSpan={2} title={scheduleEditable ? 'Scheduled volume and item physicals (white cells) are typed in place. Click a cell to light up its item and period and explain it in the auditor; double-click to open it in the Database view.' : 'Click a cell to explain it in the auditor; double-click to open it in the Database view.'}>Schedule item<div className="faint" style={{ fontWeight: 400 }}>{view.rows.length === data.rows.length ? `${data.rows.length} items` : `${view.rows.length} of ${data.rows.length} items`}{scheduleEditable ? ' · white cells are typed' : ''}</div></th>
+                  <th className="stick" rowSpan={3} title={scheduleEditable ? 'Scheduled volume and item physicals (white cells) are typed in place. Click a cell to light up its item and period and explain it in the auditor; double-click to open it in the Database view.' : 'Click a cell to explain it in the auditor; double-click to open it in the Database view.'}>Schedule item<div className="faint" style={{ fontWeight: 400 }}>{view.rows.length === data.rows.length ? `${data.rows.length} items` : `${view.rows.length} of ${data.rows.length} items`}{scheduleEditable ? ' · white cells are typed' : ''}</div></th>
                   <th className="band-s bandstart" colSpan={view.cols.length + 1}>Schedule: {m.label} <span className="faint">{unitText(m.unit, cur)}{m.input ? ', typed' : ', calculated'}</span></th>
-                  {view.ins.length > 0 && <th className="band-i bandstart" colSpan={view.ins.length}>Item physicals <span className="faint">typed</span></th>}
-                  {view.outs.length > 0 && <th className="band-c bandstart" colSpan={view.outs.length}>Physical base calculations</th>}
+                  {view.ins.length > 0 && <th className="band-i bandstart" colSpan={view.ins.length}><span className="pin">Item physicals <span className="faint">typed</span></span></th>}
+                  {view.outs.length > 0 && <th className="band-c bandstart" colSpan={view.outs.length}><span className="pin">Physical base calculations</span></th>}
+                </tr>
+                <tr className="themes">
+                  <th className="band-s bandstart" colSpan={view.cols.length + 1} />
+                  {[...themeRuns(view.ins, 0), ...themeRuns(view.outs, view.ins.length)].map((run) => {
+                    const def = THEMES.find((t) => t.id === run.t)!
+                    return <th key={run.i} colSpan={run.n} className={'theme' + themeCls(run.i) + (run.i === 0 || run.i === view.ins.length ? ' bandstart' : '')} title={def.label}><span className="pin">{'money' in def ? '$ ' : ''}{def.label}</span></th>
+                  })}
                 </tr>
                 <tr>
                   {view.cols.map((c, i) => { const p = data.periods[c]; return <th key={p.key} className={'num band-s click' + (i === 0 ? ' bandstart' : '') + (p.phase === 'Pre-project' ? ' pre' : '') + colClass(c)} title={`${p.phase}, period ${p.number}\nClick: select the column · Shift+click: a run of columns`} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`p:${c}`, e.shiftKey)}>{p.label}</th> })}
                   <th className="num band-s">Total</th>
-                  {[...view.ins, ...view.outs].map((f, i) => <th key={f.field} className={'num click' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '')} {...fieldTip(fieldInfo('Block', f.field), cur)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`f:${f.field}`, e.shiftKey)}>{f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
+                  {phys.map((f, i) => <th key={f.field} className={'num click' + (f.input ? ' band-i' : ' band-c') + (i === 0 || i === view.ins.length ? ' bandstart' : '') + themeCls(i)} {...fieldTip(fieldInfo('Block', f.field), cur)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => selectCol(`f:${f.field}`, e.shiftKey)}>{f.label}<div className="faint">{unitText(f.unit, cur)}</div></th>)}
                 </tr>
               </thead>
               <tbody>
@@ -483,7 +534,7 @@ export function ModelView() {
                   return (
                     <Fragment key={g}>
                       {groupBy && (
-                        <tr className="group click" title="Click: fold or open · Shift+click: select every row of the group" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { if (e.shiftKey && !closed) { const vis = rows.filter((x) => navRows.includes(x)); if (vis.length) selectRows(vis[0].key, vis[vis.length - 1].key); return } const n = new Set(collapsed); if (closed) n.delete(g); else n.add(g); setCollapsed(n) }}>
+                        <tr className="group click" title="Click: fold or open · Alt+click: fold or open every group · Shift+click: select every row of the group" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { if (e.shiftKey && !closed) { const vis = rows.filter((x) => navRows.includes(x)); if (vis.length) selectRows(vis[0].key, vis[vis.length - 1].key); return } if (e.altKey) { setCollapsed(closed ? new Set() : new Set(view.groups.map(([x]) => x))); return } const n = new Set(collapsed); if (closed) n.delete(g); else n.add(g); setCollapsed(n) }}>
                           <td className="stick">{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{data.attributes.find((a) => a.name === groupBy)?.label} {g}</b> <span className="faint">{rows.length}</span></td>
                           {view.cols.map((c, i) => { const v = colTotal(rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
                           <td className="num"><b>{fmt(sum(rows.map(rowTotal)), m.unit, cur)}</b></td>
@@ -532,15 +583,31 @@ export function ModelView() {
                 <tr className="section">
                   <td className="stick"><b>Time-based calculations</b></td>
                   <td className="bandstart faint" colSpan={view.cols.length + 1}>whole project, by period; item filters do not apply</td>
-                  {nPhys > 0 && <td className="void" colSpan={nPhys} rowSpan={data.time_based.length + 1} />}
+                  {nPhys > 0 && <td className="void" colSpan={nPhys} />}
                 </tr>
-                {data.time_based.map((t) => (
-                  <tr key={t.field} className="click" onDoubleClick={() => go('grid', { entity: 'Period', field: t.field })} title="Double-click to open it in the Database view">
-                    <td className="stick" {...fieldTip(fieldInfo('Period', t.field), cur)}>{t.label} <span className="faint">{unitText(t.unit, cur)}</span></td>
-                    {view.cols.map((c, i) => <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + (isSel('Period', data.periods[c].key, t.field) ? ' asel' : '') + (t.values[c] ? '' : ' faint')} onClick={() => { setAt(null); setFocus({ row: null, col: c }); setSel({ entity: 'Period', key: data.periods[c].key, field: t.field }) }}>{t.values[c] ? fmt(t.values[c], t.unit, cur) : '–'}</td>)}
-                    <td className="num"><b>{PEAK.has(t.field) ? `peak ${fmt(Math.max(...view.cols.map((c) => t.values[c] ?? 0)), t.unit, cur)}` : fmt(sum(view.cols.map((c) => t.values[c])), t.unit, cur)}</b></td>
-                  </tr>
-                ))}
+                {SECTIONS.map((sec) => {
+                  const list = data.time_based.filter((t) => sectionOf(t.unit, cur) === sec.id)
+                  if (!list.length) return null
+                  const closed = tfold.has(sec.id)
+                  return (
+                    <Fragment key={sec.id}>
+                      <tr className={'tsect click tsect-' + sec.id} title={`${sec.hint}. Click to fold or open; Alt+click folds or opens every section`}
+                        onClick={(e) => { if (e.altKey) { setTfold(closed ? new Set() : new Set(SECTIONS.map((x) => x.id))); return } const n = new Set(tfold); if (closed) n.delete(sec.id); else n.add(sec.id); setTfold(n) }}>
+                        <td className="stick">{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{sec.id === 'money' ? '$ ' : ''}{sec.label}</b> <span className="faint">{list.length}</span></td>
+                        <td className="bandstart" colSpan={view.cols.length + 1} />
+                        {nPhys > 0 && <td className="void" colSpan={nPhys} />}
+                      </tr>
+                      {!closed && list.map((t) => (
+                        <tr key={t.field} className={'click trow-' + sec.id} onDoubleClick={() => go('grid', { entity: 'Period', field: t.field })} title="Double-click to open it in the Database view">
+                          <td className="stick" {...fieldTip(fieldInfo('Period', t.field), cur)}>{t.label} <span className="faint">{unitText(t.unit, cur)}</span></td>
+                          {view.cols.map((c, i) => <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + (isSel('Period', data.periods[c].key, t.field) ? ' asel' : '') + (t.values[c] ? '' : ' faint')} onClick={() => { setAt(null); setFocus({ row: null, col: c }); setSel({ entity: 'Period', key: data.periods[c].key, field: t.field }) }}>{t.values[c] ? fmt(t.values[c], t.unit, cur) : '–'}</td>)}
+                          <td className="num"><b>{PEAK.has(t.field) ? `peak ${fmt(Math.max(...view.cols.map((c) => t.values[c] ?? 0)), t.unit, cur)}` : fmt(sum(view.cols.map((c) => t.values[c])), t.unit, cur)}</b></td>
+                          {nPhys > 0 && <td className="void" colSpan={nPhys} />}
+                        </tr>
+                      ))}
+                    </Fragment>
+                  )
+                })}
               </tbody>
             </table>
         </div>
