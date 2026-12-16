@@ -352,3 +352,45 @@ def test_contributions_take_a_total_apart(client):
     assert "block" in names or agg["count"] == 1
     for b in agg["breakdowns"]:
         assert abs(sum(g["value"] for g in b["groups"]) - agg["total"]) < 1e-6 * max(1, agg["total"])
+
+
+def _mv(body: bytes):
+    """Read the Model View's binary data: a JSON header and typed columns."""
+    import json
+    import struct
+
+    import numpy as np
+    assert body[:4] == b"MV01"
+    (hl,) = struct.unpack("<I", body[4:8])
+    head = json.loads(body[8:8 + hl])
+    base = 8 + hl + (-(8 + hl)) % 8
+    types = {"int32": np.int32, "float64": np.float64, "uint8": np.uint8}
+    cols = {k: np.frombuffer(body, types[b["type"]], b["length"], base + b["offset"]) for k, b in head["buffers"].items()}
+    return head, cols
+
+
+def test_model_view_binary_matches_the_json_plan(client):
+    fields = "volume,load_and_haul_rate,truck_cycle_time"
+    plan = client.get(f"/api/mine-plan?measure=volume&fields={fields}").json()
+    r = client.get(f"/api/mv-data?measure=volume&fields={fields}&fleets=1")
+    assert r.headers["content-type"] == "application/octet-stream"
+    head, cols = _mv(r.content)
+    assert head["n"] == len(plan["rows"]) and head["keys"] == [x["key"] for x in plan["rows"]]
+    # The schedule: the same total by item and period as the JSON plan.
+    i = 3
+    got = [0.0] * len(head["periods"])
+    for row, col, v in zip(cols["s:row"], cols["s:col"], cols["s:val"], strict=True):
+        if row == i:
+            got[col] += v
+    want = [v or 0 for v in plan["rows"][i]["values"]]
+    assert all(abs(a - b) < 1e-6 * max(1, abs(b)) for a, b in zip(got, want, strict=True))
+    # Physicals and each fleet's calculation.
+    assert abs(cols["f:load_and_haul_rate"][i] - plan["rows"][i]["fields"]["load_and_haul_rate"]) < 1e-9
+    fleets = [f["key"] for f in head["fleets"]]
+    assert "load_and_haul_rate" in head["fleet_fields"] and "load_and_haul_rate" in head["fleet_capable"]
+    for k, f in enumerate(fleets):
+        assert abs(cols[f"ff:load_and_haul_rate:{k}"][i] - plan["rows"][i]["fleet_fields"]["load_and_haul_rate"][f]) < 1e-9
+    # A schedule cell's row is named when asked for, for the auditor.
+    bq = int(cols["s:bq"][0])
+    keys = client.get(f"/api/row-keys?entity=BlockQuantity&index={bq}").json()
+    assert keys[0] in client.get("/api/table/BlockQuantity?limit=100000").json()["keys"]

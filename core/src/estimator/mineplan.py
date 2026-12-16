@@ -176,3 +176,146 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
         "available_time_fields": [_field(m, "Period", f) for f, x in period_fields.items()
                                   if x.kind == "calc" and f not in ("is_last",)],
     }
+
+
+# The Model View on very large models (tens of thousands of items, a hundred periods): the same content as
+# build_mine_plan, but as columns of numbers in binary, so neither side builds or parses millions of JSON values.
+# Layout: b"MV01", uint32 length of a JSON header, the header, then each buffer 8-byte aligned; the header's
+# "buffers" gives each one's offset, type and length.
+def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tuple[str, ...] = (),
+                           time_fields: tuple[str, ...] = (), fleets: bool = False) -> bytes:
+    import json
+    import struct
+
+    m._ensure_current()
+    blocks, bq, periods, fl = m.tables["Block"], m.tables["BlockQuantity"], m.tables["Period"], m.tables["Fleet"]
+    numbers = m.column("Period", "number")[0]
+    order = np.argsort(numbers, kind="stable")
+    col_of = np.empty(periods.n, dtype=np.int32)
+    col_of[order] = np.arange(periods.n, dtype=np.int32)
+    measures = _numeric(m, "BlockQuantity")
+    if measure not in measures:
+        measure = "volume"
+    bufs: dict[str, np.ndarray] = {}
+
+    # Attributes, each as a dictionary of its values and a code per item.
+    mat = np.asarray(blocks.refs["material"])
+    attributes = []
+    for name, (label, where) in ATTRIBUTES.items():
+        entity, fld = where.split(".")
+        vals = _text(m, entity, fld)
+        uniq = sorted(set(vals) | {""})
+        idx = {v: i for i, v in enumerate(uniq)}
+        codes = np.fromiter((idx[v] for v in vals), dtype=np.int32, count=len(vals))
+        if entity != "Block":
+            blank = idx[""]
+            codes = np.where(mat >= 0, codes[np.clip(mat, 0, None)] if len(codes) else blank, blank).astype(np.int32)
+        bufs[f"attr:{name}"] = codes
+        attributes.append({"name": name, "label": label, "level": name in LEVELS,
+                           "used": bool(np.any(codes != idx[""])), "values": uniq})
+
+    # The schedule, one entry per schedule row: item, period column, value, error.
+    values, errors = m.column("BlockQuantity", measure)
+    bi, pi = np.asarray(bq.refs["block"]), np.asarray(bq.refs["period"])
+    ok = (bi >= 0) & (pi >= 0)
+    rows_idx = np.nonzero(ok)[0].astype(np.int32)
+    bufs["s:row"] = bi[ok].astype(np.int32)
+    bufs["s:col"] = col_of[pi[ok]].astype(np.int32)
+    v = np.asarray(values, dtype=np.float64)[ok]
+    bufs["s:val"] = np.where(np.isfinite(v), v, 0.0)
+    bufs["s:err"] = (np.asarray(errors)[ok] != 0).astype(np.uint8)
+    bufs["s:bq"] = rows_idx
+
+    # Fleets each item is scheduled with, where a schedule row names another fleet than the item's own.
+    other: dict[int, list[str]] = {}
+    if "fleet" in m.schema["BlockQuantity"].fields:
+        own = _text(m, "Block", "fleet")
+        ft = _text(m, "BlockQuantity", "fleet")
+        for r in np.nonzero(ok)[0]:
+            f = ft[r]
+            if f and f != own[bi[r]]:
+                other.setdefault(int(bi[r]), [own[bi[r]]] if own[bi[r]] else []).append(f)
+    multi = {str(k): sorted(set(x)) for k, x in other.items()}
+
+    # Item physicals and calculations, and each fleet's calculation side by side.
+    wanted = [f for f in block_fields if f in m.schema["Block"].fields] or \
+        ["volume", "truck_cycle_time", "loaded_haul_distance", "load_and_haul_rate", "drill_and_blast_rate"]
+    shown = []
+    bf = m.tables["BlockFleet"]
+    bf_fields = m.schema["BlockFleet"].fields
+    fb, ff = np.asarray(bf.refs["block"]), np.asarray(bf.refs["fleet"])
+    good = (fb >= 0) & (ff >= 0)
+    per_fleet = []
+    for f in wanted:
+        spec = m.schema["Block"].fields[f]
+        if spec.kind not in ("input", "calc"):
+            continue
+        v, e = m.column("Block", f)
+        v = np.asarray(v, dtype=np.float64)
+        bufs[f"f:{f}"] = np.where((np.asarray(e) != 0) | ~np.isfinite(v), np.nan, v)
+        shown.append(f)
+        if fleets and f in bf_fields and bf_fields[f].kind == "calc":
+            fv, fe = m.column("BlockFleet", f)
+            fv = np.where((np.asarray(fe) != 0) | ~np.isfinite(fv), np.nan, np.asarray(fv, dtype=np.float64))
+            for k in range(fl.n):
+                col = np.full(blocks.n, np.nan)
+                sel = good & (ff == k)
+                col[fb[sel]] = fv[sel]
+                bufs[f"ff:{f}:{k}"] = col
+            per_fleet.append(f)
+
+    time_based = []
+    period_fields = m.schema["Period"].fields
+    for f in [x for x in time_fields if x in period_fields] or TIME_BASED:
+        if f in period_fields and period_fields[f].kind in ("input", "calc"):
+            v, e = m.column("Period", f)
+            time_based.append({**_field(m, "Period", f), "values": [None if e[p] else _num(v[p]) for p in order]})
+    fp = m.tables["FleetPeriod"]
+    fp_fields = m.schema["FleetPeriod"].fields
+    fpf, fpp = np.asarray(fp.refs["fleet"]), np.asarray(fp.refs["period"])
+    fleet_time = []
+    cols = {f: m.column("FleetPeriod", f) for f in FLEET_TIME if f in fp_fields}
+    for k in range(fl.n):
+        items = []
+        rs = [r for r in np.nonzero(fpf == k)[0] if fpp[r] >= 0]
+        for f, (v, e) in cols.items():
+            vals: list[float | None] = [None] * periods.n
+            keys: list[str | None] = [None] * periods.n
+            for r in rs:
+                c = int(col_of[fpp[r]])
+                vals[c] = None if e[r] else _num(v[r])
+                keys[c] = fp.keys[r]
+            items.append({**_field(m, "FleetPeriod", f), "values": vals, "keys": keys})
+        fleet_time.append({"fleet": fl.keys[k], "name": fl.texts["name"][k] if "name" in fl.texts else fl.keys[k],
+                           "rows": items})
+
+    header = {
+        "n": blocks.n, "keys": list(blocks.keys),
+        "measure": _field(m, "BlockQuantity", measure),
+        "measures": [_field(m, "BlockQuantity", f) for f in measures if f not in ("share",)],
+        "block_fields": [_field(m, "Block", f) for f in shown],
+        "fleet_fields": per_fleet,
+        "fleet_capable": [f for f in shown if f in bf_fields and bf_fields[f].kind == "calc"],
+        "available_block_fields": [_field(m, "Block", f) for f in _numeric(m, "Block")],
+        "attributes": attributes,
+        "periods": [{"key": periods.keys[p], "label": periods.texts["label"][p], "phase": periods.texts["phase"][p],
+                     "number": _num(numbers[p])} for p in order],
+        "multi_fleet": multi,
+        "time_based": time_based,
+        "fleets": [{"key": fl.keys[k], "name": fleet_time[k]["name"]} for k in range(fl.n)],
+        "fleet_time": fleet_time,
+        "available_time_fields": [_field(m, "Period", f) for f, x in period_fields.items()
+                                  if x.kind == "calc" and f not in ("is_last",)],
+    }
+    layout, off, parts = {}, 0, []
+    for name, arr in bufs.items():
+        arr = np.ascontiguousarray(arr)
+        b = arr.tobytes()
+        layout[name] = {"offset": off, "type": arr.dtype.name, "length": int(arr.size)}
+        pad = (-len(b)) % 8
+        parts.append(b + b"\0" * pad)
+        off += len(b) + pad
+    header["buffers"] = layout
+    hj = json.dumps(header, separators=(",", ":"), allow_nan=False, default=str).encode("utf-8")
+    hj += b" " * ((-(8 + len(hj))) % 8)
+    return b"MV01" + struct.pack("<I", len(hj)) + hj + b"".join(parts)

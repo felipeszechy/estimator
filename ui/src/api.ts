@@ -38,6 +38,12 @@ export const api = {
   get: <T = Record<string, unknown>>(p: string) => call<T>('GET', p),
   post: <T = Record<string, unknown>>(p: string, b?: unknown) => call<T>('POST', p, b ?? {}),
   put: <T = Record<string, unknown>>(p: string, b?: unknown) => call<T>('PUT', p, b ?? {}),
+  /** A binary answer (the Model View's columns of numbers), as raw bytes. */
+  async bin(path: string): Promise<ArrayBuffer> {
+    const res = await fetch(path, { headers: { 'x-estimator-token': token() } })
+    if (!res.ok) throw new ApiError(res.status, res.statusText)
+    return res.arrayBuffer()
+  },
   async download(path: string, fallbackName: string) {
     const res = await fetch(path, { headers: { 'x-estimator-token': token() } })
     if (!res.ok) throw new ApiError(res.status, res.statusText)

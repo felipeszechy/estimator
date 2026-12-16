@@ -478,3 +478,11 @@ th[data-tip], th { cursor: help; }
 .part-value { font-variant-numeric: tabular-nums; }
 .part-share { width: 82px; text-align: right; font-variant-numeric: tabular-nums; }
 .seg.wrap { flex-wrap: wrap; }
+
+/* Model View draws only the rows in the window: every row of the items has one height, so the spacers are exact. */
+.t.mv tbody.items > tr.item > td, .t.mv tbody.items > tr.group > td { height: 25px; box-sizing: border-box; white-space: nowrap; overflow: hidden; }
+.t.mv tbody.items > tr.spacer > td { background: transparent; }
+.t.mv { table-layout: fixed; }
+.t.mv td.num, .t.mv th.num { overflow: hidden; text-overflow: ellipsis; }
+.t.mv thead tr:last-child th { white-space: normal; word-break: break-word; vertical-align: bottom; }
+.t.mv .hpad { padding: 0 !important; border: 0 !important; background: transparent !important; }

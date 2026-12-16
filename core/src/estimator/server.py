@@ -30,7 +30,7 @@ from .fieldhelp import describe, used_by
 from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
-from .mineplan import build_mine_plan
+from .mineplan import build_mine_plan, build_mine_plan_binary
 from .pricing import RF_INDICES, SPLIT_BY, build_rates, expand_item, mapping_options, preview_item
 from .results import summary
 from .sample import sample_project
@@ -444,6 +444,21 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p = s.require()
         return build_mine_plan(p.model, measure, tuple(f for f in fields.split(",") if f),
                                tuple(f for f in time.split(",") if f))
+
+    @app.get("/api/mv-data")
+    def mv_data(measure: str = "volume", fields: str = "", time: str = "", fleets: int = 0, s: State = Depends(auth)):
+        p = s.require()
+        body = build_mine_plan_binary(p.model, measure, tuple(f for f in fields.split(",") if f),
+                                      tuple(f for f in time.split(",") if f), bool(fleets))
+        return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/row-keys")
+    def row_keys(entity: str, index: str, s: State = Depends(auth)):
+        """Keys of rows by their position, for a view that carries positions rather than keys."""
+        t = s.require().model.tables.get(entity)
+        if t is None:
+            raise HTTPException(404, f"No table {entity}")
+        return [t.keys[i] if 0 <= i < t.n else None for i in (int(x) for x in index.split(",") if x.strip())][:5000]
 
     @app.get("/api/dayworks")
     def dayworks(s: State = Depends(auth)):
@@ -980,8 +995,9 @@ def _project_info(p: Project) -> dict:
 
 
 def _summary(p: Project) -> dict:
-    res = summary(p.model, p.sor())
-    checks = run_checks(p.model, p.sor())
+    sor = p.sor()
+    res = summary(p.model, sor)
+    checks = run_checks(p.model, sor, verify=False)
     return {**_clean(res), "current": p.model.is_current, "history": p.undo_state(),
             "checks": {"passed": sum(c.passed for c in checks), "failed_blocking":
                        sum((not c.passed) and c.severity == "Blocking" for c in checks),

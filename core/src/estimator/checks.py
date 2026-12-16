@@ -32,11 +32,18 @@ def _num(m: Model, entity: str, field: str) -> tuple[float, str]:
     return float(v), ""
 
 
-def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None) -> list[CheckResult]:
+def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None, verify: bool = True) -> list[CheckResult]:
+    """Every check. verify=False skips the full recalculation of K01 (a second or more on a very large model) and
+    reports its last result instead: the status bar after each change uses that, the Checks page and issuing a
+    version always verify."""
     now = now or datetime.now(UTC)
     out: list[CheckResult] = []
 
-    stale = m.verify_against_full_recalculation()
+    if verify or getattr(m, "_last_stale", None) is None:
+        stale = m.verify_against_full_recalculation()
+        m._last_stale = stale
+    else:
+        stale = m._last_stale
     out.append(CheckResult("K01", "Every value is current (incremental equals full recalculation)", BLOCKING,
                            not stale, f"{len(stale)} values differ" if stale else "", stale[:20]))
 
