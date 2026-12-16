@@ -1,5 +1,5 @@
 import { Download, Pencil, Plus } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { api } from '../api'
 import { SorItemEditor, type MappingOptions, type SorItem } from '../components/SorItemEditor'
 import { Card } from '../components/ui'
@@ -36,7 +36,15 @@ export function Rates() {
   const cur = session?.project?.currency ?? 'AUD'
   const ro = session?.project?.read_only
   const { data, error } = useData<RatesData>('/api/rates')
-  const { data: options } = useData<MappingOptions>('/api/sor/options')
+  // What an item can name is read when an item is edited, not every time the page shows.
+  const [edit0, setEdit0] = useState(false)
+  const { data: raw } = useData<MappingOptions & { values?: Record<string, string[]> }>(edit0 ? '/api/sor/options' : null)
+  const options = useMemo(() => {
+    if (!raw) return null
+    // A long list sent once ("*" in each source) is put back in each source that names it.
+    const fill = (o: MappingOptions['cost'][number]) => ({ ...o, filters: Object.fromEntries(Object.entries(o.filters).map(([k, v]) => [k, (v as unknown) === '*' ? raw.values?.[k] ?? [] : v])) })
+    return { ...raw, cost: raw.cost.map(fill), quantity: raw.quantity.map(fill) }
+  }, [raw])
   const [edit, setEdit] = useState<{ index: number; item: SorItem } | null>(null)
   const [view, setView] = useKept<View>('rates.view', 'rates')
   const [byItem, setByItem] = useKept('rates.cashByItem', false)
@@ -76,7 +84,7 @@ export function Rates() {
           actions={<>
             <div className="seg">{([['rates', 'Rates'], ['cash', 'Cash flow'], ['rf', 'Rise and fall']] as [View, string][]).map(([v, l]) => (
               <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{l}</button>))}</div>
-            {!ro && <button className="btn small" disabled={!options} onClick={() => setEdit({ index: data.items.length, item: NEW_ITEM })}><Plus size={14} />Add item</button>}
+            {!ro && <button className="btn small" onClick={() => { setEdit0(true); setEdit({ index: data.items.length, item: NEW_ITEM }) }}><Plus size={14} />Add item</button>}
             <button className="btn small primary" onClick={() => api.download('/api/export/rates.xlsx', 'Schedule of Rates.xlsx')}><Download size={14} />Export to Excel</button>
           </>}>
           {view === 'rates' && (
@@ -112,7 +120,7 @@ export function Rates() {
                       </td>
                     )
                   })()}
-                  <td>{!ro && <button className="btn small" title="Edit mapping" disabled={!options} onClick={() => setEdit({ index: i, item: data.items[i] })}><Pencil size={13} /></button>}</td>
+                  <td>{!ro && <button className="btn small" title="Edit mapping" onClick={() => { setEdit0(true); setEdit({ index: i, item: data.items[i] }) }}><Pencil size={13} /></button>}</td>
                 </tr>
                 {sub !== null && <tr className="total"><td /><td>Subtotal {l.schedule}</td><td colSpan={5} /><td className="num">{money(sub, cur)}</td><td colSpan={4} /></tr>}
                 </Fragment>

@@ -32,7 +32,7 @@ export function Overview() {
   const { summary, session, go } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
   const per = useData<Periods>('/api/periods')
-  const checks = useData<{ can_issue: boolean; checks: CheckResult[] }>('/api/checks')
+  const checks = useData<{ can_issue: boolean; checks: CheckResult[] }>('/api/checks?verify=false')
   const t = summary?.totals ?? {}
 
   const periodChart = useMemo(() => {

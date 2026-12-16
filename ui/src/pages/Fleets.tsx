@@ -40,11 +40,11 @@ export function Fleets() {
             tooltip: { trigger: 'axis' },
             legend: { top: 0, right: 10 },
             grid: { left: 50, right: 20, top: 36, bottom: 80 },
-            xAxis: { type: 'category', data: f.block_keys, axisLabel: { rotate: 60, fontSize: 10 } },
+            xAxis: { type: 'category', data: f.block_keys, axisLabel: { rotate: 60, fontSize: 10, show: f.block_keys.length <= 400 } },
             yAxis: { type: 'value', name: 'Trucks' },
             series: [
-              { name: 'Trucks required', type: 'bar', data: f.trucks_required, itemStyle: { opacity: 0.45 } },
-              { name: 'Trucks assigned', type: 'line', step: 'middle', data: f.trucks_assigned, symbol: 'none', lineStyle: { width: 2 } },
+              { name: 'Trucks required', type: 'bar', data: f.trucks_required, itemStyle: { opacity: 0.45 }, large: true, largeThreshold: 400 },
+              { name: 'Trucks assigned', type: 'line', step: 'middle', data: f.trucks_assigned, symbol: 'none', lineStyle: { width: 2 }, sampling: 'max' },
               ...(max !== null ? [{ name: 'Fleet maximum', type: 'line', data: f.block_keys.map(() => max), symbol: 'none', lineStyle: { type: 'dashed', width: 1.5 } }] : []),
             ],
           }

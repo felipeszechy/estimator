@@ -4,7 +4,9 @@ import { fieldTip, useFields } from '../components/Tips'
 import { Card } from '../components/ui'
 import { num, smart } from '../format'
 import { useApp, useData } from '../state'
-import { MinePlan, type PlanView } from './MinePlan'
+import { useMvData } from '../components/mvdata'
+import type { Row } from '../components/mvdata'
+import { presetModelView } from './ModelView'
 
 interface Column { values: (number | string | null)[]; errors: Record<string, string> }
 interface Table { keys: string[]; columns: Record<string, Column> }
@@ -26,10 +28,65 @@ const PRESPLIT_COLS: [string, string, number][] = [
   ['sell_per_square_metre', 'Sell /m²', 2],
 ]
 const TEXT = new Set(['weathering', 'drill', 'explosive'])
-const BLAST_VIEW: PlanView = {
-  title: 'Blasting by Period', hint: 'blocks grouped by blast pattern, with drilling and blasting by period',
-  measure: 'blasted_volume', groupBy: 'blast_pattern',
-  fields: ['blasted_volume', 'drill_metres', 'drill_holes', 'drill_hours', 'explosive_mass', 'explosive_diesel', 'presplit_drill_metres', 'drill_and_blast_rate'],
+// Blasting by period, a line per blast pattern and per pre-split design: the blocks themselves are in the Model View.
+function BlastByPeriod({ pattern, presplit }: { pattern: string; presplit: string }) {
+  const { go } = useApp()
+  const { data, error } = useMvData('/api/mv-data?measure=blasted_volume&fields=presplit_area&time=drill_metres')
+  if (error) return <div className="error-box">{error}</div>
+  if (!data) return <div className="empty">Loading…</div>
+  const P = data.periods.length
+  const groups = (attr: string, measure: (r: Row) => Float64Array) => {
+    const by = new Map<string, Float64Array>()
+    for (const r of data.rows) {
+      const k = r.attrs[attr] ?? ''
+      if (!k) continue
+      let acc = by.get(k)
+      if (!acc) { acc = new Float64Array(P); by.set(k, acc) }
+      const v = measure(r)
+      for (let c = 0; c < P; c++) acc[c] += v[c]
+    }
+    return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
+  }
+  const blasted = groups('blast_pattern', (r) => r.values)
+  // Pre-split area of each block, spread over its periods in proportion to the volume blasted.
+  const area = data.col('presplit_area')
+  const spread = (r: Row) => {
+    const out = new Float64Array(P)
+    const a = area?.[r.i]
+    if (!a || Number.isNaN(a)) return out
+    let t = 0
+    for (let c = 0; c < P; c++) t += r.values[c]
+    if (t) for (let c = 0; c < P; c++) out[c] = (a * r.values[c]) / t
+    return out
+  }
+  const presplits = groups('presplit_design', spread)
+  const cols = data.periods.map((p, c) => ({ p, c })).filter(({ c }) => blasted.some(([, v]) => v[c]) || presplits.some(([, v]) => v[c]))
+  const open = (filters: Record<string, string[]>) => { presetModelView('blast', filters); go('mineplan') }
+  const line = (attr: string, k: string, v: Float64Array, unit: string, chosen: boolean) => {
+    let t = 0
+    for (const { c } of cols) t += v[c]
+    return (
+      <tr key={attr + k} className={'click' + (chosen ? ' chosen' : '')} title="Double-click: its blocks, by period, in the Model View" onDoubleClick={() => open({ [attr]: [k] })}>
+        <td className="mono nowrap stick">{k}</td>
+        <td className="num nowrap"><b>{num(t, 0)}</b> <span className="faint">{unit}</span></td>
+        {cols.map(({ c }) => <td key={c} className={'num nowrap' + (v[c] ? '' : ' faint')}>{v[c] ? num(v[c], 0) : '–'}</td>)}
+      </tr>
+    )
+  }
+  return (
+    <Card title="Blasting by Period" hint="volume blasted with each pattern and pre-split area of each design, by period; double-click a line for its blocks in the Model View" pad={false}
+      actions={<button className="btn small" onClick={() => open(pattern ? { blast_pattern: [pattern] } : presplit ? { presplit_design: [presplit] } : {})}>Blocks in the Model View</button>}>
+      <div style={{ overflow: 'auto' }}>
+        <table className="t">
+          <thead><tr><th className="stick">Design</th><th className="num">Total</th>{cols.map(({ p }) => <th key={p.key} className="num nowrap">{p.label}</th>)}</tr></thead>
+          <tbody>
+            {blasted.map(([k, v]) => line('blast_pattern', k, v, 'bcm', pattern === k))}
+            {presplits.map(([k, v]) => line('presplit_design', k, v, 'm²', presplit === k))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  )
 }
 
 function Designs({ entity, title, cols, pick, chosen }: { entity: string; title: string; cols: [string, string, number][]; pick: (k: string) => void; chosen: string }) {
@@ -72,9 +129,6 @@ export function DrillBlast() {
   const { go } = useApp()
   const [pattern, setPattern] = useState('')
   const [presplit, setPresplit] = useState('')
-  const filters: Record<string, string[]> = {}
-  if (pattern) filters.blast_pattern = [pattern]
-  if (presplit) filters.presplit_design = [presplit]
   return (
     <div className="page">
       <div className="stack">
@@ -83,7 +137,7 @@ export function DrillBlast() {
           {CATALOGUES.map(([e, l]) => <button key={e} className="btn small" onClick={() => go('grid', { entity: e })}>{l}</button>)}</div>
         <Designs entity="BlastPattern" title="Blast Patterns" cols={PATTERN_COLS} pick={setPattern} chosen={pattern} />
         <Designs entity="PreSplitDesign" title="Pre-split Designs" cols={PRESPLIT_COLS} pick={setPresplit} chosen={presplit} />
-        <MinePlan key={`${pattern}|${presplit}`} view={{ ...BLAST_VIEW, filters }} />
+        <BlastByPeriod pattern={pattern} presplit={presplit} />
       </div>
     </div>
   )

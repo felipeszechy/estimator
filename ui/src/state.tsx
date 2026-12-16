@@ -33,6 +33,8 @@ const kept = new Map<string, unknown>()
 let keptFor: string | null = null
 
 /** useState that survives leaving the page: the value comes back when the page is shown again. */
+/** Sets a kept value before its page opens: another page can open the Model View on what it points at. */
+export const keep = (key: string, value: unknown) => kept.set(key, value)
 export function useKept<T>(key: string, init: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
   const [v, setV] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : init instanceof Function ? init() : init))
   kept.set(key, v)

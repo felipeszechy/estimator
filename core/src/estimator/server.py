@@ -695,9 +695,9 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return _summary(p)
 
     @app.get("/api/checks")
-    def checks(s: State = Depends(auth)):
+    def checks(verify: bool = True, s: State = Depends(auth)):
         p = s.require()
-        res = run_checks(p.model, p.sor())
+        res = run_checks(p.model, p.sor(), verify=verify)
         return {"can_issue": can_issue(res), "checks": [r.__dict__ for r in res]}
 
     @app.get("/api/rates")
@@ -745,7 +745,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return out
 
     @app.get("/api/fleets/compare")
-    def fleets_compare(s: State = Depends(auth)):
+    def fleets_compare(blocks: bool = True, s: State = Depends(auth)):
         """Each block in every fleet (cost per bcm, productivity, trucks, cycle) and each fleet by period."""
         p = s.require()
         m = p.model
@@ -755,15 +755,15 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         fields = ("load_and_haul_rate", "fleet_productivity", "trucks_assigned", "truck_cycle_time")
         cols = {f: m.column("BlockFleet", f) for f in fields}
         pos = {k: i for i, k in enumerate(bf.keys)}
-        blocks = []
-        for i, b in enumerate(blk.keys):
+        rows = []
+        for i, b in enumerate(blk.keys if blocks else []):
             row = {"key": b, "fleet": blk.ref_keys["fleet"][i], "pit": blk.texts["pit"][i], "bench": blk.texts["bench"][i],
                    "material": blk.ref_keys["material"][i], "volume": _f(m.column("Block", "volume")[0][i]), "by": {}}
             for f in fleets:
                 j = pos.get(f"{b}|{f}")
                 if j is not None:
                     row["by"][f] = {k: (None if cols[k][1][j] else _f(cols[k][0][j])) for k in fields}
-            blocks.append(row)
+            rows.append(row)
         pt = m.tables["Period"]
         ppos = {k: i for i, k in enumerate(fp.keys)}
         by_period = {}
@@ -773,7 +773,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                 v, e = m.column("FleetPeriod", name)
                 by_period[f][name] = [None if (ppos.get(f"{f}|{k}") is None or e[ppos[f"{f}|{k}"]])
                                       else _f(v[ppos[f"{f}|{k}"]]) for k in pt.keys]
-        return {"fleets": fleets, "blocks": blocks, "periods": {"keys": pt.keys, "labels": pt.texts["label"]},
+        return {"fleets": fleets, "blocks": rows, "periods": {"keys": pt.keys, "labels": pt.texts["label"]},
                 "by_period": by_period}
 
     @app.get("/api/fleets")
@@ -827,6 +827,8 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         p.restore_version(number, body.reason)
         return _project_info(p)
 
+    version_docs: dict[tuple[str, int, str], dict] = {}
+
     @app.get("/api/compare")
     def compare_versions(a: str, b: str = "working", s: State = Depends(auth)):
         p = s.require()
@@ -834,7 +836,14 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         def side(x: str):
             if x == "working":
                 return p.document(), summary(p.model, p.sor())
-            return p.version_document(int(x)), p.version_results(int(x))
+            # A saved version never changes: its document is read once and kept for the next comparison.
+            h = p.db.execute("SELECT content_hash FROM version WHERE number=?", (int(x),)).fetchone()
+            ck = (str(p.path), int(x), h[0] if h else "")
+            if ck not in version_docs:
+                if len(version_docs) >= 2:
+                    version_docs.pop(next(iter(version_docs)))
+                version_docs[ck] = p.version_document(int(x))
+            return version_docs[ck], p.version_results(int(x))
 
         da, ra = side(a)
         db, rb = side(b)

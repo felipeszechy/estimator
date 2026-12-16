@@ -20,6 +20,8 @@ def compare_inputs(a: dict, b: dict) -> list[dict]:
         for k in rb.keys() - ra.keys():
             out.append({"entity": ent, "key": k, "change": "Added"})
         for k in ra.keys() & rb.keys():
+            if ra[k] == rb[k]:
+                continue
             for f in sorted((set(ra[k]) | set(rb[k])) - {"key"}):
                 if ra[k].get(f) != rb[k].get(f):
                     out.append({"entity": ent, "key": k, "field": f, "change": "Changed",

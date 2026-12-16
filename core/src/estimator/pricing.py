@@ -363,6 +363,9 @@ QUANTITY_FACTS = {"volume": "load_and_haul", "wet_mass": "load_and_haul", "dry_m
                   "units_demobilised": "equipment_fixed", "equipment_months": "equipment_fixed"}
 
 
+SHARED_LIST = 300
+
+
 def _filter_values(f: Facts) -> dict[str, list[str]]:
     out = {}
     for k in FILTERS:
@@ -376,14 +379,25 @@ def mapping_options(m: Model) -> dict:
     """What a Schedule of Rates item can name: every cost and quantity source, with the filters
     each one carries and the values present in the current model."""
     facts = collect_facts(m)
-    return {
+    out = {
         "cost": [{"source": s, "label": SOURCE_LABELS[s], "total": float(facts[s].cost.sum()),
                   "filters": _filter_values(facts[s])} for s in COST_SOURCES],
         "quantity": [{"source": q, "label": QUANTITY_LABELS[q],
                       "filters": _filter_values(facts[QUANTITY_FACTS[q]]) if q in QUANTITY_FACTS else {}}
                      for q in QUANTITY_SOURCES],
         "filter_labels": FILTER_LABELS,
+        "values": {},
     }
+    # A long list (every block, every period of a large model) is sent once and named "*" by each source,
+    # instead of being repeated for each of thirty sources.
+    for opt in out["cost"] + out["quantity"]:
+        for k, vals in opt["filters"].items():
+            if len(vals) > SHARED_LIST:
+                shared = out["values"].setdefault(k, set())
+                shared.update(vals)
+                opt["filters"][k] = "*"
+    out["values"] = {k: sorted(v) for k, v in out["values"].items()}
+    return out
 
 
 def preview_item(m: Model, item: dict, others: list[dict]) -> dict:

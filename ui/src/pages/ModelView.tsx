@@ -19,7 +19,7 @@ import type { ChartSpec } from '../components/QuickChart'
 import { QuickChart } from '../components/QuickChart'
 import { usePrompt } from '../components/ui'
 import { num, smart, unitLabel } from '../format'
-import { useApp, useKept, useKeptScroll } from '../state'
+import { keep, useApp, useKept, useKeptScroll } from '../state'
 import type { Field, FleetTime, Row } from '../components/mvdata'
 import { clearKeys, decode, rowKey, useMvData } from '../components/mvdata'
 
@@ -137,6 +137,13 @@ function buildTree(rows: Row[], levels: string[], depth = 0, parent = ''): Group
   })
 }
 const allNodes = (nodes: GroupNode[]): GroupNode[] => nodes.flatMap((n) => [n, ...allNodes(n.children)])
+
+// Open the Model View on an area, with filters: what another page links to.
+export function presetModelView(areaId: string, filters: Record<string, string[]>) {
+  const a = AREAS.find((x) => x.id === areaId) ?? AREAS[0]
+  keep('mv.area', a.id); keep('mv.measure', a.measure); keep('mv.inputs', a.inputs); keep('mv.calcs', a.calcs); keep('mv.time', a.time)
+  keep('mv.levels', a.groupBy); keep('mv.filters', filters); keep('mv.collapsed', new Set()); keep('mv.find', ''); keep('mv.scroll', { top: 0, left: 0 })
+}
 
 export function ModelView() {
   const { session, go, mutate, toast } = useApp()
