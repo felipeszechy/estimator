@@ -110,7 +110,12 @@ def schema() -> Schema:
         .input("insurance", "%", "Insurance") \
         .input("contingency", "%", "Contingency") \
         .input("margin", "%", "Margin") \
-        .text("margin_basis", "Margin Applied", MARGIN_BASES)
+        .text("margin_basis", "Margin Applied", MARGIN_BASES) \
+        .input("variable_margin", "%", "Margin on Variable Cost") \
+        .input("fixed_margin", "%", "Margin on Fixed Cost") \
+        .input("establishment_margin", "%", "Margin on Establishment and Mobilisation") \
+        .input("labour_markup", "%", "Labour Hire Markup (dayworks)") \
+        .input("plant_hire_markup", "%", "Plant Hire Markup (dayworks)")
     s.entity("Totals", singleton=True)
     s.entity("Period") \
         .ref("totals", "Totals") \

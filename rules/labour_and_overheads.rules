@@ -42,9 +42,9 @@ Labour.monthly_cost [AUD/month] "Cost per Month" = hourly_cost * working_shifts 
 Labour.on_cost_ratio [] "On-cost Ratio" = if_error(monthly_cost / base_monthly_pay - 1, 0)
 Labour.dayworks_hourly_cost [AUD/h] "Dayworks Cost per Hour" = hourly_cost * OperatingParameters.dayworks_factor
 Labour.dayworks_monthly_cost [AUD/month] "Dayworks Cost per Month" = monthly_cost * OperatingParameters.dayworks_factor
-Labour.hourly_sell_rate [AUD/h] "Sell Rate per Hour" = dayworks_hourly_cost * MarkupSet.sell_factor
+Labour.hourly_sell_rate [AUD/h] "Sell Rate per Hour" = dayworks_hourly_cost * MarkupSet.labour_sell_factor
 Labour.shift_sell_rate [AUD/shift] "Sell Rate per Shift" = hourly_sell_rate * shift_hours
-Labour.monthly_sell_rate [AUD/month] "Sell Rate per Month" = dayworks_monthly_cost * MarkupSet.sell_factor
+Labour.monthly_sell_rate [AUD/month] "Sell Rate per Month" = dayworks_monthly_cost * MarkupSet.labour_sell_factor
 
 # Manning by period. Fixed manning comes from a headcount with a start and end period; equipment
 # operators and maintainers come from the hours of the machines they run (Equipment Schedule).

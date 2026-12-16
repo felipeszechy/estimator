@@ -61,9 +61,9 @@ EquipmentModel.operating_rate [AUD/h] "Operating Rate" = base_operating_rate + s
 EquipmentModel.full_rate [AUD/h] "Full Rate including Ownership" =
     ownership_rate + maintenance_rate + fuel_rate + labour_rate + support_wear_rate
 EquipmentModel.dayworks_rate [AUD/h] "Dayworks Rate" =
-    full_rate * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
+    full_rate * OperatingParameters.dayworks_factor * MarkupSet.plant_hire_sell_factor
 EquipmentModel.standby_rate [AUD/h] "Standby Rate" =
-    ownership_rate * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
+    ownership_rate * OperatingParameters.dayworks_factor * MarkupSet.plant_hire_sell_factor
 
 # Haul increment rates, as in the estimating spreadsheets: the price of a truck carrying one more 100 m on the flat,
 # or 10 m higher up a 10% ramp (100.5 m of road instead of 100 m), there and back, at the dayworks rate, per bcm.

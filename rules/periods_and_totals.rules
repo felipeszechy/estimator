@@ -2,6 +2,12 @@
 
 BlockQuantity.share [] "Share of Block" = volume / block.volume
 BlockQuantity.wet_mass [wmt] "Wet Mass" = volume * block.material.in_situ_density_wet
+# Ore and waste, and the volume by weathering, for the summary indicators.
+BlockQuantity.ore_volume [bcm] "Ore Volume" = if(block.material.material_class == "Ore", volume, 0 [bcm])
+BlockQuantity.ore_mass [wmt] "Ore Wet Mass" = if(block.material.material_class == "Ore", wet_mass, 0 [wmt])
+BlockQuantity.oxide_volume [bcm] "Oxide Volume" = if(block.material.weathering == "Oxide", volume, 0 [bcm])
+BlockQuantity.transitional_volume [bcm] "Transitional Volume" = if(block.material.weathering == "Transitional", volume, 0 [bcm])
+BlockQuantity.fresh_volume [bcm] "Fresh Volume" = if(block.material.weathering == "Fresh", volume, 0 [bcm])
 BlockQuantity.blasted_volume [bcm] "Blasted Volume" = block.blasted_volume * share
 BlockQuantity.loader_hours [h] "Loader Hours" = block.loader_hours * share
 BlockQuantity.truck_hours [h] "Truck Hours" = block.truck_hours * share
@@ -48,6 +54,17 @@ Period.dig_shifts [shift] "Dig Shifts" = average_loaders * days * OperatingParam
 Period.dig_shifts_per_day [shift/d] "Dig Shifts per Day" = average_loaders * OperatingParameters.shifts_per_day
 Period.is_last [] "Last Period" = number == Totals.last_period
 Period.headcount [] "Headcount" = sum(LabourPeriod.headcount by period)
+Period.ore_volume [bcm] "Ore Volume" = sum(BlockQuantity.ore_volume by period)
+Period.waste_volume [bcm] "Waste Volume" = volume - ore_volume
+Period.ore_mass [wmt] "Ore Wet Mass" = sum(BlockQuantity.ore_mass by period)
+Period.waste_mass [wmt] "Waste Wet Mass" = wet_mass - ore_mass
+Period.strip_ratio [] "Strip Ratio (waste / ore, bcm)" = if_error(waste_volume / ore_volume, 0)
+Period.oxide_volume [bcm] "Oxide Volume" = sum(BlockQuantity.oxide_volume by period)
+Period.transitional_volume [bcm] "Transitional Volume" = sum(BlockQuantity.transitional_volume by period)
+Period.fresh_volume [bcm] "Fresh Volume" = sum(BlockQuantity.fresh_volume by period)
+Period.operating_months [month] "Operating Months" = if(phase == "Operations", months, 0 [month])
+Period.headcount_months [month] "Headcount Months in Operations" = headcount * operating_months
+Period.equipment_unit_months [month] "Equipment Unit Months in Operations" = equipment_units * operating_months
 Period.labour_hours [h] "Labour Hours" = sum(LabourPeriod.hours by period)
 Period.mandays [d] "Mandays" = sum(LabourPeriod.mandays by period)
 Period.round_trips [trip] "Round Trips" = sum(LabourPeriod.round_trips by period)
@@ -83,12 +100,29 @@ Period.fixed_cost [AUD] "Fixed Cost" = manning_cost + indirect_cost + support_eq
 Period.variable_cost [AUD] "Variable Cost" = load_and_haul_cost + drill_and_blast_cost + misc_cost
 Period.total_cost [AUD] "Total Cost" =
     variable_cost + fixed_cost + establishment_cost + equipment_mobilisation_cost
-Period.sell_value [AUD] "Sell Value" = total_cost * MarkupSet.sell_factor
+Period.establishment_and_mobilisation_cost [AUD] "Establishment and Mobilisation Cost" =
+    establishment_cost + equipment_mobilisation_cost
+Period.sell_value [AUD] "Sell Value" =
+    variable_cost * MarkupSet.variable_sell_factor + fixed_cost * MarkupSet.fixed_sell_factor
+    + establishment_and_mobilisation_cost * MarkupSet.establishment_sell_factor
 
 MarkupSet.cost_markup [] "Cost Markup Factor" = (1 + overhead) * (1 + insurance) * (1 + contingency)
 # On Cost (or blank): margin added to cost, as the estimating spreadsheets do. On Sell: margin as a share of the price.
 MarkupSet.sell_factor [] "Sell Factor" =
     if(margin_basis == "On Sell", cost_markup / (1 - margin), cost_markup * (1 + margin))
+# A margin by kind of cost, as the spreadsheets allow; blank uses the general margin.
+MarkupSet.variable_margin_used [%] "Margin on Variable Cost Used" = if_error(variable_margin, margin)
+MarkupSet.fixed_margin_used [%] "Margin on Fixed Cost Used" = if_error(fixed_margin, margin)
+MarkupSet.establishment_margin_used [%] "Margin on Establishment Used" = if_error(establishment_margin, margin)
+MarkupSet.variable_sell_factor [] "Sell Factor, Variable Cost" =
+    if(margin_basis == "On Sell", cost_markup / (1 - variable_margin_used), cost_markup * (1 + variable_margin_used))
+MarkupSet.fixed_sell_factor [] "Sell Factor, Fixed Cost" =
+    if(margin_basis == "On Sell", cost_markup / (1 - fixed_margin_used), cost_markup * (1 + fixed_margin_used))
+MarkupSet.establishment_sell_factor [] "Sell Factor, Establishment" =
+    if(margin_basis == "On Sell", cost_markup / (1 - establishment_margin_used), cost_markup * (1 + establishment_margin_used))
+# Dayworks: labour and plant hire may carry their own markup on cost; blank uses the sell factor.
+MarkupSet.labour_sell_factor [] "Sell Factor, Labour Hire" = if_error(1 + labour_markup, sell_factor)
+MarkupSet.plant_hire_sell_factor [] "Sell Factor, Plant Hire" = if_error(1 + plant_hire_markup, sell_factor)
 
 Totals.last_period [] "Last Period" = maximum(Period.number by totals)
 Totals.volume [bcm] "Volume" = sum(Period.volume by totals)
@@ -111,6 +145,22 @@ Totals.support_equipment_cost [AUD] "Support Equipment Cost" = sum(Period.suppor
 Totals.misc_cost [AUD] "Miscellaneous Work Cost" = sum(Period.misc_cost by totals)
 Totals.capital_expenditure [AUD] "Capital Expenditure" = sum(Period.capital_expenditure by totals)
 Totals.fuel_litres [L] "Diesel" = sum(Period.fuel_litres by totals)
+Totals.ore_volume [bcm] "Ore Volume" = sum(Period.ore_volume by totals)
+Totals.waste_volume [bcm] "Waste Volume" = sum(Period.waste_volume by totals)
+Totals.ore_mass [wmt] "Ore Wet Mass" = sum(Period.ore_mass by totals)
+Totals.waste_mass [wmt] "Waste Wet Mass" = sum(Period.waste_mass by totals)
+Totals.strip_ratio [] "Strip Ratio (waste / ore, bcm)" = if_error(waste_volume / ore_volume, 0)
+Totals.oxide_volume [bcm] "Oxide Volume" = sum(Period.oxide_volume by totals)
+Totals.transitional_volume [bcm] "Transitional Volume" = sum(Period.transitional_volume by totals)
+Totals.fresh_volume [bcm] "Fresh Volume" = sum(Period.fresh_volume by totals)
+Totals.diesel_per_bcm [L/bcm] "Diesel per bcm" = if_error(fuel_litres / volume, 0 [L/bcm])
+Totals.diesel_per_wmt [L/wmt] "Diesel per wmt" = if_error(fuel_litres / wet_mass, 0 [L/wmt])
+Totals.operating_months [month] "Operating Months" = sum(Period.operating_months by totals)
+Totals.average_headcount [] "Average Headcount in Operations" =
+    if_error(sum(Period.headcount_months by totals) / operating_months, 0)
+Totals.average_equipment_units [] "Average Equipment on Site in Operations" =
+    if_error(sum(Period.equipment_unit_months by totals) / operating_months, 0)
+Totals.sell_per_wmt [AUD/wmt] "Sell Price per wmt" = if_error(sell_value / wet_mass, 0 [AUD/wmt])
 Totals.mandays [d] "Mandays" = sum(Period.mandays by totals)
 Totals.peak_equipment_units [] "Peak Equipment on Site" = maximum(Period.equipment_units by totals)
 Totals.equipment_ownership_cost [AUD] "Ownership Cost" = sum(Period.equipment_ownership_cost by totals)
@@ -127,7 +177,13 @@ Totals.equipment_depreciation [AUD] "Depreciation" = sum(Period.equipment_deprec
 Totals.fixed_cost [AUD] "Fixed Cost" = sum(Period.fixed_cost by totals)
 Totals.variable_cost [AUD] "Variable Cost" = sum(Period.variable_cost by totals)
 Totals.total_cost [AUD] "Total Cost" = sum(Period.total_cost by totals)
-Totals.sell_value [AUD] "Sell Value" = total_cost * MarkupSet.sell_factor
+Totals.sell_value [AUD] "Sell Value" = sum(Period.sell_value by totals)
+Totals.establishment_and_mobilisation_cost [AUD] "Establishment and Mobilisation Cost" =
+    sum(Period.establishment_and_mobilisation_cost by totals)
+Totals.variable_sell [AUD] "Sell Value, Variable" = variable_cost * MarkupSet.variable_sell_factor
+Totals.fixed_sell [AUD] "Sell Value, Fixed" = fixed_cost * MarkupSet.fixed_sell_factor
+Totals.establishment_sell [AUD] "Sell Value, Establishment and Mobilisation" =
+    establishment_and_mobilisation_cost * MarkupSet.establishment_sell_factor
 Totals.markup_value [AUD] "Overheads, Contingency and Margin" = sell_value - total_cost
 Totals.markup_share [%] "Share of Sell Value" = if_error(markup_value / sell_value, 0)
 Totals.cost_per_bcm [AUD/bcm] "Cost per bcm" = if_error(total_cost / volume, 0 [AUD/bcm])

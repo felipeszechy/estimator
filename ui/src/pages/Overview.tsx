@@ -87,6 +87,7 @@ export function Overview() {
             {t.total_cost ? <Chart option={donut} className="chart tall" /> : <div className="empty">No cost yet: the split appears once the estimate has costs.</div>}
           </Card>
         </div>
+        <Indicators t={t} cur={cur} />
         {summary?.elements && <ElementMatrix e={summary.elements} cur={cur} />}
         <div className="halves">
           <Card title="Checks before issue" pad={false} actions={<button className="btn small" onClick={() => go('checks')}>Open checks</button>}>
@@ -136,6 +137,50 @@ function ElementMatrix({ e, cur }: { e: Elements; cur: string }) {
           <tr className="total"><td>Total</td>{e.areas.map((a) => <td key={a.id} className="num">{f(col(a.id))}</td>)}<td className="num">{f(grand)}</td></tr>
         </tbody>
       </table>
+    </Card>
+  )
+}
+
+// The spreadsheet Summary's indicators, in one dense block: material, consumption, people, equipment and price split.
+function Indicators({ t, cur }: { t: Record<string, number | null>; cur: string }) {
+  const v = (k: string) => t[k] ?? null
+  const pct = (a: number | null, b: number | null) => (a != null && b ? `${num((a / b) * 100, 1)}%` : '–')
+  const groups: [string, [string, string, string?][]][] = [
+    ['Material', [
+      ['Ore', `${num((v('ore_volume') ?? 0) / 1e3, 0)} kbcm`, `${num((v('ore_mass') ?? 0) / 1e3, 0)} kwmt`],
+      ['Waste', `${num((v('waste_volume') ?? 0) / 1e3, 0)} kbcm`, `${num((v('waste_mass') ?? 0) / 1e3, 0)} kwmt`],
+      ['Strip ratio', num(v('strip_ratio'), 2), 'waste / ore, bcm'],
+      ['Oxide', pct(v('oxide_volume'), v('volume')), `${num((v('oxide_volume') ?? 0) / 1e3, 0)} kbcm`],
+      ['Transitional', pct(v('transitional_volume'), v('volume')), `${num((v('transitional_volume') ?? 0) / 1e3, 0)} kbcm`],
+      ['Fresh', pct(v('fresh_volume'), v('volume')), `${num((v('fresh_volume') ?? 0) / 1e3, 0)} kbcm`],
+    ]],
+    ['Consumption', [
+      ['Diesel', `${num((v('fuel_litres') ?? 0) / 1e6, 2)} ML`, `${num(v('diesel_per_bcm'), 3)} L/bcm · ${num(v('diesel_per_wmt'), 3)} L/wmt`],
+      ['Explosive', `${num((v('explosive_mass') ?? 0) / 1e3, 0)} t`, `${num(v('drill_holes'), 0)} holes`],
+    ]],
+    ['People and equipment', [
+      ['Headcount', `${num(v('average_headcount'), 1)} average`, `${num(v('peak_headcount'), 0)} peak`],
+      ['Equipment on site', `${num(v('average_equipment_units'), 1)} average`, `${num(v('peak_equipment_units'), 0)} peak`],
+      ['Operating months', num(v('operating_months'), 1)],
+    ]],
+    ['Price', [
+      ['Cost', `${cur} ${num(v('cost_per_wmt'), 3)}/wmt`, `${cur} ${num(v('cost_per_bcm'), 3)}/bcm`],
+      ['Sell', `${cur} ${num(v('sell_per_wmt'), 3)}/wmt`, `${cur} ${num(v('sell_per_bcm'), 3)}/bcm`],
+      ['Variable', money(v('variable_sell'), cur, true), pct(v('variable_sell'), v('sell_value'))],
+      ['Fixed', money(v('fixed_sell'), cur, true), pct(v('fixed_sell'), v('sell_value'))],
+      ['Establishment', money(v('establishment_sell'), cur, true), pct(v('establishment_sell'), v('sell_value'))],
+    ]],
+  ]
+  return (
+    <Card title="Indicators" pad={false}>
+      <div className="ind">
+        {groups.map(([g, rows]) => (
+          <table className="t" key={g}>
+            <thead><tr><th colSpan={3}>{g}</th></tr></thead>
+            <tbody>{rows.map(([l, a, b]) => <tr key={l}><td>{l}</td><td className="num">{a}</td><td className="num muted">{b ?? ''}</td></tr>)}</tbody>
+          </table>
+        ))}
+      </div>
     </Card>
   )
 }

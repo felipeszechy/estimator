@@ -438,3 +438,8 @@ th[data-tip], th { cursor: help; }
 .t.mv tr.trow-phys td.stick, .t.mv tr.trow-res td.stick, .t.mv tr.trow-money td.stick { padding-left: 22px; }
 /* A group heading's name stays in sight while its columns scroll under the item column */
 .t.mv thead th .pin { position: sticky; left: 232px; }
+
+/* Overview indicators: four compact tables side by side */
+.ind { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.ind .t + .t { border-left: 1px solid var(--line); }
+.ind .t td, .ind .t th { padding: 3px 10px; }

@@ -178,6 +178,12 @@ Each Schedule of Rates item names the costs it recovers and the quantity it is p
 
 The **Mapping** panel of each item edits its sources, filters and quantity with pickers: add a cost source, narrow it by any attribute that cost carries, choose the quantity and its filter. The recovery table updates as you change it.
 
+### Margins by kind of cost and dayworks markups
+
+The markup set has one margin, and may also have a margin for variable cost (load and haul, drill and blast, miscellaneous work), for fixed cost (manning, indirects, support equipment, equipment fixed cost) and for establishment and mobilisation. A blank one uses the general margin. Schedule of Rates items take the margin of each cost they recover. Labour and plant hire dayworks may carry their own markup on cost; blank uses the sell factor.
+
+The Overview shows the indicators of the spreadsheet Summary: ore and waste in bcm and wet tonnes, strip ratio, oxide, transitional and fresh, diesel per bcm and per wet tonne, explosive and holes, average and peak headcount and equipment over the operating months, cost and sell per wet tonne and per bcm, and the sell value split into variable, fixed and establishment.
+
 ## Checks
 
 | Code | Check | Severity |

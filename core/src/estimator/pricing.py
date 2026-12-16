@@ -17,6 +17,11 @@ COST_SOURCES = ("load_and_haul", "drill_and_blast", "labour", "indirect", "estab
                 "equipment_mobilisation", "equipment_demobilisation", "support_equipment", "miscellaneous")
 # Earlier files called the labour source "staff".
 SOURCE_ALIASES = {"staff": "labour"}
+# Which margin each cost source carries, as Period.sell_value splits them.
+COST_KIND = {"load_and_haul": "variable", "drill_and_blast": "variable", "miscellaneous": "variable",
+             "labour": "fixed", "indirect": "fixed", "support_equipment": "fixed", "equipment_fixed": "fixed",
+             "establishment": "establishment", "equipment_mobilisation": "establishment",
+             "equipment_demobilisation": "establishment"}
 QUANTITY_SOURCES = ("volume", "wet_mass", "blasted_volume", "operating_months", "lump_sum", "misc_quantity")
 FILTERS = ("scope", "material_class", "destination", "fleet", "pit", "department", "group", "activity")
 
@@ -115,13 +120,13 @@ class RateLine:
 def build_rates(m: Model, items: list[dict]) -> tuple[list[RateLine], dict]:
     """Rates for every client item, and how many times each cost fact was recovered."""
     facts = collect_facts(m)
-    sell_factor = float(m.value("MarkupSet", "sell_factor"))
+    factor = {k: float(m.value("MarkupSet", f"{k}_sell_factor")) for k in ("variable", "fixed", "establishment")}
     used = {k: np.zeros(len(f.cost), dtype=int) for k, f in facts.items()}
     operating_months = float(sum(mo for mo, ph in zip(m.tables["Period"].numbers["months"],
                                                       m.tables["Period"].texts["phase"], strict=False) if ph == "Operations"))
     lines = []
     for it in items:
-        cost = 0.0
+        cost = sell = 0.0
         err = ""
         for spec in it.get("cost", []):
             src = SOURCE_ALIASES.get(spec.get("source"), spec.get("source"))
@@ -129,7 +134,9 @@ def build_rates(m: Model, items: list[dict]) -> tuple[list[RateLine], dict]:
                 err = f"Unknown cost source '{src}'"
                 continue
             mask = _mask(facts[src], spec)
-            cost += float(facts[src].cost[mask].sum())
+            part = float(facts[src].cost[mask].sum())
+            cost += part
+            sell += part * factor[COST_KIND.get(src, "fixed")]
             used[src] += mask
         q = it.get("quantity", {})
         qs = q.get("source")
@@ -148,7 +155,7 @@ def build_rates(m: Model, items: list[dict]) -> tuple[list[RateLine], dict]:
         cost_rate = cost / qty if qty else float("nan")
         if not qty and not err:
             err = "Quantity is zero"
-        sell_rate = cost_rate * sell_factor
+        sell_rate = sell / qty if qty else float("nan")
         lines.append(RateLine(it["code"], it.get("description", ""), it.get("unit", ""), qty, cost, cost_rate,
                               sell_rate, sell_rate * qty if qty else 0.0, err))
     coverage = {}
