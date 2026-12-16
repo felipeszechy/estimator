@@ -15,11 +15,15 @@ import numpy as np
 
 from .engine import Model
 
-# Block attributes that can filter and group the blocks, and where each one is read.
+# Block attributes that can filter and group the blocks, and where each one is read. The first eight are the
+# levels of a schedule item, from the widest to the finest; a client uses only some of them, and a level no item
+# fills is left out of the lists, so a model only shows the levels it has.
+LEVELS = ("project", "mine", "pit", "stage", "bench", "block_name", "material_class", "weathering")
 ATTRIBUTES: dict[str, tuple[str, str]] = {
-    "mine": ("Mine", "Block.mine"), "pit": ("Pit", "Block.pit"), "stage": ("Stage", "Block.stage"), "bench": ("Bench", "Block.bench"),
-    "material": ("Material", "Block.material"), "material_class": ("Material Class", "MaterialType.material_class"),
-    "weathering": ("Weathering", "MaterialType.weathering"), "destination": ("Destination", "Block.destination"),
+    "project": ("Project", "Block.project"), "mine": ("Site", "Block.mine"), "pit": ("Pit", "Block.pit"),
+    "stage": ("Stage", "Block.stage"), "bench": ("Bench", "Block.bench"), "block_name": ("Block", "Block.block_name"),
+    "material_class": ("Material", "MaterialType.material_class"), "weathering": ("Weathering", "MaterialType.weathering"),
+    "material": ("Material Type", "Block.material"), "destination": ("Destination", "Block.destination"),
     "fleet": ("Fleet", "Block.fleet"), "blast_pattern": ("Blast Pattern", "Block.blast_pattern"),
     "presplit_design": ("Pre-split Design", "Block.presplit_design"),
 }
@@ -115,7 +119,8 @@ def build_mine_plan(m: Model, measure: str = "volume", block_fields: tuple[str, 
         "measures": [_field(m, "BlockQuantity", f) for f in measures if f not in ("share",)],
         "block_fields": [_field(m, "Block", f) for f in wanted if f in bcols],
         "available_block_fields": [_field(m, "Block", f) for f in _numeric(m, "Block")],
-        "attributes": [{"name": a, "label": lab} for a, (lab, _) in ATTRIBUTES.items()],
+        "attributes": [{"name": a, "label": lab, "level": a in LEVELS, "used": any(attrs[a])}
+                       for a, (lab, _) in ATTRIBUTES.items()],
         "periods": [{"key": periods.keys[p], "label": periods.texts["label"][p], "phase": periods.texts["phase"][p],
                      "number": _num(numbers[p])} for p in order],
         "rows": rows,

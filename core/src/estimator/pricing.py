@@ -26,7 +26,7 @@ QUANTITY_SOURCES = ("volume", "wet_mass", "dry_mass", "rom_ore_volume", "rom_ore
                     "loader_hours", "truck_hours", "haul_volume", "operating_months", "lump_sum", "misc_quantity",
                     "position_months", "labour_hours", "equipment_hours", "units_mobilised", "units_demobilised",
                     "equipment_months")
-FILTERS = ("scope", "material_class", "weathering", "destination", "fleet", "mine", "pit", "stage", "bench", "blast_pattern",
+FILTERS = ("scope", "material_class", "weathering", "destination", "fleet", "project", "mine", "pit", "stage", "bench", "block_name", "blast_pattern",
            "block", "department", "group", "activity", "position", "equipment", "item", "period")
 # Numeric filters: a range of bench RL, inclusive at both ends.
 RANGES = {"rl_min": ("bench", 1), "rl_max": ("bench", -1)}
@@ -68,9 +68,11 @@ def collect_facts(m: Model) -> dict[str, Facts]:
         "weathering": [t["MaterialType"].texts["weathering"][i] for i in mat_idx],
         "destination": _texts(m, "Block", "destination", bidx),
         "fleet": _texts(m, "Block", "fleet", bidx),
+        "project": _texts(m, "Block", "project", bidx),
         "mine": _texts(m, "Block", "mine", bidx),
         "pit": _texts(m, "Block", "pit", bidx),
         "stage": _texts(m, "Block", "stage", bidx),
+        "block_name": _texts(m, "Block", "block_name", bidx),
         "bench": _texts(m, "Block", "bench", bidx),
         "blast_pattern": _texts(m, "Block", "blast_pattern", bidx),
         "block": _keys(m, "Block", bidx),
@@ -294,7 +296,7 @@ def build_rates(m: Model, items: list[dict], detail: bool = False) -> tuple[list
     return lines, coverage
 
 
-SPLIT_BY = ("mine", "pit", "stage", "bench", "material_class", "weathering", "destination", "fleet", "blast_pattern")
+SPLIT_BY = ("project", "mine", "pit", "stage", "bench", "block_name", "material_class", "weathering", "destination", "fleet", "blast_pattern")
 
 
 def expand_item(m: Model, item: dict, by: list[str]) -> list[dict]:
@@ -346,7 +348,7 @@ QUANTITY_LABELS = {
 }
 FILTER_LABELS = {
     "scope": "Scope", "material_class": "Material Class", "destination": "Destination", "fleet": "Fleet",
-    "mine": "Mine", "pit": "Pit", "department": "Department", "group": "Group", "activity": "Activity",
+    "project": "Project", "mine": "Site", "block_name": "Block", "pit": "Pit", "department": "Department", "group": "Group", "activity": "Activity",
     "weathering": "Weathering", "stage": "Stage", "bench": "Bench RL", "blast_pattern": "Blast Pattern",
     "block": "Block", "position": "Position", "equipment": "Equipment", "item": "Item", "period": "Period",
     "rl_min": "RL from", "rl_max": "RL to",

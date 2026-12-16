@@ -739,7 +739,7 @@ EquipmentUnit,year,Year the unit was built.
 EquipmentUnit,hour_meter,Hour meter reading when the register was updated.
 EquipmentUnit,owner,"Who owns the unit: the company, a hire company or the client."
 EquipmentUnit,notes,Anything worth knowing about the unit.
-Block,mine,"Mine above the pit, for projects with more than one mine."
+Block,mine,"Site (mine) above the pit, for projects with more than one site. A level of the schedule item: leave blank where not used."
 Block,mat_code,Material code as the client's schedule uses it.
 Block,dry_density,"In-situ dry density of this block, from the client's model. Blank takes the material's."
 Block,moisture,Moisture content of this block. Blank takes the material's.
@@ -785,3 +785,5 @@ Fleet,dig_rate,"A typed dig rate for the fleet's loader, in wet tonnes per opera
 Block,dig_rate_override,"A typed dig rate for this block, in wet tonnes per operating hour, that wins over the fleet's. Leave blank to use the fleet's dig rate or the bucket calculation."
 BlockFleet,dig_rate_used,"The dig rate used: the block's override, else the fleet's typed dig rate; zero means passes and swing time are used."
 BlockFleet,dig_rate_bank,"The dig rate used in bank volume: wet tonnes per hour over the in-situ wet density."
+Block,project,"Project the item belongs to, the widest level of a schedule item, for a model that covers several projects. Leave blank where not used; an empty level is not shown."
+Block,block_name,"Block within the bench, the finest level above material and weathering, for clients who schedule by block. Leave blank where not used; an empty level is not shown."

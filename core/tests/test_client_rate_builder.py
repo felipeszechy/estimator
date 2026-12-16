@@ -28,6 +28,21 @@ def test_expand_by_pit_bench_and_material_keeps_the_total():
     assert all(ln.metrics.get("dig_rate") for ln in split)  # some demo blocks give times, not distances
 
 
+def test_expand_by_site_and_block_levels():
+    doc = demo_document()
+    for b in doc["data"]["Block"]:
+        b["block_name"] = b["key"].split("-")[0]
+    m = _m(doc)
+    item = {"code": "C1", "description": "Load and haul", "unit": "bcm", "cost": [{"source": "load_and_haul"}],
+            "quantity": {"source": "volume"}}
+    whole, _ = build_rates(m, [item])
+    lines = expand_item(m, item, ["mine", "block_name"])
+    assert len(lines) == len({b["block_name"] for b in doc["data"]["Block"]})
+    split, _ = build_rates(m, lines)
+    assert math.isclose(sum(ln.amount for ln in split), whole[0].amount, rel_tol=1e-9)
+    assert all("Granite Ridge" in ln["description"] for ln in lines)
+
+
 def test_rl_range_and_stage_filters():
     m = _m(demo_document())
     base = {"code": "A", "cost": [{"source": "load_and_haul"}], "quantity": {"source": "volume"}}

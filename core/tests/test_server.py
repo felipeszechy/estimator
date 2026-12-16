@@ -180,6 +180,11 @@ def test_mine_plan_joins_blocks_and_schedule(client):
     assert plan["measure"]["field"] == "volume" and plan["measure"]["input"]
     names = {a["name"] for a in plan["attributes"]}
     assert {"pit", "bench", "material_class", "fleet"} <= names
+    # The item levels come in order, the widest first, and say which ones the estimate uses.
+    levels = [a for a in plan["attributes"] if a["level"]]
+    assert [a["name"] for a in levels] == ["project", "mine", "pit", "stage", "bench", "block_name", "material_class", "weathering"]
+    used = {a["name"] for a in levels if a["used"]}
+    assert {"pit", "bench"} <= used and "block_name" not in used
     # The block schedule adds up to the period volumes and every block's volume.
     periods = client.get("/api/periods").json()
     total = sum(v or 0 for r in plan["rows"] for v in r["values"])

@@ -8,7 +8,7 @@
 // here recalculates everything.
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Filter, Sigma, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKey } from 'react'
+import type { KeyboardEvent as ReactKey, ReactNode } from 'react'
 import { api } from '../api'
 import { fieldTip, useFields } from '../components/Tips'
 import type { AuditTarget } from '../components/AuditPanel'
@@ -26,7 +26,7 @@ interface Plan {
   measures: Field[]
   block_fields: Field[]
   available_block_fields: Field[]
-  attributes: { name: string; label: string }[]
+  attributes: { name: string; label: string; level: boolean; used: boolean }[]
   periods: { key: string; label: string; phase: string; number: number }[]
   rows: Row[]
   time_based: (Field & { values: (number | null)[] })[]
@@ -35,27 +35,27 @@ interface Plan {
 
 // Areas of the estimate: each one is the same grid with the schedule measure, physicals, calculations and
 // time-based rows that matter for it, so the whole model never has to be read at once.
-interface Area { id: string; label: string; short?: string; measure: string; groupBy: string; inputs: string[]; calcs: string[]; time: string[] }
+interface Area { id: string; label: string; short?: string; measure: string; groupBy: string[]; inputs: string[]; calcs: string[]; time: string[] }
 const HAUL_IN = ['loaded_haul_distance', 'unloaded_haul_distance', 'ramp_distance', 'loaded_travel_time', 'unloaded_travel_time', 'other_cycle_time']
 const AREAS: Area[] = [
-  { id: 'overview', label: 'Overview', measure: 'volume', groupBy: 'bench', inputs: [...HAUL_IN, 'blast_share', 'dry_density', 'moisture', 'dilution', 'recovery'],
+  { id: 'overview', label: 'Overview', measure: 'volume', groupBy: ['bench'], inputs: [...HAUL_IN, 'blast_share', 'dry_density', 'moisture', 'dilution', 'recovery'],
     calcs: ['volume', 'in_situ_density_wet', 'wet_mass', 'dry_mass', 'rom_ore_volume', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate', 'direct_cost'],
     time: ['volume', 'equipment_units', 'headcount', 'variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value'] },
-  { id: 'haul', label: 'Load and Haul', short: 'Load & Haul', measure: 'volume', groupBy: 'fleet', inputs: [...HAUL_IN, 'loader_efficiency_override', 'truck_efficiency_override', 'truck_fuel_burn', 'dig_rate_override'],
+  { id: 'haul', label: 'Load and Haul', short: 'Load & Haul', measure: 'volume', groupBy: ['fleet'], inputs: [...HAUL_IN, 'loader_efficiency_override', 'truck_efficiency_override', 'truck_fuel_burn', 'dig_rate_override'],
     calcs: ['wet_mass', 'bucket_load', 'passes', 'truck_load', 'load_time', 'loaded_travel_time_used', 'unloaded_travel_time_used', 'equivalent_flat_haul', 'equivalent_flat_haul_ratio', 'truck_cycle_time', 'loader_productivity', 'truck_productivity',
       'trucks_required', 'trucks_assigned', 'loader_hours', 'truck_hours', 'loader_cost', 'truck_cost', 'ancillary_cost', 'load_and_haul_cost', 'load_and_haul_rate'],
     time: ['volume', 'average_haul_distance', 'loader_hours', 'truck_hours', 'average_loaders', 'average_trucks', 'load_and_haul_cost'] },
-  { id: 'blast', label: 'Drill and Blast', short: 'Drill & Blast', measure: 'blasted_volume', groupBy: 'blast_pattern', inputs: ['blast_share', 'presplit_area'],
+  { id: 'blast', label: 'Drill and Blast', short: 'Drill & Blast', measure: 'blasted_volume', groupBy: ['blast_pattern'], inputs: ['blast_share', 'presplit_area'],
     calcs: ['blasted_volume', 'drill_holes', 'drill_metres', 'drill_hours', 'main_drill_hours', 'explosive_mass', 'explosive_diesel', 'stemming_volume',
       'drill_cost', 'explosive_cost', 'accessories_cost', 'stemming_cost', 'charging_labour_cost', 'blasting_cost',
       'presplit_drill_metres', 'presplit_drill_hours', 'presplit_cost', 'drill_and_blast_cost', 'drill_and_blast_rate'],
     time: ['drill_metres', 'drill_holes', 'drill_hours', 'explosive_mass', 'explosive_diesel', 'drill_and_blast_cost'] },
-  { id: 'fleet', label: 'Equipment and Support', short: 'Equipment', measure: 'volume', groupBy: 'fleet', inputs: [],
+  { id: 'fleet', label: 'Equipment and Support', short: 'Equipment', measure: 'volume', groupBy: ['fleet'], inputs: [],
     calcs: ['trucks_assigned', 'loader_hours', 'truck_hours', 'ancillary_cost'],
     time: ['equipment_units', 'equipment_hours', 'fuel_litres', 'capital_expenditure', 'equipment_mobilisation_cost', 'equipment_fixed_cost', 'support_equipment_cost', 'misc_cost', 'equipment_ownership_cost', 'equipment_minimum_hours_cost', 'equipment_majors_cost', 'equipment_maintenance_cost', 'equipment_get_cost', 'equipment_tyre_cost', 'equipment_fuel_cost', 'equipment_operator_cost', 'equipment_maintainer_cost', 'equipment_element_cost', 'equipment_depreciation'] },
-  { id: 'people', label: 'People and Overheads', short: 'People', measure: 'volume', groupBy: 'bench', inputs: [], calcs: ['volume'],
+  { id: 'people', label: 'People and Overheads', short: 'People', measure: 'volume', groupBy: ['bench'], inputs: [], calcs: ['volume'],
     time: ['headcount', 'labour_hours', 'mandays', 'camp_mandays', 'round_trips', 'dig_shifts', 'manning_cost', 'indirect_cost', 'establishment_cost'] },
-  { id: 'cost', label: 'Cost', measure: 'load_and_haul_cost', groupBy: 'bench', inputs: [],
+  { id: 'cost', label: 'Cost', measure: 'load_and_haul_cost', groupBy: ['bench'], inputs: [],
     calcs: ['volume', 'load_and_haul_cost', 'drill_and_blast_cost', 'direct_cost', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate'],
     time: ['variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value', 'equipment_element_cost', 'equipment_fuel_cost', 'equipment_operator_cost', 'equipment_maintainer_cost'] },
 ]
@@ -108,6 +108,28 @@ const unitText = (u: string, cur: string) => (u === 'AUD' ? cur : unitLabel(u))
 // A cell of the grid: its item and its column, 'p:<period index>' for the schedule or 'f:<field>' for a physical.
 type Edit = { row: string; col: string; text: string }
 
+// A group of items at one level of the grouping (Pit, then Bench, then Fleet...), with the groups or items inside it.
+interface GroupNode { path: string; attr: string; value: string; depth: number; rows: Row[]; children: GroupNode[] }
+const SEP = '\u241f'
+const naturalSort = (attr: string) => (a: string, b: string) => {
+  const na = a !== '' && !Number.isNaN(Number(a)); const nb = b !== '' && !Number.isNaN(Number(b))
+  // Benches read from the top down, as in the pit; other levels in natural order (Stage 2 before Stage 10).
+  if (attr === 'bench' && na && nb) return Number(b) - Number(a)
+  return a.localeCompare(b, undefined, { numeric: true })
+}
+function buildTree(rows: Row[], levels: string[], depth = 0, parent = ''): GroupNode[] {
+  if (depth >= levels.length) return []
+  const attr = levels[depth]
+  const by = new Map<string, Row[]>()
+  for (const r of rows) { const v = r.attrs[attr] || '(blank)'; if (!by.has(v)) by.set(v, []); by.get(v)!.push(r) }
+  return [...by.keys()].sort(naturalSort(attr)).map((value) => {
+    const path = parent + SEP + attr + '=' + value
+    const rs = by.get(value)!
+    return { path, attr, value, depth, rows: rs, children: buildTree(rs, levels, depth + 1, path) }
+  })
+}
+const allNodes = (nodes: GroupNode[]): GroupNode[] => nodes.flatMap((n) => [n, ...allNodes(n.children)])
+
 export function ModelView() {
   const { session, go, mutate, toast } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
@@ -122,7 +144,8 @@ export function ModelView() {
   const data = plan.data
   const [filters, setFilters] = useKept<Record<string, string[]>>('mv.filters', {})
   const [find, setFind] = useKept('mv.find', '')
-  const [groupBy, setGroupBy] = useKept('mv.groupBy', AREAS[0].groupBy)
+  const [groupBy0, setGroupBy] = useKept<string[]>('mv.levels', AREAS[0].groupBy)
+  const groupBy = Array.isArray(groupBy0) ? groupBy0 : []
   const pickArea = (a: Area) => { setArea(a.id); setMeasure(a.measure); setInputs(a.inputs); setCalcs(a.calcs); setTime(a.time); setGroupBy(a.groupBy); setCollapsed(new Set()) }
   const [collapsed, setCollapsed] = useKept<Set<string>>('mv.collapsed', new Set())
   const [range, setRange] = useKept<[number, number] | null>('mv.range', null)
@@ -159,18 +182,12 @@ export function ModelView() {
     const [from, to] = range ?? [0, data.periods.length - 1]
     const cols = data.periods.map((_, i) => i).filter((i) => i >= from && i <= to)
     const rows = hideEmpty ? rows0.filter((r) => cols.some((c) => r.values[c])) : rows0
-    const groups = new Map<string, Row[]>()
-    for (const r of rows) {
-      const g = groupBy ? r.attrs[groupBy] || '(blank)' : ''
-      if (!groups.has(g)) groups.set(g, [])
-      groups.get(g)!.push(r)
-    }
-    // Benches read from the top down, as in the pit; other groupings alphabetically.
-    const numeric = (s: string) => s !== '' && !Number.isNaN(Number(s))
-    const sorted = [...groups.entries()].sort((a, b) => (groupBy === 'bench' && numeric(a[0]) && numeric(b[0]) ? Number(b[0]) - Number(a[0]) : a[0].localeCompare(b[0])))
+    const levels = groupBy.filter((g) => data.attributes.some((a) => a.name === g))
+    const tree = buildTree(rows, levels)
+    const nodes = allNodes(tree)
     const ins = byTheme(data.block_fields.filter((f) => f.input), cur)
     const outs = byTheme(data.block_fields.filter((f) => !f.input), cur)
-    return { options, rows, cols, groups: sorted, ins, outs }
+    return { options, rows, cols, tree, nodes, levels, ins, outs }
   }, [data, filters, find, groupBy, range, hideEmpty, cur])
   // Coming back to the page (Back, or the menu) shows the grid scrolled as it was left.
   useKeptScroll(gridRef, 'mv.scroll', !!view)
@@ -191,7 +208,14 @@ export function ModelView() {
   const limit = showAll ? Infinity : MAX_ROWS
   const navCols = [...view.cols.map((c) => `p:${c}`), ...[...view.ins, ...view.outs].map((f) => `f:${f.field}`)]
   const navRows: Row[] = []
-  for (const [g, rows] of view.groups) if (!collapsed.has(g)) for (const r of rows) if (navRows.length < limit) navRows.push(r)
+  const walk = (ns: GroupNode[]) => { for (const n of ns) if (!collapsed.has(n.path)) { if (n.children.length) walk(n.children); else for (const r of n.rows) if (navRows.length < limit) navRows.push(r) } }
+  if (view.levels.length) walk(view.tree); else for (const r of view.rows) if (navRows.length < limit) navRows.push(r)
+  const attrLabel = (a: string) => data.attributes.find((x) => x.name === a)?.label ?? a
+  // Attributes worth offering: those some item fills (an unused level of the hierarchy is left out).
+  const usedAttrs = data.attributes.filter((a) => a.used)
+  const usedLevels = usedAttrs.filter((a) => a.level).map((a) => a.name)
+  // Show the grouping down to a depth, as Excel's outline buttons: 1 shows the first level only, Items opens all.
+  const outline = (d: number | null) => setCollapsed(new Set(d === null ? [] : view.nodes.filter((n) => n.depth >= d).map((n) => n.path)))
   const fieldOf = (col: string) => data.block_fields.find((x) => `f:${x.field}` === col)
   const rowOf = (key: string) => data.rows.find((x) => x.key === key)
   const isPeriod = (col: string) => col.startsWith('p:')
@@ -439,6 +463,55 @@ export function ModelView() {
     )
   })
 
+  const itemRow = (r: Row, depth = 0) => {
+    if (shown >= limit) return null
+    shown += 1
+    const xr = focus.row === r.key ? ' xrow' : ''
+    // The attributes the grouping does not already show, as a tag beside the item.
+    const tag = ['block_name', 'material_class', 'weathering', 'fleet'].filter((a) => !view.levels.includes(a) && r.attrs[a]).map((a) => r.attrs[a])
+    return (
+      <tr key={r.key} className={xr}>
+        <td className="stick click" style={depth ? { paddingLeft: 8 + depth * 14 } : undefined} title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: usedLevels.filter((a) => r.attrs[a]).map((a) => `${attrLabel(a)} ${r.attrs[a]}`).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
+          <span className="mono">{r.key}</span> <span className="small faint">{tag.join(' · ')}</span>
+        </td>
+        {view.cols.map((c, i) => {
+          const v = r.values[c]
+          const err = r.errors.includes(c)
+          const col = `p:${c}`
+          if (editing(r, col)) return <td key={c} className={'num editing' + (i === 0 ? ' bandstart' : '')}>{editor()}</td>
+          return (
+            <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + isAt(r, col) + (err ? ' up' : '') + (v ? '' : ' faint') + (scheduleEditable ? ' editable' : '')}
+              title={scheduleEditable ? 'Type the volume of this item in this period (0 or Delete takes it out); Ctrl+V pastes a block from Excel' : 'Calculated: double-click to see how, in the Database view'}
+              {...cellProps(r, col)}>
+              {err ? '#ERROR' : v ? fmt(v, m.unit, cur) : '–'}
+            </td>
+          )
+        })}
+        <td className="num"><b>{fmt(rowTotal(r), m.unit, cur)}</b></td>
+        {physCells(r, [])}
+      </tr>
+    )
+  }
+  const renderNode = (n: GroupNode): ReactNode => {
+    const closed = collapsed.has(n.path)
+    const toggle = (e: { altKey: boolean; shiftKey: boolean }) => {
+      if (e.shiftKey && !closed) { const vis = n.rows.filter((x) => navRows.includes(x)); if (vis.length) selectRows(vis[0].key, vis[vis.length - 1].key); return }
+      if (e.altKey) { const same = view.nodes.filter((x) => x.depth === n.depth).map((x) => x.path); const c = new Set(collapsed); for (const p of same) { if (closed) c.delete(p); else c.add(p) } setCollapsed(c); return }
+      const c = new Set(collapsed); if (closed) c.delete(n.path); else c.add(n.path); setCollapsed(c)
+    }
+    return (
+      <Fragment key={n.path}>
+        <tr className={'group click gdepth-' + Math.min(n.depth, 3)} title="Click: fold or open · Alt+click: fold or open every group of this level · Shift+click: select every row of the group" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={toggle}>
+          <td className="stick" style={{ paddingLeft: 6 + n.depth * 14 }}>{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{attrLabel(n.attr)} {n.value}</b> <span className="faint">{n.rows.length}</span></td>
+          {view.cols.map((c, i) => { const v = colTotal(n.rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
+          <td className="num"><b>{fmt(sum(n.rows.map(rowTotal)), m.unit, cur)}</b></td>
+          {physCells(null, n.rows)}
+        </tr>
+        {!closed && (n.children.length ? n.children.map((c) => renderNode(c)) : n.rows.map((r) => itemRow(r, n.depth + 1)))}
+      </Fragment>
+    )
+  }
+
   return (
     <div className="page fill">
       <div className="mv-bar">
@@ -448,7 +521,7 @@ export function ModelView() {
         <input className="input" style={{ width: 120 }} placeholder="Find an item" value={find} onChange={(e) => setFind(e.target.value)} />
         <PickMenu filter on={nFilters > 0} title="Narrow the items by any attribute"
           summary={<><Filter size={12} />Filters{nFilters ? ` (${nFilters})` : ''}</>}
-          groups={data.attributes.map((a) => ({ label: a.label, chosen: filters[a.name] ?? [], set: (v: string[]) => setFilters({ ...filters, [a.name]: v }),
+          groups={data.attributes.filter((a) => a.used || (filters[a.name] ?? []).length).map((a) => ({ label: a.label, chosen: filters[a.name] ?? [], set: (v: string[]) => setFilters({ ...filters, [a.name]: v }),
             items: view.options[a.name].map((v) => ({ value: v, label: v || '(blank)' })) }))} />
         {data.attributes.filter((a) => (filters[a.name] ?? []).length).map((a) => {
           const chosen = filters[a.name]
@@ -467,15 +540,30 @@ export function ModelView() {
             {data.measures.map((x) => <option key={x.field} value={x.field}>{x.label} ({unitText(x.unit, cur)}){x.input ? ', typed' : ''}</option>)}
           </select>
         </label>
-        <label>Group by
-          <select className="input" style={{ maxWidth: 120 }} value={groupBy} onChange={(e) => { setGroupBy(e.target.value); setCollapsed(new Set()) }}>
-            <option value="">None</option>
-            {data.attributes.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+        <span className="levels" title="Group the items by one or more levels, the widest first (Pit, then Bench, then Fleet...). Each group has its subtotal and folds or opens with a click.">
+          Group by
+          {view.levels.map((g, i) => (
+            <span key={g} className="chip on" title="Remove this level">{i > 0 && <span className="faint">› </span>}{attrLabel(g)}<X size={11} className="click" onClick={() => { setGroupBy(groupBy.filter((x) => x !== g)); setCollapsed(new Set()) }} /></span>
+          ))}
+          <select className="input" style={{ maxWidth: 110 }} value="" onChange={(e) => {
+            const v = e.target.value
+            if (v === '__levels') setGroupBy(usedLevels.filter((l) => l !== 'material_class' && l !== 'weathering'))
+            else if (v === '__none') setGroupBy([])
+            else if (v) setGroupBy([...groupBy.filter((x) => x !== v), v])
+            setCollapsed(new Set())
+          }}>
+            <option value="">{view.levels.length ? '+ level' : 'None'}</option>
+            {usedLevels.length > 1 && <option value="__levels">All item levels ({usedLevels.filter((l) => l !== 'material_class' && l !== 'weathering').map(attrLabel).join(' › ')})</option>}
+            {usedAttrs.filter((a) => !view.levels.includes(a.name)).map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+            {view.levels.length > 0 && <option value="__none">No grouping</option>}
           </select>
-          {groupBy && (collapsed.size < view.groups.length
-            ? <button className="btn small" title="Fold every group to its subtotal row (Alt+click on a group heading does the same)" onClick={() => setCollapsed(new Set(view.groups.map(([g]) => g)))}><ChevronsDownUp size={13} />Fold all</button>
-            : <button className="btn small" title="Open every group (Alt+click on a group heading does the same)" onClick={() => setCollapsed(new Set())}><ChevronsUpDown size={13} />Open all</button>)}
-        </label>
+          {view.levels.length > 0 && (
+            <span className="seg outline" title="Fold or open the groups down to a level, as Excel's outline buttons">
+              {view.levels.map((g, d) => <button key={g} onClick={() => outline(d)} title={`Show the ${attrLabel(g)} subtotals only`}>{d === 0 ? <ChevronsDownUp size={12} /> : null}{attrLabel(g)}</button>)}
+              <button onClick={() => outline(null)} title="Open every group down to the items"><ChevronsUpDown size={12} />Items</button>
+            </span>
+          )}
+        </span>
         <label>Periods
           <select className="input" value={range?.[0] ?? 0} onChange={(e) => setRange([Number(e.target.value), range?.[1] ?? data.periods.length - 1])}>
             {data.periods.map((p, i) => <option key={p.key} value={i}>{p.label}</option>)}
@@ -530,48 +618,7 @@ export function ModelView() {
                 </tr>
               </thead>
               <tbody>
-                {view.groups.map(([g, rows]) => {
-                  const closed = collapsed.has(g)
-                  return (
-                    <Fragment key={g}>
-                      {groupBy && (
-                        <tr className="group click" title="Click: fold or open · Alt+click: fold or open every group · Shift+click: select every row of the group" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { if (e.shiftKey && !closed) { const vis = rows.filter((x) => navRows.includes(x)); if (vis.length) selectRows(vis[0].key, vis[vis.length - 1].key); return } if (e.altKey) { setCollapsed(closed ? new Set() : new Set(view.groups.map(([x]) => x))); return } const n = new Set(collapsed); if (closed) n.delete(g); else n.add(g); setCollapsed(n) }}>
-                          <td className="stick">{closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />} <b>{data.attributes.find((a) => a.name === groupBy)?.label} {g}</b> <span className="faint">{rows.length}</span></td>
-                          {view.cols.map((c, i) => { const v = colTotal(rows, c); return <td key={c} className={'num' + (i === 0 ? ' bandstart' : '') + colClass(c) + (v ? '' : ' faint')}>{v ? fmt(v, m.unit, cur) : '–'}</td> })}
-                          <td className="num"><b>{fmt(sum(rows.map(rowTotal)), m.unit, cur)}</b></td>
-                          {physCells(null, rows)}
-                        </tr>
-                      )}
-                      {!closed && rows.map((r) => {
-                        if (shown >= limit) return null
-                        shown += 1
-                        const xr = focus.row === r.key ? ' xrow' : ''
-                        return (
-                          <tr key={r.key} className={xr}>
-                            <td className="stick click" title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: [r.attrs.bench && `Bench ${r.attrs.bench}`, r.attrs.material, r.attrs.weathering, r.attrs.fleet].filter(Boolean).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
-                              <span className="mono">{r.key}</span> <span className="small faint">{[r.attrs.weathering, r.attrs.fleet].filter(Boolean).join(' · ')}</span>
-                            </td>
-                            {view.cols.map((c, i) => {
-                              const v = r.values[c]
-                              const err = r.errors.includes(c)
-                              const col = `p:${c}`
-                              if (editing(r, col)) return <td key={c} className={'num editing' + (i === 0 ? ' bandstart' : '')}>{editor()}</td>
-                              return (
-                                <td key={c} className={'num click' + (i === 0 ? ' bandstart' : '') + colClass(c) + isAt(r, col) + (err ? ' up' : '') + (v ? '' : ' faint') + (scheduleEditable ? ' editable' : '')}
-                                  title={scheduleEditable ? 'Type the volume of this item in this period (0 or Delete takes it out); Ctrl+V pastes a block from Excel' : 'Calculated: double-click to see how, in the Database view'}
-                                  {...cellProps(r, col)}>
-                                  {err ? '#ERROR' : v ? fmt(v, m.unit, cur) : '–'}
-                                </td>
-                              )
-                            })}
-                            <td className="num"><b>{fmt(rowTotal(r), m.unit, cur)}</b></td>
-                            {physCells(r, [])}
-                          </tr>
-                        )
-                      })}
-                    </Fragment>
-                  )
-                })}
+                {view.levels.length ? view.tree.map((n) => renderNode(n)) : view.rows.map((r) => itemRow(r))}
                 {shown >= limit && <tr><td colSpan={2 + view.cols.length + nPhys} className="small">Showing the first {MAX_ROWS} items. <button className="btn small" onClick={() => setShowAll(true)}>Show all {view.rows.length}</button> or narrow the filters.</td></tr>}
                 <tr className="total">
                   <td className="stick">{nFilters ? 'Items shown' : 'All items'}</td>

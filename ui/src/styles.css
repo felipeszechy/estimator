@@ -448,3 +448,10 @@ th[data-tip], th { cursor: help; }
 .t.elm td, .t.elm th { padding-top: 3px; padding-bottom: 3px; }
 .t td.home { box-shadow: inset 0 0 0 1.5px var(--primary, #2563eb); }
 .t tr.brk td { border-top: 2px solid var(--line); }
+.levels { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.levels .chip.on { margin: 0; }
+.seg.outline button { padding: 1px 6px; font-size: 11.5px; display: inline-flex; align-items: center; gap: 2px; }
+.t.mineplan tr.group.gdepth-0 td, .t.mineplan tr.group.gdepth-0 td.stick { background: #e6ecf4; }
+.t.mineplan tr.group.gdepth-1 td, .t.mineplan tr.group.gdepth-1 td.stick { background: #edf1f7; }
+.t.mineplan tr.group.gdepth-2 td, .t.mineplan tr.group.gdepth-2 td.stick { background: #f3f6fa; }
+.t.mineplan tr.group.gdepth-3 td, .t.mineplan tr.group.gdepth-3 td.stick { background: #f7f9fc; }

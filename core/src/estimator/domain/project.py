@@ -380,10 +380,12 @@ def schema() -> Schema:
         .input("drill_string_cost", "AUD/m", "Drill String Cost (without a drill string)")
     s.entity("Block") \
         .ref("totals", "Totals") \
-        .text("mine", "Mine") \
+        .text("project", "Project") \
+        .text("mine", "Site") \
         .text("pit", "Pit") \
         .text("stage", "Stage") \
         .text("bench", "Bench RL") \
+        .text("block_name", "Block") \
         .text("destination", "Destination") \
         .ref("material", "MaterialType", "Material Type") \
         .text("mat_code", "Material Code") \
