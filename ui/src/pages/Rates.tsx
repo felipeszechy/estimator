@@ -25,7 +25,10 @@ const SOURCE: Record<string, string> = {
 }
 // Names of the item levels and attributes as the user sees them ('mine' is the Site level, 'block_name' the Block).
 const ATTR_NAMES: Record<string, string> = { mine: 'site', block_name: 'block', material_class: 'material', rl_min: 'RL from', rl_max: 'RL to' }
-const describe = (m: Record<string, string>) => [SOURCE[m.source] ?? m.source, ...Object.entries(m).filter(([k]) => k !== 'source').map(([k, v]) => `${ATTR_NAMES[k] ?? k.replace(/_/g, ' ')} = ${v}`)].join(', ')
+// Widest level first, as the items are named; other attributes after them.
+const ORDER = ['project', 'mine', 'pit', 'stage', 'bench', 'rl_min', 'rl_max', 'block_name', 'material_class', 'weathering', 'material']
+const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i }
+const describe = (m: Record<string, string>) => [SOURCE[m.source] ?? m.source, ...Object.entries(m).filter(([k]) => k !== 'source').sort((a, b) => rank(a[0]) - rank(b[0])).map(([k, v]) => `${ATTR_NAMES[k] ?? k.replace(/_/g, ' ')} = ${v}`)].join(', ')
 const NEW_ITEM: SorItem = { code: 'X1.1', description: 'New item', unit: 'bcm', cost: [{ source: 'load_and_haul' }], quantity: { source: 'volume' } }
 
 export function Rates() {
