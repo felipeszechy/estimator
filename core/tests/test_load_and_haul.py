@@ -67,6 +67,12 @@ def test_client_supplied_diesel_removes_fuel_cost(model):
 
 
 def test_trace_of_block_cost_reaches_equipment(model):
-    t = model.trace("Block", "truck_cost", "B1", depth=2)
-    names = {(i["entity"], i["field"]) for i in t["inputs"]}
+    t = model.trace("Block", "truck_cost", "B1", depth=3)
+
+    def walk(node):
+        for i in node["inputs"]:
+            yield (i["entity"], i["field"])
+            yield from walk(i)
+    names = set(walk(t))
+    assert ("BlockFleet", "truck_cost") in names  # the block reads its own fleet's line
     assert ("EquipmentModel", "base_operating_rate") in names

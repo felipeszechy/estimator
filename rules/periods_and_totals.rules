@@ -9,8 +9,9 @@ BlockQuantity.oxide_volume [bcm] "Oxide Volume" = if(block.material.weathering =
 BlockQuantity.transitional_volume [bcm] "Transitional Volume" = if(block.material.weathering == "Transitional", volume, 0 [bcm])
 BlockQuantity.fresh_volume [bcm] "Fresh Volume" = if(block.material.weathering == "Fresh", volume, 0 [bcm])
 BlockQuantity.blasted_volume [bcm] "Blasted Volume" = block.blasted_volume * share
-BlockQuantity.loader_hours [h] "Loader Hours" = block.loader_hours * share
-BlockQuantity.truck_hours [h] "Truck Hours" = block.truck_hours * share
+# Load and haul follow the fleet that works the quantity: the block's own, or the one named for the period.
+BlockQuantity.loader_hours [h] "Loader Hours" = volume * block_fleet.loader_hours_per_bcm
+BlockQuantity.truck_hours [h] "Truck Hours" = loader_hours * block_fleet.trucks_assigned
 BlockQuantity.drill_metres [m] "Drill Metres" = block.drill_metres * share
 BlockQuantity.drill_hours [h] "Drill Hours" = block.drill_hours * share
 BlockQuantity.main_drill_hours [h] "Drill Hours, Pattern's Drill" = block.main_drill_hours * share
@@ -19,13 +20,13 @@ BlockQuantity.explosive_diesel [L] "Diesel in the Explosive" = block.explosive_d
 BlockQuantity.presplit_drill_hours [h] "Pre-split Drill Hours" = block.presplit_drill_hours * share
 BlockQuantity.haul_volume [bcm*km] "Volume times Haul Distance" = volume * block.loaded_haul_distance
 BlockQuantity.explosive_mass [kg] "Explosive Mass" = block.explosive_mass * share
-BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = block.load_and_haul_cost * share
+BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = volume * block_fleet.load_and_haul_rate
 BlockQuantity.drill_and_blast_cost [AUD] "Drill and Blast Cost" = block.drill_and_blast_cost * share
 # Wear follows the rock of each block, so it is priced here and added up to each machine's period.
-BlockQuantity.loader_get_cost [AUD] "Loader GET Wear Cost" = loader_hours * block.loader_get_rate
-BlockQuantity.loader_tyre_cost [AUD] "Loader Tyre Cost" = loader_hours * block.loader_tyre_rate
-BlockQuantity.truck_get_cost [AUD] "Truck GET and Tray Cost" = truck_hours * block.truck_get_rate
-BlockQuantity.truck_tyre_cost [AUD] "Truck Tyre Cost" = truck_hours * block.truck_tyre_rate
+BlockQuantity.loader_get_cost [AUD] "Loader GET Wear Cost" = loader_hours * block_fleet.loader_get_rate
+BlockQuantity.loader_tyre_cost [AUD] "Loader Tyre Cost" = loader_hours * block_fleet.loader_tyre_rate
+BlockQuantity.truck_get_cost [AUD] "Truck GET and Tray Cost" = truck_hours * block_fleet.truck_get_rate
+BlockQuantity.truck_tyre_cost [AUD] "Truck Tyre Cost" = truck_hours * block_fleet.truck_tyre_rate
 BlockQuantity.drill_get_cost [AUD] "Drill GET Wear Cost" = if_error(main_drill_hours * block.blast_pattern.drill_get_rate, 0 [AUD])
 BlockQuantity.drill_tyre_cost [AUD] "Drill Tyre Cost" = if_error(main_drill_hours * block.blast_pattern.drill_tyre_rate, 0 [AUD])
 BlockQuantity.presplit_get_cost [AUD] "Pre-split Drill GET Wear Cost" =

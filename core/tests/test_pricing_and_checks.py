@@ -49,7 +49,7 @@ def test_double_recovery_blocks_issue():
 
 def test_calculation_error_blocks_issue():
     m = load_sample()
-    m.set_input("Block", "B2", "fleet", "NOPE", author="test")
+    m.set_input("Block", "B2", "blast_pattern", "NOPE", author="test")
     res = run_checks(m, SOR)
     k02 = next(r for r in res if r.code == "K02")
     assert not k02.passed and any("does not exist" in x for x in k02.links)

@@ -1,5 +1,6 @@
 import { ArrowRight, Truck } from 'lucide-react'
 import { Chart } from '../components/Chart'
+import { FleetCompare } from '../components/FleetCompare'
 import { HaulageImport } from '../components/HaulageImport'
 import { Card } from '../components/ui'
 import { money, num, smart } from '../format'
@@ -31,6 +32,7 @@ export function Fleets() {
           <span className="small muted grow">Travel times and haul distances come from the blocks; a haulage simulation export can update them all at once.</span>
           <HaulageImport />
         </div>
+        <FleetCompare />
         {data.fleets.map((f) => {
           const n = (k: string) => (typeof f[k] === 'number' ? (f[k] as number) : null)
           const max = n('max_trucks')

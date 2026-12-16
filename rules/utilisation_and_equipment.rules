@@ -26,6 +26,7 @@ EquipmentModel.utilisation [%] "Utilisation" =
 FleetPeriod.loader_hours [h] "Loader Hours" = sum(BlockQuantity.loader_hours by fleet_period)
 FleetPeriod.truck_hours [h] "Truck Hours" = sum(BlockQuantity.truck_hours by fleet_period)
 FleetPeriod.volume [bcm] "Volume" = sum(BlockQuantity.volume by fleet_period)
+FleetPeriod.load_and_haul_cost [AUD] "Load and Haul Cost" = sum(BlockQuantity.load_and_haul_cost by fleet_period)
 PatternPeriod.drill_hours [h] "Drill Hours, All Drills" = sum(BlockQuantity.drill_hours by pattern_period)
 PatternPeriod.main_drill_hours [h] "Drill Hours, Pattern's Drill" = sum(BlockQuantity.main_drill_hours by pattern_period)
 PatternPeriod.drill_metres [m] "Drill Metres" = sum(BlockQuantity.drill_metres by pattern_period)

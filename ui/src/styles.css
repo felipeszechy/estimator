@@ -445,3 +445,5 @@ th[data-tip], th { cursor: help; }
 .ind .t td, .ind .t th { padding: 3px 10px; }
 .t.elm tr.brk td { border-top: 2px solid var(--line); }
 .t.elm td, .t.elm th { padding-top: 3px; padding-bottom: 3px; }
+.t td.home { box-shadow: inset 0 0 0 1.5px var(--primary, #2563eb); }
+.t tr.brk td { border-top: 2px solid var(--line); }

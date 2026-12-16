@@ -31,6 +31,7 @@ CROSS = {
     "IndirectPeriod": ("item", "IndirectItem", "period", "Period"),
     "EstablishmentPeriod": ("item", "EstablishmentItem", "period", "Period"),
     "FleetPeriod": ("fleet", "Fleet", "period", "Period"),
+    "BlockFleet": ("block", "Block", "fleet", "Fleet"),
     "PatternPeriod": ("pattern", "BlastPattern", "period", "Period"),
     "PreSplitPeriod": ("design", "PreSplitDesign", "period", "Period"),
     "PatternDrillPeriod": ("item", "PatternDrill", "period", "Period"),
@@ -45,9 +46,14 @@ CROSS = {
 # entity -> field -> (entity of the row it is built from, field there, how to find that row)
 #   ("self", f)            the value of field f of this row
 #   ("via", ref, f)        field f of the row that this row's ref points to
+#   ("pair", a, b)         "<a>|<b>" of this row, "key" meaning its own key (a row of a cross entity)
+#   ("own_or_via", f, ref, g)  field f of this row, or else field g of the row its ref points to
 DERIVED_REFS: dict[str, dict[str, tuple]] = {
-    "BlockQuantity": {"fleet_period": ("via", "block", "fleet"), "pattern_period": ("via", "block", "blast_pattern"),
+    "BlockQuantity": {"fleet_period": ("own_or_via", "fleet", "block", "fleet"),
+                      "block_fleet": ("own_or_via", "fleet", "block", "fleet"),
+                      "pattern_period": ("via", "block", "blast_pattern"),
                       "presplit_period": ("via", "block", "presplit_design")},
+    "Block": {"home": ("pair", "key", "fleet")},
     "MiscQuantity": {"activity_period": ("self", "activity")},
     "FleetPeriod": {"loader_period": ("via", "fleet", "loader"), "truck_period": ("via", "fleet", "truck")},
     "PatternPeriod": {"drill_period": ("via", "pattern", "drill")},
@@ -62,6 +68,7 @@ DERIVED_REFS: dict[str, dict[str, tuple]] = {
 }
 # Target of each derived reference: the "something by period" it points into.
 DERIVED_TARGETS = {
+    "home": "BlockFleet", "block_fleet": "BlockFleet",
     "fleet_period": "FleetPeriod", "pattern_period": "PatternPeriod", "presplit_period": "PreSplitPeriod",
     "activity_period": "MiscActivityPeriod", "loader_period": "EquipmentPeriod", "truck_period": "EquipmentPeriod",
     "drill_period": "EquipmentPeriod", "equipment_period": "EquipmentPeriod",
@@ -368,7 +375,8 @@ def schema() -> Schema:
     s.entity("BlockQuantity") \
         .ref("block", "Block", "Block") \
         .ref("period", "Period", "Period") \
-        .input("volume", "bcm", "Scheduled Volume")
+        .input("volume", "bcm", "Scheduled Volume") \
+        .ref("fleet", "Fleet", "Fleet in this Period (blank: the block's fleet)")
     # Miscellaneous work priced by its own quantity: clearing, topsoil, roads, rehandle...
     # A team of machines works at the activity's rate, as in the estimating spreadsheets.
     s.entity("MiscActivity") \
@@ -481,12 +489,25 @@ def build_cross_rows(data: dict[str, list[dict]]) -> dict[str, list[dict]]:
             r = dict(r)
             period = r.get("period", "")
             for name, how in refs.items():
+                if how[0] == "pair":
+                    a = r.get(how[1]) or ""
+                    b = r.get(how[2]) or ""
+                    r[name] = f"{a}|{b}" if a and b else ""
+                    continue
                 if how[0] == "self":
                     left = r.get(how[1]) or ""
+                elif how[0] == "own_or_via":
+                    left = r.get(how[1]) or ""
+                    if not left:
+                        target = spec.fields[how[2]].target
+                        left = (index.get(target, {}).get(str(r.get(how[2]))) or {}).get(how[3]) or ""
                 else:
                     target = spec.fields[how[1]].target
                     left = (index.get(target, {}).get(str(r.get(how[1]))) or {}).get(how[2]) or ""
-                r[name] = f"{left}|{period}" if left else ""
+                if name == "block_fleet":
+                    r[name] = f"{r.get('block')}|{left}" if left else ""
+                else:
+                    r[name] = f"{left}|{period}" if left else ""
             rows.append(r)
         out[ent] = rows
     return out

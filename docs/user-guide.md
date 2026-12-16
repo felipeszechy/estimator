@@ -158,6 +158,14 @@ Each truck model can carry four speeds: flat loaded, flat empty, ramp loaded and
 - **Equivalent flat haul.** The one-way flat distance the truck would cover at its flat speeds in the same travel time, and how much longer it is than the real distance (EFH %). A high EFH % points to ramps, corners or slow sections.
 - **Haul increment rates.** On each truck model, **Haul Increment per 100 m Horizontal** and **per 10 m Vertical** price one more 100 m of flat haul, or 10 m more lift on a 10 % ramp, there and back, at the truck's dayworks rate, per bcm: the rates for overhaul or haul adjustment items in a client's schedule.
 
+## Each block in every fleet
+
+Estimator works out every block with every fleet, in the **Block by Fleet** table: truck cycle, trucks needed and assigned, productivity, loader and truck hours per bcm and the load and haul rate per bcm, as if the block were worked by that fleet. The block's own figures (Truck Cycle Time, Trucks Assigned and the rest) are its own fleet's line, so the two always agree. An override typed on a block's figure, for example Trucks Assigned, applies to that line too and flows on to hours and cost.
+
+On the Fleets page, **Each block in every fleet** shows one row per block and one column per fleet for the measure you choose (rate per bcm, cycle time, trucks or productivity). The block's own fleet is framed and the best value is in bold; **Only where another fleet is better** lists the blocks worth a second look. **Fleets by period** below it shows each fleet's volume, hours and cost month by month.
+
+To have a block, or part of it, worked by another fleet in a given period, set **Fleet** on that line of the Block Quantity table (Model View or Database). Blank means the block's own fleet. That period's hours, cost and fleet totals then come from the chosen fleet's line, and the block's volume stays the same.
+
 ## Equipment cost by element
 
 Each equipment model's hourly rate is split into its elements: ownership (hourly, plus fixed monthly ownership), minimum hours, major repairs, maintenance (minors, attachments, oil), GET and tray, tyres or tracks, fuel, operator labour and maintenance labour. GET and tray wear and tyres each have a rate per weathering; older files that put tyres inside the wear rate still work with the tyre fields left blank.

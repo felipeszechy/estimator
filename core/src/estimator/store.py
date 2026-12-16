@@ -38,7 +38,9 @@ STATUSES = ("Draft", "In Review", "Issued")
 LOCK_STALE_AFTER = timedelta(hours=12)
 
 # Changes to these alter which rows exist, so the model is rebuilt from the file.
-STRUCTURAL_ENTITIES = {"Period"} | {lent for (_, lent, _, _) in CROSS.values()}
+# Blocks are left out: a number typed on a block never changes which rows exist (its fleet, a reference, does),
+# and blocks are edited all the time in the Model View, so those edits stay incremental.
+STRUCTURAL_ENTITIES = {"Period"} | {lent for (_, lent, _, _) in CROSS.values()} - {"Block"}
 STRUCTURAL_FIELDS = {("Labour", "start_period"), ("Labour", "end_period"),
                      ("IndirectItem", "start_period"), ("IndirectItem", "end_period"),
                      ("EstablishmentItem", "period_number")}
@@ -471,6 +473,9 @@ class Project:
     def set_override(self, entity: str, key: str, field: str, value: float, reason: str) -> None:
         self._writable()
         before = self._override(entity, key, field)
+        line = home_line(self.model, entity, key, field)
+        if line:
+            self.model.set_override(line[0], line[1], field, value, reason, self.author)
         self.model.set_override(entity, key, field, value, reason, self.author)  # validates
         o = self.model.overrides[(entity, field)][key]
         with _tx(self.db):
@@ -485,6 +490,9 @@ class Project:
         with _tx(self.db):
             self.db.execute("DELETE FROM override WHERE entity=? AND field=? AND key=?", (entity, field, key))
             _audit(self.db, self.author, "remove_override", entity, field, key, None, None, reason)
+        line = home_line(self.model, entity, key, field)
+        if line and line[1] in self.model.overrides.get((line[0], field), {}):
+            self.model.remove_override(line[0], line[1], field, self.author, reason)
         self.model.remove_override(entity, key, field, self.author, reason)
         if before:
             self._record(f"Remove override {entity} {key} {field}", [("override", entity, key, field, before)])
@@ -771,6 +779,20 @@ def _field_names() -> dict[str, set[str]]:
     return {name: set(e.fields) for name, e in build_model().schema.entities.items()}
 
 
+def home_line(m: Model, entity: str, key: str, field: str) -> tuple[str, str] | None:
+    """A block's load and haul figures are its own fleet's line of Block by Fleet: an override typed on the
+    block is applied to that line too, so it flows on to hours and cost. None for any other cell."""
+    if entity != "Block" or (entity, field) not in m.compiler.rules:
+        return None
+    if m.compiler.rules[(entity, field)].rule.text.split("=", 1)[-1].strip() != f"home.{field}":
+        return None
+    t = m.tables["Block"]
+    i = t.index.get(key)
+    fleet = t.ref_keys["fleet"][i] if i is not None else ""
+    line = f"{key}|{fleet}"
+    return ("BlockFleet", line) if fleet and line in m.tables["BlockFleet"].index else None
+
+
 def model_from_document(doc: dict) -> Model:
     doc = upgrade_document(doc, _field_names())
     m = build_model()
@@ -778,8 +800,13 @@ def model_from_document(doc: dict) -> Model:
     for o in doc.get("overrides", []):
         ent, f, k = o["entity"], o["field"], o["key"]
         if ent in m.tables and k in m.tables[ent].index:
-            m.overrides.setdefault((ent, f), {})[k] = Override(float(o["value"]), o["reason"], o["author"], o["set_at"])
+            ov = Override(float(o["value"]), o["reason"], o["author"], o["set_at"])
+            m.overrides.setdefault((ent, f), {})[k] = ov
             m._mark((ent, f))
+            line = home_line(m, ent, k, f)
+            if line:
+                m.overrides.setdefault((line[0], f), {})[line[1]] = ov
+                m._mark((line[0], f))
     m.calculate()
     return m
 

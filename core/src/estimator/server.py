@@ -651,6 +651,38 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
             out["series"][f] = [None if e[i] else _f(v[i]) for i in range(t.n)]
         return out
 
+    @app.get("/api/fleets/compare")
+    def fleets_compare(s: State = Depends(auth)):
+        """Each block in every fleet (cost per bcm, productivity, trucks, cycle) and each fleet by period."""
+        p = s.require()
+        m = p.model
+        m.calculate()
+        bf, blk, fp = m.tables["BlockFleet"], m.tables["Block"], m.tables["FleetPeriod"]
+        fleets = m.tables["Fleet"].keys
+        fields = ("load_and_haul_rate", "fleet_productivity", "trucks_assigned", "truck_cycle_time")
+        cols = {f: m.column("BlockFleet", f) for f in fields}
+        pos = {k: i for i, k in enumerate(bf.keys)}
+        blocks = []
+        for i, b in enumerate(blk.keys):
+            row = {"key": b, "fleet": blk.ref_keys["fleet"][i], "pit": blk.texts["pit"][i], "bench": blk.texts["bench"][i],
+                   "material": blk.ref_keys["material"][i], "volume": _f(m.column("Block", "volume")[0][i]), "by": {}}
+            for f in fleets:
+                j = pos.get(f"{b}|{f}")
+                if j is not None:
+                    row["by"][f] = {k: (None if cols[k][1][j] else _f(cols[k][0][j])) for k in fields}
+            blocks.append(row)
+        pt = m.tables["Period"]
+        ppos = {k: i for i, k in enumerate(fp.keys)}
+        by_period = {}
+        for f in fleets:
+            by_period[f] = {}
+            for name in ("volume", "average_loaders", "average_trucks"):
+                v, e = m.column("FleetPeriod", name)
+                by_period[f][name] = [None if (ppos.get(f"{f}|{k}") is None or e[ppos[f"{f}|{k}"]])
+                                      else _f(v[ppos[f"{f}|{k}"]]) for k in pt.keys]
+        return {"fleets": fleets, "blocks": blocks, "periods": {"keys": pt.keys, "labels": pt.texts["label"]},
+                "by_period": by_period}
+
     @app.get("/api/fleets")
     def fleets(s: State = Depends(auth)):
         p = s.require()
