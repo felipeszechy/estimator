@@ -123,7 +123,7 @@ export interface Summary {
 }
 export interface Elements {
   areas: { id: string; label: string }[]
-  rows: { element: string; label: string; cells: Record<string, number>; total: number }[]
+  rows: { element: string; label: string; cells: Record<string, number>; total: number; kind: string }[]
   wet_mass: number | null
   volume: number | null
   depreciation: number | null

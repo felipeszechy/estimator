@@ -65,8 +65,9 @@ ELEMENTS = [
     ("tyre_cost", "Tyres and Tracks"), ("fuel_cost", "Fuel"), ("operator_cost", "Operator Labour"),
     ("maintainer_cost", "Maintenance Labour"),
 ]
-AREAS = [("loading", "Loading"), ("hauling", "Hauling"), ("drilling", "Drilling"), ("ancillary", "Ancillary"),
-         ("support", "Support"), ("misc", "Miscellaneous"), ("standby", "Standby")]
+AREAS = [("loading", "Loading"), ("hauling", "Hauling"), ("drilling", "Drilling"), ("blasting", "Blasting"),
+         ("ancillary", "Ancillary"), ("support", "Support"), ("misc", "Miscellaneous"), ("standby", "Standby"),
+         ("project", "Project")]
 
 
 def _v(x) -> float | None:
@@ -94,7 +95,7 @@ def summary(m: Model, sor_items: list[dict]) -> dict:
 
 
 def elements(m: Model) -> dict | None:
-    """Element x area matrix of equipment cost, in AUD, with the scheduled wet mass and volume to scale it."""
+    """Element x area matrix of the whole cost, in AUD, closing on sell, with wet mass and volume to scale it."""
     if "element_cost" not in m.schema["EquipmentPeriod"].fields:
         return None
     import numpy as np
@@ -131,8 +132,48 @@ def elements(m: Model) -> dict | None:
             for a, sh in share_all.items():
                 cells[a] += float((v * sh).sum())
             cells["standby"] += float(v[idle].sum())
-        rows.append({"element": f, "label": label, "cells": cells, "total": float(v.sum())})
+        rows.append({"element": f, "label": label, "cells": cells, "total": float(v.sum()), "kind": "equipment"})
+
+    # Everything else the estimate costs, so the matrix closes on cost and on sell per wet tonne, as the
+    # spreadsheet Summary does. The diesel inside bulk explosive moves from explosive to fuel.
+    def tot(f):
+        return _v(m.value("Totals", f)) or 0.0
+
+    def blocks(f):
+        return float(col("Block", f).sum())
+
+    def add(key, label, area, value, kind="direct"):
+        cells = dict.fromkeys((a for a, _ in AREAS), 0.0)
+        cells[area] = value
+        rows.append({"element": key, "label": label, "cells": cells, "total": value, "kind": kind})
+
+    fuel_blast = blocks("explosive_fuel_cost")
+    fuel = next(r for r in rows if r["element"] == "fuel_cost")
+    fuel["cells"]["blasting"] += fuel_blast
+    fuel["total"] += fuel_blast
+    add("explosive", "Explosives (less their diesel)", "blasting", blocks("explosive_cost") - fuel_blast)
+    add("accessories", "Accessories, Stemming and Consumables", "blasting", blocks("accessories_cost") + blocks("stemming_cost"))
+    add("charging_labour", "Charging Labour", "blasting", blocks("charging_labour_cost"))
+    add("presplit", "Pre-split Explosive, Accessories and String", "blasting",
+        blocks("presplit_cost") - blocks("presplit_machine_cost"))
+    add("drill_string", "Drill String and Drilling Labour", "drilling", blocks("drill_cost") - blocks("drill_machine_cost"))
+    add("misc_other", "Miscellaneous Materials and Other", "misc", float(col("MiscActivityPeriod", "other_cost").sum()))
+    add("manning", "Indirect Labour (manning)", "project", tot("manning_cost"), "project")
+    add("indirect", "Indirect Items", "project", tot("indirect_cost"), "project")
+    add("non_recurrent", "Mobilisation, Demobilisation and Establishment", "project",
+        tot("establishment_cost") + tot("equipment_mobilisation_cost"), "project")
+    cost = sum(r["total"] for r in rows)
+    markup = (_v(m.value("MarkupSet", "cost_markup")) or 1.0) - 1.0
+    offsite = cost * markup
+    profit = tot("sell_value") - cost - offsite
     used = [a for a, _ in AREAS if any(abs(r["cells"][a]) > 0.005 for r in rows)]
+    summary_rows = [{"element": "total_cost", "label": "Total Cost", "total": cost, "kind": "subtotal"},
+                    {"element": "offsite", "label": "Offsite (overhead, insurance, contingency)", "total": offsite, "kind": "markup"},
+                    {"element": "profit", "label": "Profit", "total": profit, "kind": "markup"},
+                    {"element": "sell", "label": "Sell Value", "total": tot("sell_value"), "kind": "total"}]
+    for r in summary_rows:
+        r["cells"] = {}
+    rows += summary_rows
     return {"areas": [{"id": a, "label": lab} for a, lab in AREAS if a in used], "rows": rows,
             "wet_mass": _v(m.value("Totals", "wet_mass")), "volume": _v(m.value("Totals", "volume")),
             "depreciation": _v(m.value("Totals", "equipment_depreciation"))}

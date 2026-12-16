@@ -142,6 +142,8 @@ Explosives, accessories and penetration rates each have a catalogue (the buttons
 
 Explosive and stemming losses add to what is bought. When the client supplies the explosive, set Explosive Supplied by to Client: it is still loaded and reported, with its diesel, but costs nothing, and the pattern shows its price with and without explosive. Charging labour per hole and drilling labour per metre are there for crews priced by the hole or the metre.
 
+Stemming can come from a catalogue material, priced by the tonne from the stemming volume, or by the metre as typed. Losses left blank on a pattern take the project defaults in Operating Parameters, which also holds the consumables per hole for every pattern and the penetration rate slide: each line of the penetration table has a lower and a higher rate, and the estimated rate sits that far between them, times the line's modifier (1 leaves it unchanged). Redrill adds machine time only; the string is per metre of hole.
+
 Each pattern shows its cost per hole and per bcm by component: drilling, explosive, accessories, stemming and labour, plus the design ratios to burden and holes per drill hour. To put more than one drill on a pattern, add lines in More Drills with each drill's share of the metres and its penetration rate; the pattern's own drill does the rest, and each drill's hours go to its own equipment schedule.
 
 ## Schedules
@@ -160,7 +162,7 @@ Each truck model can carry four speeds: flat loaded, flat empty, ramp loaded and
 
 Each equipment model's hourly rate is split into its elements: ownership (hourly, plus fixed monthly ownership), minimum hours, major repairs, maintenance (minors, attachments, oil), GET and tray, tyres or tracks, fuel, operator labour and maintenance labour. GET and tray wear and tyres each have a rate per weathering; older files that put tyres inside the wear rate still work with the tyre fields left blank.
 
-The Equipment and Cost areas of the Model View show each element by period, and the Overview has the element by area matrix (Loading, Hauling, Drilling, Ancillary, Support, Miscellaneous) in cost per wet tonne, per bcm, in currency or as a share. Hour-driven elements follow each model's hours; production wear follows the block's weathering and support wear the indirect weathering. The elements always add up to the equipment part of the activity costs. Depreciation is shown beside them and is not part of the cost.
+The Equipment and Cost areas of the Model View show each element by period, and the Overview has the cost by element and area (Loading, Hauling, Drilling, Blasting, Ancillary, Support, Miscellaneous, Project) in cost per wet tonne, per bcm, in currency or as a share of sell. Below the equipment elements come explosives (less the diesel inside them, which shows as fuel), accessories and stemming, charging labour, pre-split, drill string, materials, manning, indirects and mobilisation, then total cost, offsite, profit and sell value, as in the spreadsheet Summary. Hour-driven elements follow each model's hours; production wear follows the block's weathering and support wear the indirect weathering. The elements always add up to the equipment part of the activity costs. Depreciation is shown beside them and is not part of the cost.
 
 ## Haulage simulation
 

@@ -1,5 +1,8 @@
 # Drill and Blast rules.
 
+PenetrationRate.estimated_rate [m/h] "Estimated Penetration Rate" =
+    (lower_rate + (higher_rate - lower_rate) * OperatingParameters.penetration_slide) * modifier
+
 # Each component lasts a number of metres that depends on the rock; resharpening adds to its cost.
 DrillStringComponent.life_cost [AUD] "Cost over its Life" = unit_cost + resharpens * resharpen_cost
 DrillStringComponent.cost_oxide [AUD/m] "Cost per Metre, Oxide" = life_cost / life_oxide
@@ -28,20 +31,32 @@ BlastPattern.charge_length [m] "Charge Length" = hole_length - stemming - deckin
 BlastPattern.charge_per_hole [kg] "Charge per Hole" =
     charge_length * hole_diameter ^ 2 * 3.14159265358979 / 4 * explosive_density_used
 BlastPattern.powder_factor [kg/bcm] "Powder Factor" = charge_per_hole / volume_per_hole
-BlastPattern.explosive_used_per_hole [kg] "Explosive Used per Hole, with Loss" = charge_per_hole * (1 + explosive_loss)
+# Losses typed on the pattern, else the project's defaults, else none.
+BlastPattern.explosive_loss_used [%] "Explosive Loss Used" =
+    if_error(explosive_loss, if_error(OperatingParameters.explosive_loss, 0))
+BlastPattern.stemming_loss_used [%] "Stemming Loss Used" =
+    if_error(stemming_loss, if_error(OperatingParameters.stemming_loss, 0))
+BlastPattern.explosive_used_per_hole [kg] "Explosive Used per Hole, with Loss" = charge_per_hole * (1 + explosive_loss_used)
 BlastPattern.explosive_diesel_per_hole [L] "Diesel in the Explosive per Hole" =
     if(explosive == "", 0 [L], explosive_used_per_hole * explosive.diesel_per_tonne)
 BlastPattern.stemming_volume_per_hole [m**3] "Stemming Volume per Hole" =
-    stemming * (1 + stemming_loss) * hole_diameter ^ 2 * 3.14159265358979 / 4
+    stemming * (1 + stemming_loss_used) * hole_diameter ^ 2 * 3.14159265358979 / 4
 BlastPattern.decking_volume_per_hole [m**3] "Decking Volume per Hole" = decking * hole_diameter ^ 2 * 3.14159265358979 / 4
 # Cost of each component, per hole.
 BlastPattern.explosive_cost_per_hole [AUD] "Explosive per Hole" = explosive_used_per_hole * explosive_price_used
+# The diesel in the product, priced at the project's diesel price, is shown under fuel in the cost by element.
+BlastPattern.explosive_fuel_per_hole [AUD] "Diesel in the Explosive per Hole, Cost" =
+    if(explosive_supply == "Client", 0 [AUD], explosive_diesel_per_hole * OperatingParameters.diesel_price)
 BlastPattern.catalogue_accessories_per_hole [AUD] "Catalogue Accessories per Hole" =
     sum(PatternAccessory.cost_per_hole by pattern)
 BlastPattern.accessories_cost_per_hole [AUD] "Accessories per Hole" =
     detonators_per_hole * detonator_price + boosters_per_hole * booster_price
     + surface_delays_per_hole * surface_delay_price + accessories_per_hole + catalogue_accessories_per_hole
-BlastPattern.stemming_cost_per_hole [AUD] "Stemming per Hole" = stemming * (1 + stemming_loss) * stemming_cost
+    + OperatingParameters.blast_consumables_per_hole
+# Stemming priced by the tonne from the catalogue, or by the metre as typed.
+BlastPattern.stemming_cost_per_hole [AUD] "Stemming per Hole" =
+    if(stemming_material == "", stemming * (1 + stemming_loss_used) * stemming_cost,
+       stemming_volume_per_hole * stemming_material.density * stemming_material.price)
 BlastPattern.string_cost_per_metre [AUD/m] "Drill String Cost per Metre" =
     if(drill_string == "", drill_string_cost,
     if(weathering == "Oxide", drill_string.cost_oxide,
@@ -56,9 +71,7 @@ BlastPattern.drill_tyre_rate [AUD/h] "Drill Tyres or Tracks" =
 BlastPattern.drill_wear_rate [AUD/h] "Drill Wear Parts" = drill_get_rate + drill_tyre_rate
 # Penetration rate from the table when one is chosen (by weathering, with its modifier), else as typed.
 BlastPattern.penetration_rate_used [m/h] "Penetration Rate Used" =
-    if(penetration == "", penetration_rate,
-    if(weathering == "Oxide", penetration.rate_oxide,
-    if(weathering == "Transitional", penetration.rate_transitional, penetration.rate_fresh)) * (1 + penetration.modifier))
+    if(penetration == "", penetration_rate, penetration.estimated_rate)
 # The pattern's own drill takes the metres the other drills on it do not.
 PatternDrill.drill_get_rate [AUD/h] "Drill GET Wear" =
     if(pattern.weathering == "Oxide", drill.wear_oxide,
@@ -77,8 +90,9 @@ BlastPattern.drill_hours_per_metre [h/m] "Drill Hours per Metre, All Drills" =
     main_hours_per_metre + sum(PatternDrill.hours_per_metre by pattern)
 BlastPattern.machine_cost_per_metre [AUD/m] "Drill Machine Cost per Metre" =
     main_hours_per_metre * (drill.base_operating_rate + drill_wear_rate) + sum(PatternDrill.cost_per_metre by pattern)
+# Redrill adds machine time only: the string and the labour are per metre of hole, as in the spreadsheets.
 BlastPattern.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" =
-    machine_cost_per_metre + string_cost_per_metre + drilling_labour_per_metre
+    machine_cost_per_metre + (string_cost_per_metre + drilling_labour_per_metre) / (1 + redrill)
 BlastPattern.metres_per_drill_hour [m/h] "Metres per Drill Hour, All Drills" = 1 / drill_hours_per_metre
 BlastPattern.holes_per_drill_hour [1/h] "Holes per Drill Hour" = metres_per_drill_hour / metres_per_hole
 BlastPattern.drill_cost_per_hole [AUD] "Drilling per Hole" = drill_cost_per_metre * metres_per_hole
@@ -93,9 +107,12 @@ BlastPattern.stemming_cost_rate [AUD/bcm] "Stemming Cost per bcm" = stemming_cos
 BlastPattern.charging_labour_rate [AUD/bcm] "Charging Labour per bcm" = charging_labour_per_hole / volume_per_hole
 BlastPattern.cost_rate [AUD/bcm] "Drill and Blast Cost per bcm" = cost_per_hole / volume_per_hole
 BlastPattern.cost_rate_without_explosive [AUD/bcm] "Cost per bcm without Explosive" = cost_rate - explosive_cost_rate
-BlastPattern.sell_rate [AUD/bcm] "Sell per bcm" = cost_rate * MarkupSet.sell_factor
-BlastPattern.sell_rate_without_explosive [AUD/bcm] "Sell per bcm without Explosive" =
-    cost_rate_without_explosive * MarkupSet.sell_factor
+BlastPattern.sell_rate [AUD/bcm] "Sell per bcm" = cost_rate * MarkupSet.variable_sell_factor
+BlastPattern.sell_rate_without_explosive [AUD/bcm] "Sell per bcm without Explosive (drill and blast)" =
+    cost_rate_without_explosive * MarkupSet.variable_sell_factor
+# The spreadsheets' "sell without explosive": blasting only, accessories and stemming.
+BlastPattern.blasting_sell_without_explosive [AUD/bcm] "Blasting Sell per bcm without Explosive" =
+    (accessories_cost_rate + stemming_cost_rate) * MarkupSet.variable_sell_factor
 
 PreSplitDesign.hole_length [m] "Hole Length" = (bench_height + subdrill) / sin(hole_angle)
 PreSplitDesign.holes_per_square_metre [1/m**2] "Holes per Square Metre of Wall" = 1 / (spacing * bench_height)
@@ -114,23 +131,21 @@ PreSplitDesign.drill_tyre_rate [AUD/h] "Drill Tyres or Tracks" =
     if(weathering == "Transitional", drill.tyre_transitional, drill.tyre_fresh))
 PreSplitDesign.drill_wear_rate [AUD/h] "Drill Wear Parts" = drill_get_rate + drill_tyre_rate
 PreSplitDesign.penetration_rate_used [m/h] "Penetration Rate Used" =
-    if(penetration == "", penetration_rate,
-    if(weathering == "Oxide", penetration.rate_oxide,
-    if(weathering == "Transitional", penetration.rate_transitional, penetration.rate_fresh)) * (1 + penetration.modifier))
+    if(penetration == "", penetration_rate, penetration.estimated_rate)
 PreSplitDesign.explosive_price_used [AUD/kg] "Explosive Price Used" =
     if(explosive_supply == "Client", 0 [AUD/kg], if(explosive == "", explosive_price, explosive.price))
 PreSplitDesign.machine_cost_per_metre [AUD/m] "Drill Machine Cost per Metre" =
     (drill.base_operating_rate + drill_wear_rate) / penetration_rate_used
-PreSplitDesign.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" = machine_cost_per_metre + string_cost_per_metre
+PreSplitDesign.drill_cost_per_metre [AUD/m] "Drill Cost per Metre" = machine_cost_per_metre + string_cost_per_metre / (1 + redrill)
 PreSplitDesign.explosive_cost_per_hole [AUD] "Explosive per Hole" =
-    charge_per_hole * (1 + explosive_loss) * explosive_price_used
+    charge_per_hole * (1 + if_error(explosive_loss, if_error(OperatingParameters.explosive_loss, 0))) * explosive_price_used
 PreSplitDesign.drill_cost_per_square_metre [AUD/m**2] "Drilling per Square Metre" = metres_per_square_metre * drill_cost_per_metre
 PreSplitDesign.charge_cost_per_square_metre [AUD/m**2] "Explosive and Accessories per Square Metre" =
     holes_per_square_metre * (explosive_cost_per_hole + accessories_per_hole)
 PreSplitDesign.cost_per_square_metre [AUD/m**2] "Cost per Square Metre of Wall" =
     drill_cost_per_square_metre + charge_cost_per_square_metre
-PreSplitDesign.sell_per_square_metre [AUD/m**2] "Sell per Square Metre of Wall" = cost_per_square_metre * MarkupSet.sell_factor
-PreSplitDesign.drill_sell_per_metre [AUD/m] "Drill Sell per Metre" = drill_cost_per_metre * MarkupSet.sell_factor
+PreSplitDesign.sell_per_square_metre [AUD/m**2] "Sell per Square Metre of Wall" = cost_per_square_metre * MarkupSet.variable_sell_factor
+PreSplitDesign.drill_sell_per_metre [AUD/m] "Drill Sell per Metre" = drill_cost_per_metre * MarkupSet.variable_sell_factor
 
 Block.blasted_volume [bcm] "Blasted Volume" = volume * blast_share
 Block.drill_metres [m] "Drill Metres" = blasted_volume / blast_pattern.drill_yield
@@ -145,6 +160,8 @@ Block.explosive_cost [AUD] "Explosive Cost" = blasted_volume * blast_pattern.exp
 Block.accessories_cost [AUD] "Accessories Cost" = blasted_volume * blast_pattern.accessories_cost_rate
 Block.stemming_cost [AUD] "Stemming Cost" = blasted_volume * blast_pattern.stemming_cost_rate
 Block.charging_labour_cost [AUD] "Charging Labour Cost" = blasted_volume * blast_pattern.charging_labour_rate
+Block.explosive_fuel_cost [AUD] "Diesel in the Explosive, Cost" = drill_holes * blast_pattern.explosive_fuel_per_hole
+Block.drill_machine_cost [AUD] "Drill Machine Cost" = drill_metres * blast_pattern.machine_cost_per_metre
 Block.blasting_cost [AUD] "Blasting Cost" = explosive_cost + accessories_cost + stemming_cost + charging_labour_cost
 # Pre-split applies only where the block has a wall area; a blank design then means no pre-split.
 Block.presplit_drill_metres [m] "Pre-split Drill Metres" =
@@ -153,6 +170,8 @@ Block.presplit_drill_hours [h] "Pre-split Drill Hours" =
     if(presplit_area > 0 [m**2], presplit_drill_metres / presplit_design.penetration_rate_used, 0 [h])
 Block.presplit_cost [AUD] "Pre-split Cost" =
     if(presplit_area > 0 [m**2], presplit_area * presplit_design.cost_per_square_metre, 0 [AUD])
+Block.presplit_machine_cost [AUD] "Pre-split Drill Machine Cost" =
+    if(presplit_area > 0 [m**2], presplit_drill_metres * presplit_design.machine_cost_per_metre, 0 [AUD])
 Block.drill_and_blast_cost [AUD] "Drill and Blast Cost" = drill_cost + blasting_cost + presplit_cost
 Block.drill_and_blast_rate [AUD/bcm] "Drill and Blast Cost per bcm" = drill_and_blast_cost / volume
 

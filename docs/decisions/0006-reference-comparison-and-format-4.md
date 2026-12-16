@@ -20,7 +20,7 @@ The equipment rates, drill string, pre-split, miscellaneous work, markups, daywo
 | 8 | Operator and maintainer cost is zero when no role is chosen, instead of an error | Support equipment such as lighting plants has no operator | Requiring a dummy role |
 | 9 | Units on site are a calculated result; a fixed number of units, as typed in the reference schedule, is an override on that cell with a reason, so it is visible on the audit trail | One mechanism for every exception | A separate input column |
 | 10 | The dayworks factor stays at 1.00 until it is confirmed; the reference model uses 1.64 on full cost | Not a method question; it is a commercial choice per client | Copying 1.64 |
-| 11 | Separate fixed, variable and establishment margins are not taken over yet; one markup set applies to each Schedule of Rates item, and items can use different markup sets | The same result can be reached by assigning markup sets per item | A margin per cost type now |
+| 11 | Separate fixed, variable and establishment margins are optional on the markup set (December 2026); blank ones use the general margin, so older projects price as before | Matches the reference model's VarMarkUp, FixMarkUp and establishment markup | One margin only |
 | 12 | File format 4: margin basis "On Sell" for old projects, one drill string life becomes the life for every weathering, and old miscellaneous productivities per equipment become units per equipment with an activity productivity of 1, so the hours are unchanged. The only change in an old project's total comes from the effective interest rate, which the audit trail records | Old projects open with a known, explained difference | Keeping the nominal rate for old projects |
 | 13 | The Mine Plan shows blocks (physical) and the schedule (time) in one table, filtered and grouped by block attribute, with the time-based results by period beside them; scheduled volume is typed there directly | Some costs follow the blocks and others follow time; reading them together, without the split between the Input and Schedule sheets of the spreadsheets, is how an estimator checks a plan | Separate Block and Block Quantity tables only |
 | 14 | Each fleet has a rounding threshold for trucks per block: a truck is added only when the fraction is above it; blank or 0 rounds every fraction up, as before | The reference model uses a threshold (0.3 from version 4 on); with the default nothing changes in existing projects | Always rounding up |
@@ -29,5 +29,14 @@ The equipment rates, drill string, pre-split, miscellaneous work, markups, daywo
 
 - Equipment rates: maintenance and cost less labour equal on 74 of 75 rows.
 - Utilisation, standard month hours (with two 12 hour shifts), diesel (hours times fuel burn) and units required (hours / (monthly hours times months)) follow the same method.
-- Drilling cost: the reference model applies redrill to the machine cost only; Estimator applies it to the metres, so drill string wear on redrilled metres is counted too.
+- Drilling cost: redrill adds machine time only, and the string (and drilling labour per metre) is per metre of hole, as in the reference model (changed December 2026; the demonstration total fell by about AUD 27,000).
 - Blasting and pre-split crew labour is carried in manning, not in the cost per hole, so it is counted once.
+
+## Second comparison (December 2026, Mungari v08)
+
+- Haul increments, offsite compounding (overhead, then insurance, then contingency), charge weight, hole volume, powder factor and the design ratios match.
+- Equivalent flat haul: the reference averages travel times over truck types and multiplies by fleet-weighted speeds; Estimator uses each block's own truck, (loaded time × flat loaded speed + unloaded time × flat unloaded speed) / 2. Typical difference about 2%. Estimator's form is kept because it follows the block's real truck.
+- Haul increment rates: the reference divides by the larger of the bank volume and the loose volume divided by the wet tonnes per bcm, which mixes units; Estimator divides by the truck's maximum bank volume.
+- Travel times: the reference takes them from the haulage simulation only; Estimator also derives them from the speeds when they are blank.
+- Taken over: stemming priced by the tonne from a catalogue, project default losses (3% explosive and 25% stemming in the reference), consumables per hole, the penetration rate between a lower and a higher rate with a slide and a multiplier, blasting sell without explosive (accessories and stemming), drill and blast sold at the variable margin, the diesel inside the explosive shown under fuel, and the cost matrix by element and area closing on sell per wet tonne.
+- Different on purpose: charging labour is typed per hole or carried in manning, not derived from crew hours and holes per day; the matrix splits each machine by its own hours (idle cost under Standby), where the reference spreads production indirects by direct cost.

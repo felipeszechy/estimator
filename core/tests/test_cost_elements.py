@@ -61,3 +61,18 @@ def test_tyres_split_from_wear():
     tyre1 = float(_col(m1, "Totals", "equipment_tyre_cost")[0])
     assert tyre1 > tyre0
     assert float(_col(m1, "Totals", "equipment_get_cost")[0]) == pytest.approx(float(_col(m0, "Totals", "equipment_get_cost")[0]))
+
+
+def test_summary_matrix_closes_on_cost_and_sell():
+    from estimator.results import elements
+    doc = demo_document()
+    doc["data"]["MarkupSet"][0].update(variable_margin=11, fixed_margin=6)
+    m = load_project(build_model(), doc["data"])
+    e = elements(m)
+    rows = {r["element"]: r for r in e["rows"]}
+    body = [r for r in e["rows"] if r["kind"] in ("equipment", "direct", "project")]
+    t = lambda f: float(_col(m, "Totals", f)[0])  # noqa: E731
+    assert math.isclose(sum(r["total"] for r in body), t("total_cost"), rel_tol=1e-9)
+    assert math.isclose(sum(sum(r["cells"].values()) for r in body), t("total_cost"), rel_tol=1e-9)
+    assert math.isclose(rows["total_cost"]["total"] + rows["offsite"]["total"] + rows["profit"]["total"], t("sell_value"), rel_tol=1e-12)
+    assert rows["fuel_cost"]["cells"]["blasting"] > 0  # diesel in the explosive shown as fuel

@@ -66,10 +66,14 @@ def demo_document() -> dict:
         {"key": "TLD-42", "description": "Surface delay 42 ms", "kind": "Surface Delay", "price": 6.40},
         {"key": "LIL", "description": "Lead-in line, per shot", "kind": "Lead-in Line", "price": 85.0},
     ]
-    d["PenetrationRate"] = [{"key": "DR165-GR", "description": "165 mm rotary in granite", "drill": "DR165", "rock": "Granite",
-                             "bit_size": 165, "rate_oxide": 42, "rate_transitional": 33, "rate_fresh": 24}]
-    for bp, ex in (("BP-OX", "HANFO-115"), ("BP-TR", "HANFO-120"), ("BP-FR", "EMUL-125")):
-        next(r for r in d["BlastPattern"] if r["key"] == bp).update(explosive=ex, explosive_supply="Contractor", penetration="DR165-GR")
+    d["PenetrationRate"] = [
+        {"key": f"DR165-GR-{w[:2].upper()}", "description": f"165 mm rotary in granite, {w.lower()}", "drill": "DR165",
+         "rock": "Granite", "bit_size": 165, "weathering": w, "higher_rate": hi, "lower_rate": lo, "modifier": 1}
+        for w, hi, lo in (("Oxide", 48, 36), ("Transitional", 38, 28), ("Fresh", 28, 20))]
+    for bp, ex, pr in (("BP-OX", "HANFO-115", "DR165-GR-OX"), ("BP-TR", "HANFO-120", "DR165-GR-TR"), ("BP-FR", "EMUL-125", "DR165-GR-FR")):
+        next(r for r in d["BlastPattern"] if r["key"] == bp).update(explosive=ex, explosive_supply="Contractor", penetration=pr)
+    d["StemmingMaterial"] = [{"key": "AGG-20", "description": "Crushed aggregate 20 mm", "density": 1.6, "price": 32,
+                              "supplier": "Local quarry"}]
     last = periods[-1]["number"]
     d["Labour"] += [
         labour_row("HSE", "Health and Safety Advisor", "Management", "Salary", 155_000, headcount=1, start=-1,

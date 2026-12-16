@@ -98,7 +98,11 @@ def schema() -> Schema:
         .input("dayworks_factor", "", "Dayworks Factor") \
         .input("shifts_per_day", "shift/d", "Shifts per Day") \
         .input("hours_per_shift", "h/shift", "Hours per Shift") \
-        .input("base_availability", "%", "Default Mechanical Availability", default=100.0)
+        .input("base_availability", "%", "Default Mechanical Availability", default=100.0) \
+        .input("explosive_loss", "%", "Default Explosive Loss") \
+        .input("stemming_loss", "%", "Default Stemming Loss") \
+        .optional("blast_consumables_per_hole", "AUD", "Blasting Consumables per Hole") \
+        .input("penetration_slide", "%", "Penetration Rate Slide (lower to higher)", default=50.0)
     # Time lost from every shift or every week (start of shift, meals, blasting, weather...).
     s.entity("ShiftLoss") \
         .ref("parameters", "OperatingParameters") \
@@ -260,15 +264,21 @@ def schema() -> Schema:
         .text("kind", "Kind", ACCESSORY_KINDS) \
         .input("price", "AUD", "Unit Price") \
         .text("supplier", "Supplier")
+    s.entity("StemmingMaterial") \
+        .text("description", "Description") \
+        .input("density", "t/m**3", "Density (SG)") \
+        .input("price", "AUD/t", "Price") \
+        .text("supplier", "Supplier")
+    # One line per drill, rock, bit and weathering: the rate is read between the lower and higher rates.
     s.entity("PenetrationRate") \
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
         .text("rock", "Rock") \
         .optional("bit_size", "mm", "Bit Size") \
-        .input("rate_oxide", "m/h", "Penetration Rate, Oxide") \
-        .input("rate_transitional", "m/h", "Penetration Rate, Transitional") \
-        .input("rate_fresh", "m/h", "Penetration Rate, Fresh") \
-        .optional("modifier", "%", "Modifier")
+        .text("weathering", "Weathering", WEATHERING) \
+        .input("higher_rate", "m/h", "Higher Penetration Rate") \
+        .input("lower_rate", "m/h", "Lower Penetration Rate") \
+        .input("modifier", "", "Modifier (1 = no change)", default=1.0)
     s.entity("BlastPattern") \
         .text("description", "Description") \
         .ref("drill", "EquipmentModel", "Drill Model") \
@@ -277,8 +287,9 @@ def schema() -> Schema:
         .ref("explosive", "Explosive", "Explosive (catalogue)") \
         .text("explosive_supply", "Explosive Supplied by", SUPPLY) \
         .ref("penetration", "PenetrationRate", "Penetration Rate (table)") \
-        .optional("explosive_loss", "%", "Explosive Loss") \
-        .optional("stemming_loss", "%", "Stemming Loss") \
+        .ref("stemming_material", "StemmingMaterial", "Stemming Material (catalogue)") \
+        .input("explosive_loss", "%", "Explosive Loss") \
+        .input("stemming_loss", "%", "Stemming Loss") \
         .optional("charging_labour_per_hole", "AUD", "Charging Labour per Hole") \
         .optional("drilling_labour_per_metre", "AUD/m", "Drilling Labour per Metre") \
         .input("hole_diameter", "mm", "Hole Diameter") \
@@ -321,7 +332,7 @@ def schema() -> Schema:
         .ref("explosive", "Explosive", "Packaged Explosive (catalogue)") \
         .text("explosive_supply", "Explosive Supplied by", SUPPLY) \
         .ref("penetration", "PenetrationRate", "Penetration Rate (table)") \
-        .optional("explosive_loss", "%", "Explosive Loss") \
+        .input("explosive_loss", "%", "Explosive Loss") \
         .input("hole_diameter", "mm", "Hole Diameter") \
         .input("hole_angle", "deg", "Hole Angle from Horizontal", default=90.0) \
         .input("spacing", "m", "Spacing") \

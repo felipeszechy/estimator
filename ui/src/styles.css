@@ -443,3 +443,5 @@ th[data-tip], th { cursor: help; }
 .ind { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
 .ind .t + .t { border-left: 1px solid var(--line); }
 .ind .t td, .ind .t th { padding: 3px 10px; }
+.t.elm tr.brk td { border-top: 2px solid var(--line); }
+.t.elm td, .t.elm th { padding-top: 3px; padding-bottom: 3px; }

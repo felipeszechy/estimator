@@ -65,11 +65,38 @@ def test_catalogue_accessories_and_labour():
 
 def test_penetration_table():
     doc = sample_project()
-    doc["data"]["PenetrationRate"] = [{"key": "PR1", "description": "165 mm granite", "drill": "DR165", "rock": "Granite",
-                                      "bit_size": 165, "rate_oxide": 50, "rate_transitional": 36, "rate_fresh": 25, "modifier": -10}]
+    doc["data"]["PenetrationRate"] = [{"key": "PR1", "description": "165 mm granite, fresh", "drill": "DR165", "rock": "Granite",
+                                      "bit_size": 165, "weathering": "Fresh", "higher_rate": 30, "lower_rate": 20, "modifier": 0.9}]
     _pattern(doc).update(penetration="PR1", penetration_rate=None)
     m = _m(doc)
-    assert math.isclose(_v(m, "BlastPattern", "penetration_rate_used", "BP-FR"), 25 * 0.9, rel_tol=1e-9)
+    assert math.isclose(_v(m, "BlastPattern", "penetration_rate_used", "BP-FR"), (20 + 10 * 0.5) * 0.9, rel_tol=1e-9)
+    doc["data"]["OperatingParameters"][0]["penetration_slide"] = 80
+    m = _m(doc)
+    assert math.isclose(_v(m, "BlastPattern", "penetration_rate_used", "BP-FR"), (20 + 10 * 0.8) * 0.9, rel_tol=1e-9)
+
+
+def test_default_losses_stemming_by_the_tonne_and_consumables():
+    doc = sample_project()
+    p = _pattern(doc)
+    base = _m(doc)
+    doc["data"]["OperatingParameters"][0].update(explosive_loss=3, stemming_loss=25, blast_consumables_per_hole=1)
+    m = _m(doc)
+    assert math.isclose(_v(m, "BlastPattern", "explosive_cost_rate", "BP-FR"), _v(base, "BlastPattern", "explosive_cost_rate", "BP-FR") * 1.03, rel_tol=1e-9)
+    assert math.isclose(_v(m, "BlastPattern", "accessories_cost_per_hole", "BP-FR"), _v(base, "BlastPattern", "accessories_cost_per_hole", "BP-FR") + 1, rel_tol=1e-9)
+    p["explosive_loss"] = 0  # typed on the pattern wins over the default
+    assert _v(_m(doc), "BlastPattern", "explosive_cost_rate", "BP-FR") == pytest.approx(_v(base, "BlastPattern", "explosive_cost_rate", "BP-FR"))
+    doc["data"]["StemmingMaterial"] = [{"key": "AGG", "description": "Crushed aggregate", "density": 1.6, "price": 30}]
+    p["stemming_material"] = "AGG"
+    m = _m(doc)
+    vol = p["stemming"] * 1.25 * (p["hole_diameter"] / 1000) ** 2 * math.pi / 4
+    assert math.isclose(_v(m, "BlastPattern", "stemming_cost_per_hole", "BP-FR"), vol * 1.6 * 30, rel_tol=1e-9)
+
+
+def test_redrill_adds_machine_time_only():
+    m = _m(sample_project())
+    p = "BP-FR"  # 3% redrill
+    want = _v(m, "BlastPattern", "machine_cost_per_metre", p) + _v(m, "BlastPattern", "string_cost_per_metre", p) / 1.03
+    assert math.isclose(_v(m, "BlastPattern", "drill_cost_per_metre", p), want, rel_tol=1e-9)
 
 
 def test_second_drill_takes_its_share_of_hours():
