@@ -102,6 +102,8 @@ export interface FieldInfo {
   option_label_field?: string | null
   suggestions?: string[] | null
   help?: string
+  /** Where the field lives in the legacy spreadsheet, when known. */
+  sheet?: string | null
   used_by?: string[]
   rule: string | null
   source: string | null

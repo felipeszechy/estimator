@@ -6,7 +6,7 @@
 // One row per schedule item (a block: bench, material, weathering...). The schedule moves the physical base
 // to the time base and back. Every value is read from the same tables as the Database view, and a change typed
 // here recalculates everything.
-import { BarChart3, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Filter, Sigma, X } from 'lucide-react'
+import { BarChart3, Bookmark, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Filter, Sigma, Trash2, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKey, ReactNode } from 'react'
 import { api } from '../api'
@@ -20,6 +20,8 @@ import { QuickChart } from '../components/QuickChart'
 import { usePrompt } from '../components/ui'
 import { num, smart, unitLabel } from '../format'
 import { keep, useApp, useKept, useKeptScroll } from '../state'
+import type { MvView } from '../components/views'
+import { APPLY_VIEW, VIEWS_CHANGED, listViews, openView, saveViews } from '../components/views'
 import type { Field, FleetTime, Row } from '../components/mvdata'
 import { clearKeys, decode, rowKey, useMvData } from '../components/mvdata'
 
@@ -142,6 +144,9 @@ const allNodes = (nodes: GroupNode[]): GroupNode[] => nodes.flatMap((n) => [n, .
 /** Filter key for a list of items picked elsewhere, such as the blocks a check reports. */
 export const ITEMS = '__items'
 
+/** The areas of the Model View, for the search (Ctrl+K). */
+export const MV_AREAS = AREAS.map((a) => ({ id: a.id, label: a.label }))
+
 export function presetModelView(areaId: string, filters: Record<string, string[]>) {
   const a = AREAS.find((x) => x.id === areaId) ?? AREAS[0]
   keep('mv.area', a.id); keep('mv.measure', a.measure); keep('mv.inputs', a.inputs); keep('mv.calcs', a.calcs); keep('mv.time', a.time)
@@ -169,6 +174,16 @@ export function ModelView() {
   const groupBy = Array.isArray(groupBy0) ? groupBy0 : []
   const pickArea = (a: Area) => { setArea(a.id); setMeasure(a.measure); setInputs(a.inputs); setCalcs(a.calcs); setTime(a.time); setGroupBy(a.groupBy); setCollapsed(new Set()) }
   const [collapsed, setCollapsed] = useKept<Set<string>>('mv.collapsed', new Set())
+  // A saved view picked from the search (Ctrl+K) while this page is open.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const v = (e as CustomEvent<MvView>).detail
+      setArea(v.area); setMeasure(v.measure); setInputs(v.inputs); setCalcs(v.calcs); setTime(v.time); setByFleet(v.byFleet)
+      setFilters(v.filters); setFind(v.find); setGroupBy(v.levels); setHideEmpty(v.hideEmpty); setCollapsed(new Set())
+    }
+    window.addEventListener(APPLY_VIEW, on)
+    return () => window.removeEventListener(APPLY_VIEW, on)
+  })
   const [range, setRange] = useKept<[number, number] | null>('mv.range', null)
   // The cell in focus: its item row and its period column light up across the whole grid, the time-based rows included.
   const [focus, setFocus] = useKept<{ row: string | null; col: number | null }>('mv.focus', { row: null, col: null })
@@ -846,6 +861,9 @@ export function ModelView() {
         })}
         {!!filters[ITEMS]?.length && <span className="chip on" title="Only the blocks picked on the Checks page; click to show every block" onClick={() => setFilters({ ...filters, [ITEMS]: [] })}>Picked blocks: {filters[ITEMS].length} <X size={11} /></span>}
         {nFilters > 0 && <button className="btn small" onClick={() => { setFilters({}); setFind('') }}><X size={12} />Clear</button>}
+        <ViewsMenu project={session?.project?.path} current={() => ({ name: '', area, measure, inputs, calcs, time, byFleet,
+          filters: Object.fromEntries(Object.entries(filters).filter(([k, v]) => k !== ITEMS && v.length)), find, levels: groupBy, hideEmpty })}
+          ask={async () => (await prompt.ask('Save this view', [{ name: 'name', label: 'Name', required: true }]))?.name?.trim() ?? ''} />
         <span className="grow" />
         {stats && <span className="selstat" title={`Of the numbers in the ${stats.n} selected cells: ${stats.count} numbers, min ${smart(stats.min)}, max ${smart(stats.max)}. Esc clears the selection.`}>{stats.n} cells · Σ {smart(stats.sum)} · avg {smart(stats.avg)}</span>}
         {!ro && <button className="btn small" title="Change every typed cell of the selection at once: set a value, add, scale or add a percentage. Select cells first (drag, Shift+click, a heading, Ctrl+A); typing a value and Ctrl+Enter also fills the selection." onClick={() => void apply()}><Sigma size={13} />Change…</button>}
@@ -1034,5 +1052,38 @@ export function ModelView() {
       )}
       {prompt.node}
     </div>
+  )
+}
+
+// Saved views: the area, columns, filters and grouping kept by name, one click to come back to.
+function ViewsMenu({ project, current, ask }: { project?: string; current: () => MvView; ask: () => Promise<string> }) {
+  const [views, setViews] = useState(() => listViews(project))
+  useEffect(() => {
+    const on = () => setViews(listViews(project))
+    on()
+    window.addEventListener(VIEWS_CHANGED, on)
+    return () => window.removeEventListener(VIEWS_CHANGED, on)
+  }, [project])
+  if (!project) return null
+  const close = (e: { currentTarget: Element }) => e.currentTarget.closest('details')?.removeAttribute('open')
+  const save = async () => {
+    const name = await ask()
+    if (!name) return
+    saveViews(project, [...views.filter((v) => v.name !== name), { ...current(), name }].sort((a, b) => a.name.localeCompare(b.name)))
+  }
+  return (
+    <details className="fmenu">
+      <summary title="Saved views: this area with its columns, filters and grouping, kept by name. Also found with Ctrl+K."><Bookmark size={12} />Views{views.length ? ` (${views.length})` : ''}<ChevronDown size={12} /></summary>
+      <div className="fmenu-list" style={{ minWidth: 220 }}>
+        <button className="btn small" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={(e) => { close(e); void save() }}>Save this view…</button>
+        {views.map((v) => (
+          <div key={v.name} className="row" style={{ gap: 4, marginTop: 4 }}>
+            <button className="btn small" style={{ flex: 1, justifyContent: 'flex-start' }} title="Open this view" onClick={(e) => { close(e); openView(v) }}>{v.name}</button>
+            <button className="btn small icon" title="Delete this view" onClick={() => saveViews(project, views.filter((x) => x.name !== v.name))}><Trash2 size={12} /></button>
+          </div>
+        ))}
+        {!views.length && <div className="faint small" style={{ padding: 4 }}>No saved views yet.</div>}
+      </div>
+    </details>
   )
 }

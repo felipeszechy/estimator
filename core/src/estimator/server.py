@@ -30,7 +30,7 @@ from .checks import can_issue, run_checks, verify_in_background
 from .compare import compare
 from .domain.project import CROSS, rule_count
 from .engine.runtime import CellError, OverrideError
-from .fieldhelp import describe, used_by
+from .fieldhelp import describe, sheet_name, used_by
 from .filedialog import application_folder
 from .filedialog import available as dialog_available
 from .filedialog import choose as choose_file
@@ -475,6 +475,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                                "option_label_field": _label_field(m, f),
                                "suggestions": _suggestions(m, f),
                                "help": describe(name, f),
+                               "sheet": sheet_name(name, f.name),
                                "used_by": sorted({label_of(e, x) for e, x in readers.get((name, f.name), [])})[:12],
                                "rule": cr.rule.text if cr else None,
                                "source": cr.rule.source if cr else None})

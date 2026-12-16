@@ -15,7 +15,7 @@ export function fieldTip(f: FieldInfo | undefined, currency = 'AUD'): Record<str
   const out: Record<string, string> = {
     'data-tip': f.help ?? '',
     'data-tip-title': f.label,
-    'data-tip-meta': [kind, unit].filter(Boolean).join(' · '),
+    'data-tip-meta': [kind, unit, f.sheet ? `Spreadsheet: ${f.sheet}` : ''].filter(Boolean).join(' · '),
   }
   if (f.kind === 'calc' && f.rule) out['data-tip-rule'] = f.rule.split('=').slice(1).join('=').trim()
   if (f.used_by?.length) out['data-tip-used'] = f.used_by.join(', ')

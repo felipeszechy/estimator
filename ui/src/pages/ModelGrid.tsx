@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Calculator, Columns3, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload } from 'lucide-react'
+import { ArrowLeft, Calculator, Columns3, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, Undo2, Upload, Network } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
@@ -575,6 +575,7 @@ export function ModelGrid() {
               </>
             )}
             <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} /></button>
+            <button className="btn small" onClick={() => window.dispatchEvent(new Event('estimator:open-map'))} title="Model map: every table and what it refers to; click a table to open it"><Network size={14} /></button>
           </div>
           <div className="fbar">
             {(crumbs.length > 0 || canBack) && (

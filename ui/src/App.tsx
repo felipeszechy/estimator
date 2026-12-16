@@ -1,4 +1,4 @@
-import { BarChart3, ChevronsLeft, ChevronsRight, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
+import { BarChart3, Search, ChevronsLeft, ChevronsRight, Redo2, Undo2, Bomb, CalendarRange, Layers, Settings2, ClipboardCheck, DollarSign, GitCompare, History, LayoutDashboard, Mountain, Table2, Truck, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
@@ -18,7 +18,11 @@ import { Settings } from './pages/Settings'
 import { Schedules } from './pages/Schedules'
 import { ModelView } from './pages/ModelView'
 import { TipLayer } from './components/Tips'
+import { Palette } from './components/Palette'
 import { DrillBlast } from './pages/DrillBlast'
+
+// Simple mode keeps the menu to the pages for building and reading an estimate; the rest stay one Ctrl+K away.
+const ADVANCED = new Set<Page>(['grid', 'sensitivity', 'audit'])
 
 const PAGES: { id: Page; label: string; icon: ReactNode; group: string }[] = [
   { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={17} />, group: 'Estimate' },
@@ -41,6 +45,8 @@ export function App() {
   const waiting = useRef<boolean | null>(null)
   // The menu folds to icons to give the pages the width; remembered between sessions.
   const [folded, setFolded] = useState(() => localStorage.getItem('estimator.nav') === 'folded')
+  const [simple, setSimple] = useState(() => localStorage.getItem('estimator.simple') === '1')
+  const toggleSimple = () => setSimple((v) => { localStorage.setItem('estimator.simple', v ? '0' : '1'); return !v })
   const fold = () => setFolded((f) => { localStorage.setItem('estimator.nav', f ? 'open' : 'folded'); return !f })
   const undo = useCallback((redo: boolean) => {
     const label = redo ? summary?.history?.redo : summary?.history?.undo
@@ -81,11 +87,12 @@ export function App() {
   return (
     <div className="shell">
       <TipLayer />
+      <Palette pages={PAGES} />
       <nav className={'nav' + (folded ? ' folded' : '')} aria-label="Main">
         <div className="brand"><Mountain size={22} color="#F59E0B" /><span>Estimator</span>
           <button className="fold" onClick={fold} title={folded ? 'Show the menu names' : 'Fold the menu to icons, to give the page more width'}>{folded ? <ChevronsRight size={15} /> : <ChevronsLeft size={15} />}</button>
         </div>
-        {PAGES.map((x) => {
+        {PAGES.filter((x) => !simple || !ADVANCED.has(x.id) || page === x.id).map((x) => {
           const head = x.group !== lastGroup ? <><div className="section">{x.group}</div>{lastGroup && <div className="section-line" />}</> : null
           lastGroup = x.group
           return (
@@ -102,6 +109,8 @@ export function App() {
           <b>{p.versions} {p.versions === 1 ? 'version' : 'versions'} saved</b>
           <div>{p.read_only ? 'Open read-only' : `Open by ${p.author}`}</div>
           <div style={{ opacity: 0.7 }}>Estimator {session.app_version} · {session.rules} rules</div>
+          <label className="simple-toggle" title="Simple mode hides Database, Sensitivity and Audit Trail from the menu; Ctrl+K still opens them">
+            <input type="checkbox" checked={simple} onChange={toggleSimple} /> Simple menu</label>
         </div>
       </nav>
       <div className="main">
@@ -115,6 +124,7 @@ export function App() {
               onClick={() => go('settings')}>{p.safety.conflicts.length} conflicted {p.safety.conflicts.length === 1 ? 'copy' : 'copies'}</span>
           )}
           <span className="spacer" />
+          <button className="btn small search-btn" title="Search pages, tables, fields (also by spreadsheet name), blocks, saved views and commands. Press ? for every shortcut." onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true }))}><Search size={13} />Search<kbd>Ctrl K</kbd></button>
           <span className="row small muted" title="Every value shown reflects every input and override">
             <span className={'status-dot' + (busy || !current ? ' busy' : '')} />
             {busy ? 'Recalculating' : current ? 'All values current' : 'Recalculating'}
