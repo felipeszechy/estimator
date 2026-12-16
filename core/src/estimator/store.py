@@ -596,6 +596,61 @@ class Project:
                     "Schedule: {n} {cells}")
         return {"added": len(add), "changed": len(values), "removed": len(remove)}
 
+    def split_by_design(self, block: str, parts: list[tuple[str, float]], reason: str = "") -> list[str]:
+        """Blast one block with several designs, as the spreadsheet's design shares (BD1%..BD3%): the block keeps
+        the first design and its share; each other design gets a block of its own ("block~design") with the same
+        physicals and its share of the schedule, the block model volume and the pre-split wall. Every figure
+        that depends on the design (holes, explosive, drill hours by pattern and period) is then exact.
+        One step to undo."""
+        self._writable()
+        m = self.model
+        if block not in m.tables["Block"].index:
+            raise ProjectError(f"No block '{block}'")
+        patterns = m.tables["BlastPattern"].index
+        parts = [(str(p).strip(), float(sh)) for p, sh in parts if str(p).strip() and float(sh) > 0]
+        bad = [p for p, _ in parts if p not in patterns]
+        if bad:
+            raise ProjectError(f"No blast pattern '{bad[0]}'")
+        if len(parts) < 2 or len({p for p, _ in parts}) != len(parts):
+            raise ProjectError("Give at least two different designs, each with its share")
+        total = sum(sh for _, sh in parts)
+        parts = [(p, sh / total) for p, sh in parts]
+        row = self._row("Block", block)
+        taken = set(m.tables["Block"].index)
+        pos = self.db.execute("SELECT position FROM row WHERE entity='Block' AND key=?", (block,)).fetchone()[0]
+        scaled = ("source_volume", "presplit_area")
+        bq = m.tables["BlockQuantity"]
+        mine = [bq.keys[i] for i in np.nonzero(np.asarray(bq.refs["block"]) == m.tables["Block"].index[block])[0]]
+        sched = {k: json.loads(d) for k, d in self._rows_in("key, data", "BlockQuantity", mine)}
+        made = []
+        with self.undo_group(f"Split {block} by blast design"):
+            first, share0 = parts[0]
+            changes = [("Block", block, "blast_pattern", first)] + \
+                [("Block", block, f, row[f] * share0) for f in scaled if isinstance(row.get(f), (int, float))]
+            self.set_values(changes, reason)
+            add = []
+            for j, (pat, sh) in enumerate(parts[1:], start=1):
+                key = f"{block}~{pat}"
+                n = 1
+                while key in taken:
+                    n += 1
+                    key = f"{block}~{pat}~{n}"
+                taken.add(key)
+                new = {**row, "key": key, "blast_pattern": pat}
+                for f in scaled:
+                    if isinstance(row.get(f), (int, float)):
+                        new[f] = row[f] * sh
+                self.add_row("Block", new, reason, position=pos + j)
+                made.append(key)
+                for k, d in sched.items():
+                    if isinstance(d.get("volume"), (int, float)):
+                        add.append({**d, "key": f"{k}~{pat}" if f"{k}~{pat}" not in bq.index else f"{k}~{key}",
+                                    "block": key, "volume": d["volume"] * sh})
+            values = [(k, "volume", d["volume"] * share0, d["volume"]) for k, d in sched.items()
+                      if isinstance(d.get("volume"), (int, float))]
+            self._patch("BlockQuantity", add, [], values, reason, "Schedule: {n} {cells}")
+        return made
+
     def _patch(self, entity: str, add: list[dict], remove: list[str], values: list[tuple], reason: str,
                label: str) -> None:
         """Add, take out and change rows of a table nothing points to, in the file and in the model, without

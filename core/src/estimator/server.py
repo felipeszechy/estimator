@@ -121,6 +121,17 @@ class ScheduleIn(BaseModel):
     reason: str = ""
 
 
+class DesignShare(BaseModel):
+    pattern: str
+    share: float
+
+
+class SplitByDesignIn(BaseModel):
+    block: str
+    parts: list[DesignShare]
+    reason: str = ""
+
+
 class RowsDeleteIn(BaseModel):
     entity: str
     keys: list[str]
@@ -662,6 +673,17 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         t0 = time.perf_counter()
         done = p.set_schedule([(c.block, c.period, c.volume, c.fleet) for c in body.changes], body.reason)
         return {**_after_change(p, t0), "schedule": done}
+
+    @app.post("/api/blocks/split-by-design")
+    def split_by_design(body: SplitByDesignIn, s: State = Depends(auth)):
+        """Blast a block with several designs: the block keeps the first, each other design gets a block of its own."""
+        p = s.require()
+        t0 = time.perf_counter()
+        try:
+            made = p.split_by_design(body.block, [(x.pattern, x.share) for x in body.parts], body.reason)
+        except ProjectError as e:
+            raise HTTPException(400, str(e)) from e
+        return {**_after_change(p, t0), "blocks": made}
 
     @app.post("/api/schedule/import")
     def import_client_schedule(body: ClientScheduleIn, s: State = Depends(auth)):

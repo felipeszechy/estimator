@@ -677,8 +677,29 @@ export function ModelView() {
     const s0 = firstSplit()
     items.push({ label: `Chart all items shown by period${s0 ? `, split by ${levelName(s0)}` : ''}`, run: () => openSched(`${m.label}${nFilters ? ': items shown' : ''}`, view.rows, s0) })
     if (s0 !== 'fleet' && usedAttrs.some((a) => a.name === 'fleet')) items.push({ label: 'Chart all items shown by period, split by Fleet', run: () => openSched(`${m.label} by fleet`, view.rows, 'fleet') })
+    if (r && !ro) items.push({ label: `Blast ${r.block} with several designs…`, run: () => void splitByDesign(r.block) })
     return items
   }
+  // A block blasted with several designs (the spreadsheet's BD1%..BD3%): it keeps the first design and its share,
+  // and each other design gets a block of its own with its share of the schedule.
+  const splitByDesign = async (block: string) => {
+    const now = r0Pattern(block)
+    const opts = fieldInfo('Block', 'blast_pattern')?.options ?? []
+    const v = await prompt.ask(`Blast ${block} with several designs`, [
+      { name: 'p1', label: `Design 1 (the block keeps it) · designs: ${opts.join(', ')}`, value: now, required: true },
+      { name: 's1', label: 'Share of design 1, %', value: '50', required: true },
+      { name: 'p2', label: 'Design 2', required: true },
+      { name: 's2', label: 'Share of design 2, %', value: '50', required: true },
+      { name: 'p3', label: 'Design 3 (optional)' },
+      { name: 's3', label: 'Share of design 3, %' },
+    ])
+    if (!v) return
+    const parts = [1, 2, 3].map((i) => ({ pattern: (v[`p${i}`] ?? '').trim(), share: Number((v[`s${i}`] ?? '').replace(',', '.')) }))
+      .filter((x) => x.pattern && x.share > 0)
+    await mutate(() => api.post('/api/blocks/split-by-design', { block, parts, reason: 'Model View: several blast designs' }),
+      `${block} blasted with ${parts.length} designs: ${parts.map((x) => `${x.pattern} ${x.share}%`).join(', ')}`)
+  }
+  const r0Pattern = (block: string) => data.rows.find((x) => x.key === block)?.attrs.blast_pattern ?? ''
   const fieldMenu = (col: string, group: GroupNode | null) => {
     const f = colOf(col)
     if (!f) return []

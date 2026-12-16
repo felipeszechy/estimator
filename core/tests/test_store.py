@@ -366,3 +366,33 @@ def test_file_safety_copies_lock_and_revert(tmp_path, monkeypatch):
     p.close()
     safety.take_backup(path)
     assert len(safety.list_backups(path)) >= 2
+
+
+def test_a_block_blasted_with_several_designs_is_split_by_share(tmp_path):
+    from estimator.demo import demo_document
+    p = Project.create(tmp_path / "s.estimator", demo_document())
+    m = p.model
+    blk = m.tables["Block"]
+    i = next(j for j in range(blk.n) if m.column("Block", "blasted_volume")[0][j] > 0)
+    key = blk.keys[i]
+    pats = m.tables["BlastPattern"].keys
+    a = blk.ref_keys["blast_pattern"][i]
+    b = next(x for x in pats if x != a)
+    vol = float(m.column("Block", "volume")[0][i])
+    holes_a = float(m.column("Block", "drill_holes")[0][i])
+    total0 = float(m.column("Totals", "total_cost")[0][0])
+    made = p.split_by_design(key, [(a, 70), (b, 30)])
+    m = p.model
+    blk = m.tables["Block"]
+    j = blk.index[made[0]]
+    assert blk.ref_keys["blast_pattern"][j] == b and blk.ref_keys["blast_pattern"][blk.index[key]] == a
+    v = m.column("Block", "volume")[0]
+    assert abs(v[blk.index[key]] - 0.7 * vol) < 1e-6 * vol and abs(v[j] - 0.3 * vol) < 1e-6 * vol
+    assert abs(m.column("Block", "drill_holes")[0][blk.index[key]] - 0.7 * holes_a) < 1e-6 * max(1, holes_a)
+    # The model in memory is the one the file gives, and one undo puts everything back.
+    _same_as_reloaded(p)
+    p.undo()
+    assert made[0] not in p.model.tables["Block"].index
+    assert abs(float(p.model.column("Totals", "total_cost")[0][0]) - total0) < 1e-6 * total0
+    _same_as_reloaded(p)
+    p.close()
