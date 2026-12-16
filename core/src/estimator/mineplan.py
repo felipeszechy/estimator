@@ -48,6 +48,38 @@ def _text(m: Model, entity: str, name: str) -> list[str]:
     return [""] * t.n
 
 
+def block_attribute(m: Model, name: str) -> list[str]:
+    """One attribute of every block (a level such as pit or bench, or its material's class), by block row."""
+    label_where = ATTRIBUTES.get(name)
+    if not label_where:
+        raise ValueError(f"No attribute '{name}'")
+    entity, fld = label_where[1].split(".")
+    vals = _text(m, entity, fld)
+    if entity == "Block":
+        return vals
+    mat = m.tables["Block"].refs.get("material")
+    if mat is None:
+        m._ensure_current()
+        mat = m.tables["Block"].refs["material"]
+    return [vals[j] if j >= 0 else "" for j in np.asarray(mat)]
+
+
+def rows_where(m: Model, entity: str, where: dict[str, list[str]]) -> np.ndarray:
+    """Rows of Block or BlockQuantity whose block has, for every attribute named, one of the values given."""
+    blocks = m.tables["Block"]
+    keep = np.ones(blocks.n, dtype=bool)
+    for name, values in where.items():
+        if values:
+            allowed = set(values)
+            keep &= np.fromiter((v in allowed for v in block_attribute(m, name)), dtype=bool, count=blocks.n)
+    if entity == "Block":
+        return keep
+    if entity == "BlockQuantity":
+        b = np.asarray(m.tables["BlockQuantity"].refs["block"])
+        return np.where(b >= 0, keep[np.clip(b, 0, None)], False)
+    raise ValueError(f"Only Block and Block Quantity drivers can be limited to some items, not {entity}")
+
+
 def _field(m: Model, entity: str, name: str) -> dict:
     f = m.schema[entity].fields[name]
     return {"field": name, "label": f.label or name.replace("_", " ").capitalize(), "unit": f.unit,

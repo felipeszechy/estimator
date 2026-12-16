@@ -162,6 +162,7 @@ class DriverIn(BaseModel):
     low: float = -10
     high: float = 10
     most_likely: float = 0
+    where: dict[str, list[str]] | None = None
 
 
 class SensitivityIn(BaseModel):
@@ -927,6 +928,18 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
                            for f, x in spec.fields.items() if x.kind == "input"],
                 "outputs": [{"entity": "Totals", "field": f, "label": x.label or humanise(f)}
                             for f, x in p.model.schema["Totals"].fields.items() if x.kind == "calc"]}
+
+    @app.get("/api/levels")
+    def levels(s: State = Depends(auth)):
+        """The attributes items can be narrowed by (levels first), each with the values the model uses."""
+        from .mineplan import ATTRIBUTES, LEVELS, block_attribute
+        m = s.require().model
+        out = []
+        for name, (label, _w) in ATTRIBUTES.items():
+            vals = sorted({v for v in block_attribute(m, name) if v})
+            if vals:
+                out.append({"name": name, "label": label, "level": name in LEVELS, "values": vals})
+        return {"attributes": out}
 
     @app.post("/api/sensitivity/tornado")
     def run_tornado(body: SensitivityIn, s: State = Depends(auth)):

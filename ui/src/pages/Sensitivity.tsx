@@ -2,11 +2,13 @@ import { Play, Square } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Chart } from '../components/Chart'
+import { PickMenu } from '../components/PickMenu'
 import { Card } from '../components/ui'
 import { money, num } from '../format'
 import { useApp, useData } from '../state'
 
-interface DriverDef { entity: string; field: string; label: string; key: string | null; low: number; high: number; most_likely: number }
+interface DriverDef { entity: string; field: string; label: string; key: string | null; low: number; high: number; most_likely: number; where?: Record<string, string[]> }
+interface Level { name: string; label: string; level: boolean; values: string[] }
 interface Meta { drivers: DriverDef[]; inputs: { entity: string; field: string; label: string }[]; outputs: { entity: string; field: string; label: string }[] }
 interface Bar { driver: string; low: number; high: number; swing: number; low_change: number; high_change: number }
 interface Tornado { base: number; bars: Bar[] }
@@ -20,6 +22,7 @@ export function Sensitivity() {
   const { session, revision, toast } = useApp()
   const cur = session?.project?.currency ?? 'AUD'
   const meta = useData<Meta>('/api/sensitivity/drivers')
+  const levels = useData<{ attributes: Level[] }>('/api/levels')
   const [tab, setTab] = useState<Tab>('tornado')
   const [output, setOutput] = useState('sell_value')
   const [drivers, setDrivers] = useState<(DriverDef & { on: boolean })[]>([])
@@ -166,7 +169,7 @@ export function Sensitivity() {
               </div>
             )}
           </div>
-          <Card title="Drivers" hint="change applied to every row of the input">
+          <Card title="Drivers" hint="change applied to every row of the input, or only to the items picked under Items">
             <label className="field" style={{ marginBottom: 12 }}>Result
               <select className="input" value={output} onChange={(e) => setOutput(e.target.value)}>
                 {(meta.data?.outputs ?? []).map((o) => <option key={o.field} value={o.field}>{o.label}</option>)}
@@ -179,12 +182,20 @@ export function Sensitivity() {
               </div>
             )}
             <table className="t compact">
-              <thead><tr><th /><th>Driver</th><th className="num">Low %</th>{tab === 'mc' && <th className="num">Likely %</th>}<th className="num">High %</th></tr></thead>
+              <thead><tr><th /><th>Driver</th><th title="Move only the items of some pits, stages, benches, materials... (block and schedule drivers)">Items</th><th className="num">Low %</th>{tab === 'mc' && <th className="num">Likely %</th>}<th className="num">High %</th></tr></thead>
               <tbody>
                 {drivers.map((d, i) => (
-                  <tr key={d.entity + d.field + (d.key ?? '')}>
+                  <tr key={i}>
                     <td><input type="checkbox" checked={d.on} onChange={(e) => setDrivers(drivers.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} /></td>
                     <td className="small">{d.label}</td>
+                    <td className="small">{['Block', 'BlockQuantity'].includes(d.entity) && levels.data ? (() => {
+                      const w = d.where ?? {}
+                      const n = Object.values(w).filter((v) => v.length).length
+                      const text = n ? Object.entries(w).filter(([, v]) => v.length).map(([k, v]) => `${levels.data!.attributes.find((a) => a.name === k)?.label ?? k}: ${v.length === 1 ? v[0] : v.length}`).join('; ') : 'All'
+                      return <PickMenu filter on={n > 0} title="Move only the items with these attributes; nothing ticked moves every item" summary={<>{text}</>}
+                        groups={levels.data.attributes.map((a) => ({ label: a.label, chosen: w[a.name] ?? [], items: a.values.map((v) => ({ value: v, label: v })),
+                          set: (v: string[]) => setDrivers(drivers.map((x, j) => (j === i ? { ...x, where: { ...w, [a.name]: v } } : x))) }))} />
+                    })() : <span className="faint">all</span>}</td>
                     {(['low', ...(tab === 'mc' ? ['most_likely'] : []), 'high'] as ('low' | 'high' | 'most_likely')[]).map((k) => (
                       <td key={k} className="num"><input className="input" style={{ width: 58, padding: '3px 5px', textAlign: 'right' }} type="number" value={d[k]}
                         onChange={(e) => setDrivers(drivers.map((x, j) => (j === i ? { ...x, [k]: Number(e.target.value) } : x)))} /></td>

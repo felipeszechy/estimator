@@ -43,10 +43,15 @@ class Driver:
     low: float = -10.0                 # percent change at the low end
     high: float = 10.0                 # percent change at the high end
     most_likely: float = 0.0           # percent change most likely (Monte Carlo)
+    # Only the items with these attributes (levels such as pit, stage, bench, material), for Block and
+    # Block Quantity drivers: {"pit": ["North"]} moves the haul times of the North pit only.
+    where: dict[str, list[str]] | None = None
 
     @property
     def name(self) -> str:
-        return self.label or f"{self.entity}.{self.field}" + (f" [{self.key}]" if self.key else "")
+        scope = "; ".join(f"{k} {', '.join(v)}" for k, v in (self.where or {}).items() if v)
+        return (self.label or f"{self.entity}.{self.field}" + (f" [{self.key}]" if self.key else "")) + \
+            (f" ({scope})" if scope else "")
 
 
 @dataclass
@@ -78,18 +83,33 @@ def _copy(m: Model) -> _Run:
     return _Run(c)
 
 
+def _scope(m: Model, d: Driver) -> np.ndarray:
+    from .mineplan import rows_where
+    cache = m.__dict__.setdefault("_scope_cache", {})
+    key = (d.entity, tuple(sorted((k, tuple(v)) for k, v in (d.where or {}).items())))
+    if key not in cache:
+        cache[key] = rows_where(m, d.entity, d.where or {})
+    return cache[key]
+
+
 def _apply(r: _Run, drivers: list[Driver], factors: list[float]) -> None:
+    # Two drivers on the same input (haul times of two pits) apply one after the other.
+    done: set[tuple[str, str]] = set()
     for d, fac in zip(drivers, factors, strict=True):
         k = (d.entity, d.field)
         t = r.m.tables[d.entity]
         if k not in r.base:
             r.base[k] = t.numbers[d.field].copy()
-        col = r.base[k].copy()
-        if d.key is None:
-            col *= fac
-        else:
+        col = r.base[k].copy() if (d.entity, d.field) not in done else t.numbers[d.field].copy()
+        if d.key is not None:
             col[t.index[d.key]] *= fac
+        elif d.where and any(d.where.values()):
+            rows = _scope(r.m, d)
+            col[rows] *= fac
+        else:
+            col *= fac
         t.numbers[d.field][:] = col
+        done.add((d.entity, d.field))
         r.m._mark(k)
 
 
@@ -105,6 +125,11 @@ def _check(m: Model, drivers: list[Driver], output: tuple[str, str]) -> None:
             raise ValueError(f"{d.entity}.{d.field} is not an input")
         if d.key is not None and d.key not in m.tables[d.entity].index:
             raise ValueError(f"{d.entity} has no row '{d.key}'")
+        if d.where and any(d.where.values()):
+            if d.entity not in ("Block", "BlockQuantity"):
+                raise ValueError(f"Only Block and Block Quantity drivers can be limited to some items, not {d.entity}")
+            if not _scope(m, d).any():
+                raise ValueError(f"No item matches {d.name}")
     if output[1] not in m.schema[output[0]].fields:
         raise ValueError(f"{output[0]} has no field '{output[1]}'")
 

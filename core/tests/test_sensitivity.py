@@ -46,3 +46,19 @@ def test_bad_driver_is_refused():
     m = load_sample()
     with pytest.raises(ValueError):
         tornado(m, [Driver("Totals", "total_cost")])
+
+
+def test_a_driver_can_move_only_the_items_of_one_level():
+    from estimator.mineplan import block_attribute
+    from estimator.sample import sample_project
+    from estimator.sensitivity import Driver, tornado
+    from estimator.store import model_from_document
+    m = model_from_document(sample_project())
+    pits = sorted({p for p in block_attribute(m, "pit") if p})
+    assert len(pits) >= 2
+    every = tornado(m, [Driver("Block", "loaded_travel_time", "Haul")])["bars"][0]
+    one = tornado(m, [Driver("Block", "loaded_travel_time", "Haul", where={"pit": [pits[0]]})])["bars"][0]
+    assert 0 < abs(one["swing"]) < abs(every["swing"])
+    assert pits[0] in one["driver"]
+    rest = tornado(m, [Driver("Block", "loaded_travel_time", "Haul", where={"pit": pits[1:]})])["bars"][0]
+    assert abs(one["swing"] + rest["swing"] - every["swing"]) < 0.05 * abs(every["swing"])
