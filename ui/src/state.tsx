@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, ApiError } from './api'
+import { money } from './format'
 import type { Session, Summary } from './api'
 
 export type Page = 'settings' | 'overview' | 'grid' | 'mineplan' | 'drillblast' | 'fleets' | 'rates' | 'schedules' | 'checks' | 'versions' | 'sensitivity' | 'audit'
@@ -34,10 +35,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [page, setPage] = useState<Page>('overview')
+  // The page last used opens again next time.
+  const [page, setPage] = useState<Page>(() => (localStorage.getItem('estimator.page') as Page | null) ?? 'overview')
   const [target, setTarget] = useState<Target | null>(null)
   const [toastMsg, setToast] = useState<{ msg: string; bad: boolean } | null>(null)
   const timer = useRef<number | undefined>(undefined)
+  const last = useRef<Summary | null>(null)
+  last.current = summary
 
   const toast = useCallback((msg: string, bad = false) => {
     setToast({ msg, bad })
@@ -59,13 +63,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const mutate = useCallback(async <T extends object>(fn: () => Promise<T>, okMessage?: string) => {
     setBusy(true)
     try {
+      const before = last.current?.totals
       const r = await fn()
-      if ('totals' in r && 'checks' in r) setSummary(r as unknown as Summary)
-      else setSummary(await api.get<Summary>('/api/summary').catch(() => null))
+      const after = 'totals' in r && 'checks' in r ? (r as unknown as Summary) : await api.get<Summary>('/api/summary').catch(() => null)
+      setSummary(after)
       const s = await api.get<Session>('/api/session')
       setSession(s)
       setRevision((v) => v + 1)
-      if (okMessage) toast(okMessage)
+      // Say what the change did to the price, so its effect is seen without looking for it.
+      if (okMessage) toast(okMessage + effect(before, after?.totals, s.project?.currency ?? 'AUD'))
       return r
     } catch (e) {
       toast(e instanceof ApiError ? e.message : String(e), true)
@@ -77,6 +83,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const go = useCallback((p: Page, t?: Target) => {
     setPage(p)
+    localStorage.setItem('estimator.page', p)
     setTarget(t ?? null)
   }, [])
 
@@ -134,4 +141,15 @@ export function useData<T>(path: string | null, extra: unknown[] = []): { data: 
   }, [path, revision, n, ...extra])
   const data = path !== null && got?.path === path ? got.data : null
   return { data, error: path ? error : null, loading, reload: () => setN((x) => x + 1) }
+}
+
+/** ' · Sell +AUD 0.31 m (+0.27%)' when a change moved the sell value; nothing when it did not. */
+function effect(before: Record<string, number | null> | undefined, after: Record<string, number | null> | undefined, cur: string): string {
+  const a = before?.sell_value
+  const b = after?.sell_value
+  if (typeof a !== 'number' || typeof b !== 'number') return ''
+  const d = b - a
+  if (Math.abs(d) < 0.5) return ' · sell value unchanged'
+  const pct = a ? ` (${d > 0 ? '+' : ''}${((d / a) * 100).toFixed(2)}%)` : ''
+  return ` · sell ${d > 0 ? '+' : '−'}${money(Math.abs(d), cur, true)}${pct}, now ${money(b, cur, true)}`
 }

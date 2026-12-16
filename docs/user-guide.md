@@ -11,6 +11,10 @@ Estimator prices open-pit mining work (load and haul, drill and blast, labour, o
 
 On the start page you can open a project, create an empty project or create the **Granite Ridge** sample, which has invented data for exploring every feature. A file name without a folder is saved in `Documents\Estimator`.
 
+A new project's Overview lists the steps to set it up, in order: project and calendar, equipment and labour, materials, fleets, drill and blast, blocks, schedule and overheads. Each step shows how many rows it has and opens where it is entered; the list goes once every step has data.
+
+After every change a message says what it did to the price, for example *sell +AUD 0.31 m (+0.27%), now AUD 114.22 m*. Esc closes any window without saving. Estimator opens maximised, on the screen used last.
+
 ## Projects and the shared folder
 
 A project is one `.estimator` file. Keep it in the company's shared folder. When someone opens a project, Estimator writes a small `.lock` file next to it; anyone else who opens it then gets a message saying who has it open, and can open it read-only. A lock older than twelve hours, or left by a closed session on the same computer, is ignored.
@@ -93,7 +97,7 @@ Generated tables (Labour by Period, Equipment by Period, Fleet by Period and the
 
 ## Screen space
 
-Every screen is laid out to show as many values as fit. The **«** arrow beside the Estimator name folds the menu to icons (hover an icon for its name); **»** opens it again. In the Database view the list of tables folds away the same way, and the auditor on the right folds to a thin strip with its arrow. Each choice is remembered the next time Estimator opens.
+Every screen is laid out to show as many values as fit. The **«** arrow beside the Estimator name folds the menu to icons (hover an icon for its name); **»** opens it again. In the Database view the list of tables folds away the same way, and the auditor on the right folds to a thin strip with its arrow. Each choice is remembered the next time Estimator opens. The auditor starts folded: open it with its arrow when you want to trace a value.
 
 ## Model View
 
@@ -106,10 +110,19 @@ The Model View lays the estimate out in one grid, as the engineer reads it, usin
 
 Two slim bars sit above the grid; the grid takes the rest of the window, with its scroll bars always at the window's edge.
 
-- **First bar.** The **areas**, **Overview**, **Load & Haul**, **Drill & Blast**, **Equipment**, **People** and **Cost**, choose what the grid shows: each sets the schedule measure, the grouping, the item physicals, the calculations and the time-based rows that matter for it. Every one of them can still be changed with **Schedule in**, **Group by**, **Periods** and **Columns** (item physicals, physical calculations and time-based rows, ticked in one list). The copy button puts the grid and the time-based rows on the clipboard to paste into Excel.
-- **Second bar.** **Filters** narrow the items by any attribute (tick one or more values) or by key. **Schedule**, **Physicals** and **Calculations** at its right end scroll the grid to that band. Groups have subtotals and collapse with a click.
-- Click a cell to light up its item and its period, down through the time-based rows. Scheduled volume and item physicals (white) are typed in place: a new volume schedules the item in that period, 0 or blank takes it out. Double-click any cell to open it in the Database view.
-- **Auditor.** The panel on the right explains the cell clicked last: its value, how it is calculated (click any term to open it), what it feeds and the history of its row. The arrow at its top folds it away to a thin strip, giving the grid the whole width; the arrow on the strip opens it again. It opens or stays folded the same way in the Database view.
+- **First bar.** The **areas**, **Overview**, **Load & Haul**, **Drill & Blast**, **Equipment**, **People** and **Cost**, choose what the grid shows: each sets the schedule measure, the grouping, the item physicals, the calculations and the time-based rows that matter for it. **Find** narrows the items by key, and **Filters** by any attribute (tick one or more values); each filter in use shows as a chip that removes it with a click. **Import schedule** reads the client's schedule (below), and the copy button puts the grid and the time-based rows on the clipboard to paste into Excel.
+- **Second bar.** **Schedule in**, **Group by**, **Periods**, **Columns** (item physicals, physical calculations and time-based rows, ticked in one list) and **Hide empty rows**; **Schedule**, **Physicals** and **Calculations** at its right end scroll the grid to that band. Groups have subtotals and collapse with a click.
+- **Typing works as in Excel.** Click a cell to select it: its item and its period light up, down through the time-based rows. Arrows, Tab and Enter move; typing replaces the value; F2 or a double-click edits it; Delete clears it; Ctrl+C copies a cell and Ctrl+V pastes a block copied from Excel, starting at the selected cell. Scheduled volume and item physicals (white) are typed; a new volume schedules the item in that period, 0 or blank takes it out. A paste is one step for Ctrl+Z. Double-click a calculated cell to open it in the Database view.
+- **Auditor.** The panel on the right explains the cell selected: its value, how it is calculated (click any term to open it), what it feeds and the history of its row. The arrow at its top folds it away to a thin strip, giving the grid the whole width; the arrow on the strip opens it again. It opens or stays folded the same way in the Database view.
+
+### Importing the client's schedule
+
+**Import schedule** (in the Model View, or in the Database view on Block Quantity) reads the schedule as clients send it: one row per item, the periods across.
+
+- The periods are found in a header row anywhere in the first 30 rows: dates, or labels such as *Jan 2026*, *Jan-26*, *Q1 2028* or *P5*, matched to the project calendar.
+- The items are matched to blocks by the column that holds the block keys; other columns (pit, weathering, totals) are left out and listed. Items that match no block are listed too: add them as blocks first.
+- Quantities can be in bank cubic metres, wet tonnes or dry tonnes; tonnes become volume with the density of each block's material.
+- **Replace** makes the schedule exactly the file; **Only set** changes just the blocks and periods in it. The preview shows the volume before and after and how many cells change; the import is one step for Ctrl+Z and every cell is on the audit trail.
 
 ## Drill and Blast
 

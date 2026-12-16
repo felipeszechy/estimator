@@ -249,3 +249,69 @@ def test_mine_plan_time_rows_can_be_chosen(client):
     assert [t["field"] for t in plan["time_based"]] == ["drill_metres", "explosive_mass"]
     assert any(f["field"] == "fuel_litres" for f in plan["available_time_fields"])
     assert len(client.get("/api/mine-plan").json()["time_based"]) > 5
+
+
+def test_a_new_empty_project_has_no_errors(tmp_path):
+    # A project just created has nothing in it yet: its totals are zero, not errors that fail a blocking check.
+    c = TestClient(create_app(token=TOKEN, author="tester"))
+    c.headers.update({"x-estimator-token": TOKEN})
+    assert c.post("/api/project/new", json={"path": str(tmp_path / "blank"), "name": "Blank"}).status_code == 200
+    checks = {k["code"]: k for k in c.get("/api/checks").json()["checks"]}
+    assert checks["K02"]["passed"], checks["K02"]["detail"]
+    c.post("/api/project/close")
+
+
+def test_schedule_cells_are_set_in_one_step(client):
+    rows = client.get("/api/table/BlockQuantity?limit=5000").json()
+    first = rows["keys"][0]
+    blk, per = rows["columns"]["block"]["values"][0], rows["columns"]["period"]["values"][0]
+    before = client.get("/api/summary").json()["totals"]["volume"]
+    r = client.post("/api/schedule", json={"reason": "paste", "changes": [
+        {"block": blk, "period": per, "volume": 0},                  # takes it out
+        {"block": blk, "period": "P20", "volume": 1000},             # schedules it in a new period
+    ]})
+    assert r.status_code == 200, r.text
+    assert r.json()["schedule"] == {"added": 1, "changed": 0, "removed": 1}
+    keys = client.get("/api/table/BlockQuantity?limit=5000").json()["keys"]
+    assert first not in keys and f"{blk}|P20" in keys
+    assert client.post("/api/undo").status_code == 200
+    assert client.get("/api/summary").json()["totals"]["volume"] == before
+    bad = client.post("/api/schedule", json={"reason": "x", "changes": [{"block": "nope", "period": per, "volume": 1}]})
+    assert bad.status_code == 400 and "Nothing was changed" in bad.text
+
+
+def test_client_schedule_with_periods_across_is_imported(client):
+    import base64
+    import io
+    from datetime import datetime
+
+    from openpyxl import Workbook
+
+    # The client's layout: an item per row, the periods across as dates, quantities in wet tonnes, a total.
+    bq = client.get("/api/table/BlockQuantity?limit=5000").json()
+    cols = bq["columns"]
+    periods = client.get("/api/table/Period?limit=100").json()
+    starts = dict(zip(periods["keys"], periods["columns"]["start_date"]["values"], strict=True))
+    wet = dict(zip(bq["keys"], cols["wet_mass"]["values"], strict=True))
+    by = {}
+    for i, k in enumerate(bq["keys"]):
+        by.setdefault(cols["block"]["values"][i], {})[cols["period"]["values"][i]] = wet[k]
+    order = list(starts)
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Mine schedule revision C"])
+    ws.append(["Item", "Material", *[datetime.fromisoformat(starts[p]) for p in order], "Total"])
+    for b, q in by.items():
+        ws.append([b, "x", *[q.get(p) for p in order], sum(q.values())])
+    ws.append(["Total", "", *[None for _ in order], 0])
+    buf = io.BytesIO()
+    wb.save(buf)
+    body = {"filename": "rev C.xlsx", "content_base64": base64.b64encode(buf.getvalue()).decode(), "unit": "wmt", "mode": "replace"}
+    before = client.get("/api/summary").json()["totals"]["volume"]
+    pv = client.post("/api/schedule/import", json=body).json()
+    assert pv["header_row"] == 2 and pv["item_column"] == "Item" and len(pv["periods"]) == len(order)
+    assert pv["unmatched_items"] == [] and pv["other_columns"] == ["Material", "Total"]
+    assert abs(pv["volume"] - before) < 1
+    r = client.post("/api/schedule/import", json={**body, "preview": False})
+    assert r.status_code == 200, r.text
+    assert abs(client.get("/api/summary").json()["totals"]["volume"] - before) < 1

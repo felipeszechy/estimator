@@ -7,6 +7,7 @@ interface can never show a stale number: each change returns the new totals and 
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import math
 import secrets
@@ -20,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__
+from . import __version__, clientschedule
 from .checks import can_issue, run_checks
 from .compare import compare
 from .domain.project import CROSS, rule_count
@@ -88,6 +89,27 @@ class CellsIn(BaseModel):
 class RowIn(BaseModel):
     entity: str
     row: dict
+    reason: str = ""
+
+
+class ScheduleCell(BaseModel):
+    block: str
+    period: str
+    volume: float = 0
+
+
+class ClientScheduleIn(BaseModel):
+    filename: str
+    content_base64: str
+    unit: str = "bcm"
+    mode: str = "replace"
+    sheet: str | None = None
+    preview: bool = True
+    reason: str = ""
+
+
+class ScheduleIn(BaseModel):
+    changes: list[ScheduleCell]
     reason: str = ""
 
 
@@ -486,6 +508,34 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         t0 = time.perf_counter()
         n = p.set_values([(c.entity, c.key, c.field, c.value) for c in body.changes], body.reason)
         return {**_after_change(p, t0), "changed": n}
+
+    @app.post("/api/schedule")
+    def set_schedule(body: ScheduleIn, s: State = Depends(auth)):
+        p = s.require()
+        t0 = time.perf_counter()
+        done = p.set_schedule([(c.block, c.period, c.volume) for c in body.changes], body.reason)
+        return {**_after_change(p, t0), "schedule": done}
+
+    @app.post("/api/schedule/import")
+    def import_client_schedule(body: ClientScheduleIn, s: State = Depends(auth)):
+        """A client schedule with the periods across: preview what it matches, then apply it in one step."""
+        p = s.require()
+        content = base64.b64decode(body.content_base64)
+        try:
+            table = clientschedule.read_table(content, body.filename, body.sheet)
+            read = clientschedule.read_schedule(p.model, p.data(), table, body.unit)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        changes = clientschedule.schedule_changes(read["cells"], p.data().get("BlockQuantity", []), body.mode)
+        current = sum(float(r.get("volume") or 0) for r in p.data().get("BlockQuantity", []))
+        info = {k: v for k, v in read.items() if k != "cells"} | {
+            "sheets": clientschedule.sheets(content, body.filename), "cells": len(read["cells"]),
+            "changes": len(changes), "current_volume": current}
+        if body.preview:
+            return info
+        t0 = time.perf_counter()
+        done = p.set_schedule(changes, body.reason or f"Client schedule {body.filename}")
+        return {**_after_change(p, t0), "schedule": done, "import": info}
 
     @app.post("/api/undo")
     def undo(s: State = Depends(auth)):

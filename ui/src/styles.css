@@ -367,3 +367,12 @@ th[data-tip], th { cursor: help; }
 .mg-tables.folded { width: 30px; flex-basis: 30px; padding: 0; overflow: hidden; }
 .side-rail.left { border-left: 0; border-right: 1px solid var(--line); }
 .legend > span { white-space: nowrap; }
+.chip.on { font-family: inherit; background: var(--primary-soft); color: #1d4ed8; display: inline-flex; align-items: center; gap: 3px; }
+.mv-cols { max-width: min(90vw, 1100px); flex-wrap: wrap; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.step { all: unset; cursor: pointer; display: flex; gap: 8px; align-items: flex-start; padding: 7px 12px; font-size: 12.5px; border-bottom: 1px solid var(--line-2); color: var(--muted); }
+.step:hover { background: var(--primary-soft); }
+.step.done { color: #027a48; }
+.step b { color: var(--text); font-weight: 600; }
+.t.mv td.cur { outline: 2px solid var(--primary); outline-offset: -2px; }
+.mv-wrap:focus { outline: none; }

@@ -14,7 +14,8 @@ const KEY = 'estimator.auditor'
 
 /** Whether the auditor is open, remembered between pages and between sessions. */
 export function useAuditor(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => localStorage.getItem(KEY) !== 'closed')
+  // Folded until asked for: the grid gets the width, and the strip says what it would explain.
+  const [open, setOpen] = useState(() => localStorage.getItem(KEY) === 'open')
   const toggle = () => setOpen((o) => { localStorage.setItem(KEY, o ? 'closed' : 'open'); return !o })
   return [open, toggle]
 }

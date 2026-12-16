@@ -3,6 +3,7 @@ import { Calculator, ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { HaulageImport } from '../components/HaulageImport'
+import { ScheduleImport } from '../components/ScheduleImport'
 import { SidePanel, useAuditor } from '../components/AuditPanel'
 import { fieldTip } from '../components/Tips'
 import { api } from '../api'
@@ -508,6 +509,7 @@ export function ModelGrid() {
                 <button className="btn small" onClick={() => fileInput.current?.click()} title="Import rows from Excel or CSV"><Upload size={14} /></button>
                 <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv,.txt" style={{ display: 'none' }} onChange={(e) => void pickFile(e.target.files?.[0])} />
                 {entity === 'Block' && <HaulageImport compact />}
+                {entity === 'BlockQuantity' && <ScheduleImport compact />}
               </>
             )}
             <button className="btn small" onClick={() => api.download(`/api/export/table/${entity}.xlsx`, `${entity}.xlsx`)} title="Export this table to Excel"><Download size={14} /></button>

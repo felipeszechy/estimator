@@ -405,6 +405,69 @@ class Project:
                      [("add_row", entity, rows[k], pos.get(k), [o for o in all_ovs if o["key"] == k]) for k in keys])
         return len(keys)
 
+    def set_schedule(self, changes: list[tuple[str, str, float]], reason: str) -> dict:
+        """Set the scheduled volume of blocks by period, as typed or pasted in the Model View or read from a
+        client schedule: a new block and period adds a row, zero takes it out, anything else changes it.
+        Every cell is audited; one recalculation and one Ctrl+Z for all of them."""
+        self._writable()
+        data = self.data()
+        blocks = {r["key"] for r in data.get("Block", [])}
+        periods = {r["key"] for r in data.get("Period", [])}
+        before = data.get("BlockQuantity", [])
+        rows = [dict(r) for r in before]
+        where: dict[tuple[str, str], list[int]] = {}
+        for i, r in enumerate(rows):
+            where.setdefault((r.get("block"), r.get("period")), []).append(i)
+        problems = [f"no block '{b}'" for b, _, _ in changes if b not in blocks][:3] + \
+                   [f"no period '{p}'" for _, p, _ in changes if p not in periods][:3]
+        if problems:
+            raise ProjectError("Nothing was changed: " + "; ".join(problems))
+        added = changed = removed = 0
+        gone: set[int] = set()
+        log = []
+        for b, p, v in changes:
+            v = float(v or 0)
+            at = where.get((b, p), [])
+            # Several rows for one block and period become one: the first holds the volume, the rest go.
+            for extra in at[1:]:
+                if extra not in gone:
+                    gone.add(extra)
+                    removed += 1
+                    log.append(("delete_row", rows[extra]["key"], rows[extra], None))
+            if at:
+                old = rows[at[0]].get("volume") if len(at) == 1 else None
+                if v == 0:
+                    gone.add(at[0])
+                    removed += 1
+                    log.append(("delete_row", rows[at[0]]["key"], rows[at[0]], None))
+                elif old != v:
+                    rows[at[0]]["volume"] = v
+                    changed += 1
+                    log.append(("set_value", rows[at[0]]["key"], old, v))
+            elif v != 0:
+                key, n = f"{b}|{p}", 0
+                taken = {r["key"] for r in rows}
+                while key in taken:
+                    n += 1
+                    key = f"{b}|{p}|{n}"
+                rows.append({"key": key, "block": b, "period": p, "volume": v})
+                where[(b, p)] = [len(rows) - 1]
+                added += 1
+                log.append(("add_row", key, None, rows[-1]))
+        if not log:
+            return {"added": 0, "changed": 0, "removed": 0}
+        rows = [r for i, r in enumerate(rows) if i not in gone]
+        with _tx(self.db):
+            self.db.execute("DELETE FROM row WHERE entity='BlockQuantity'")
+            for pos, r in enumerate(rows):
+                self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", ("BlockQuantity", str(r["key"]), pos, canonical(r)))
+            for action, key, old, new in log:
+                _audit(self.db, self.author, action, "BlockQuantity", "volume" if action == "set_value" else "", key, old, new, reason)
+        self._reload()
+        n = added + changed + removed
+        self._record(f"Schedule: {n} {'cell' if n == 1 else 'cells'}", [("replace", "BlockQuantity", before)])
+        return {"added": added, "changed": changed, "removed": removed}
+
     def set_override(self, entity: str, key: str, field: str, value: float, reason: str) -> None:
         self._writable()
         before = self._override(entity, key, field)

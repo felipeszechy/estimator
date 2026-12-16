@@ -2,6 +2,7 @@ import { Boxes, Coins, Gauge, Percent, TrendingUp } from 'lucide-react'
 import { useMemo } from 'react'
 import type { CheckResult } from '../api'
 import { Chart } from '../components/Chart'
+import { SetupSteps } from '../components/SetupSteps'
 import { Card, Kpi, SeverityIcon } from '../components/ui'
 import { money, num } from '../format'
 import { useApp, useData } from '../state'
@@ -70,6 +71,7 @@ export function Overview() {
   return (
     <div className="page">
       <div className="stack">
+        <SetupSteps />
         <div className="grid-cards">
           <Kpi icon={<Coins size={14} />} label="Total Cost" value={money(t.total_cost, cur, true)} note={money(t.total_cost, cur)} />
           <Kpi icon={<TrendingUp size={14} />} label="Sell Value" value={money(t.sell_value, cur, true)} note={money(t.sell_value, cur)} />
@@ -82,7 +84,7 @@ export function Overview() {
             {periodChart ? <Chart option={periodChart} className="chart tall" /> : <div className="empty">Loading…</div>}
           </Card>
           <Card title="Where the cost goes">
-            <Chart option={donut} className="chart tall" />
+            {t.total_cost ? <Chart option={donut} className="chart tall" /> : <div className="empty">No cost yet: the split appears once the estimate has costs.</div>}
           </Card>
         </div>
         <div className="halves">
