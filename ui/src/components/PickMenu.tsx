@@ -90,7 +90,9 @@ export function PickMenu({ summary, title, groups, filter = false, on = false, c
                     <div key={it.value} className="pick-item">
                       <label title={it.hint}>
                         <input type="checkbox" checked={g.chosen.includes(it.value)}
-                          onClick={(e) => { e.preventDefault(); toggle(it, i, !g.chosen.includes(it.value), e.shiftKey) }} onChange={() => undefined} />
+                          // No preventDefault here: on a checkbox it makes the browser undo the tick after React has drawn it,
+                          // so the tick and the filter could disagree. The list itself is the truth; the box is redrawn from it.
+                          onClick={(e) => toggle(it, i, !g.chosen.includes(it.value), e.shiftKey)} onChange={() => undefined} />
                         <span>{it.label}</span>
                       </label>
                       <button className="pick-only" title="Tick only this one" onClick={() => { last.current = { group: g.label, index: i }; g.set([it.value]) }}>only</button>
