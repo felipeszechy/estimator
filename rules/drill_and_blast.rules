@@ -181,6 +181,8 @@ Block.blasting_cost [AUD] "Blasting Cost" = explosive_cost + accessories_cost + 
 # Pre-split applies only where the block has a wall area; a blank design then means no pre-split.
 Block.presplit_drill_metres [m] "Pre-split Drill Metres" =
     if(presplit_area > 0 [m**2], presplit_area * presplit_design.metres_per_square_metre, 0 [m])
+Block.presplit_holes [] "Pre-split Holes" =
+    if(presplit_area > 0 [m**2], presplit_area * presplit_design.holes_per_square_metre, 0)
 Block.presplit_drill_hours [h] "Pre-split Drill Hours" =
     if(presplit_area > 0 [m**2], presplit_drill_metres / presplit_design.penetration_rate_used, 0 [h])
 Block.presplit_cost [AUD] "Pre-split Cost" =

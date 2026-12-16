@@ -60,8 +60,25 @@ LabourPeriod.equipment_headcount_exact [] "Equipment Headcount, Exact" =
     if_error(equipment_hours / (position.roster_factor * 24 [h/d] * period.days), 0) * (1 + position.leave_loading)
 LabourPeriod.equipment_headcount [] "Equipment Headcount" =
     if(position.round_headcount == "Yes", round_up(equipment_headcount_exact), equipment_headcount_exact)
-LabourPeriod.headcount [] "Headcount" = fixed_headcount + equipment_headcount
-LabourPeriod.hours [h] "Labour Hours" = fixed_hours + equipment_hours
+# Blast crew, sized by the work (a position with a blasting role): shotfirers while holes are being
+# blasted; production chargers to charge the holes each day, less the shotfirers on shift; pre-split
+# chargers likewise for the pre-split holes. People on the payroll cover the days on their roster.
+LabourPeriod.shotfirer_headcount [] "Shotfirer Headcount" =
+    if(position.blasting_role == "Shotfirer" and period.drill_holes > 0, if_error(position.blasting_headcount, 0), 0)
+LabourPeriod.shotfirers_on_shift [] "Shotfirers on Shift per Day" = shotfirer_headcount * position.workday_factor
+LabourPeriod.blasting_headcount_exact [] "Blasting Headcount, Exact" =
+    shotfirer_headcount
+    + if(position.blasting_role == "Production Charging",
+         if_error(max(period.drill_holes / period.days / position.holes_per_person_day
+                      - period.shotfirers_on_shift, 0) / position.workday_factor, 0), 0)
+    + if(position.blasting_role == "Pre-split Charging",
+         if_error(period.presplit_holes / period.days / position.holes_per_person_day / position.workday_factor, 0), 0)
+LabourPeriod.blasting_headcount [] "Blasting Headcount" =
+    if(position.round_headcount == "Yes", round_up(blasting_headcount_exact), blasting_headcount_exact)
+LabourPeriod.blasting_hours [h] "Blasting Labour Hours" =
+    blasting_headcount * position.roster_factor * 24 [h/d] * period.days
+LabourPeriod.headcount [] "Headcount" = fixed_headcount + equipment_headcount + blasting_headcount
+LabourPeriod.hours [h] "Labour Hours" = fixed_hours + equipment_hours + blasting_hours
 LabourPeriod.mandays [d] "Mandays" = headcount * position.working_shifts * period.months * 1 [d/shift]
 LabourPeriod.round_trips [trip] "Round Trips" = headcount * position.trips_per_month * period.months
 # Nights in the camp, to size the camp and check its indirect cost.
@@ -70,7 +87,9 @@ LabourPeriod.camp_mandays [d] "Camp Mandays" = if(position.camp == "Yes", manday
 # people added by rounding up are charged here.
 LabourPeriod.rounding_cost [AUD] "Cost of Rounding Up" =
     (equipment_headcount - equipment_headcount_exact) * position.monthly_cost * period.months
-LabourPeriod.cost [AUD] "Manning Cost" = fixed_headcount * position.monthly_cost * period.months + rounding_cost
+LabourPeriod.blasting_cost [AUD] "Blast Crew Cost" = blasting_headcount * position.monthly_cost * period.months
+LabourPeriod.cost [AUD] "Manning Cost" =
+    fixed_headcount * position.monthly_cost * period.months + rounding_cost + blasting_cost
 
 Labour.total_hours [h] "Labour Hours" = sum(LabourPeriod.hours by position)
 Labour.peak_headcount [] "Peak Headcount" = maximum(LabourPeriod.headcount by position)

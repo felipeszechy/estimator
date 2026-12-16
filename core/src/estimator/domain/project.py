@@ -81,6 +81,8 @@ SINGLETONS = ("OperatingParameters", "MarkupSet", "Totals")
 PAY_TYPES = ("Salary", "Wages")
 PAY_BASES = ("Yearly", "Monthly", "Weekly", "Daily", "Hourly")
 YES_NO = ("Yes", "No")
+# Blast crew sized by the work: shotfirers while there is blasting, chargers by the holes charged each day.
+BLASTING_ROLES = ("None", "Shotfirer", "Production Charging", "Pre-split Charging")
 UNDERCARRIAGE = ("Tyres", "Tracks", "")
 WEATHERING = ("Oxide", "Transitional", "Fresh")
 LOSS_BASES = ("Per Shift", "Per Week")
@@ -175,7 +177,10 @@ def schema() -> Schema:
         .input("headcount", "", "Fixed Headcount") \
         .input("start_period", "", "Start Period") \
         .input("end_period", "", "End Period") \
-        .text("round_headcount", "Round Equipment Headcount Up", YES_NO)
+        .text("round_headcount", "Round Equipment Headcount Up", YES_NO) \
+        .text("blasting_role", "Blasting Role", BLASTING_ROLES) \
+        .optional("holes_per_person_day", "1/d", "Holes Charged per Person per Day") \
+        .optional("blasting_headcount", "", "Headcount while Blasting")
     s.entity("MaterialType") \
         .text("material_class", "Material Class") \
         .text("weathering", "Weathering", WEATHERING) \
@@ -248,7 +253,8 @@ def schema() -> Schema:
         .input("min_trucks", "", "Minimum Trucks") \
         .input("max_trucks", "", "Maximum Trucks") \
         .input("round_trucks", "", "Round Trucks Up") \
-        .optional("truck_rounding_threshold", "", "Round Up Above Fraction")
+        .optional("truck_rounding_threshold", "", "Round Up Above Fraction") \
+        .optional("dig_rate", "wmt/h", "Dig Rate (typed)")
     # Ancillary equipment that works with each loader: dozers, graders, water carts...
     s.entity("FleetAncillary") \
         .ref("fleet", "Fleet", "Fleet") \
@@ -398,7 +404,8 @@ def schema() -> Schema:
         .optional("ramp_distance", "km", "Ramp Distance") \
         .input("loader_efficiency_override", "%", "Loader Efficiency Override") \
         .input("truck_efficiency_override", "%", "Truck Efficiency Override") \
-        .input("truck_fuel_burn", "L/h", "Truck Fuel Burn")
+        .input("truck_fuel_burn", "L/h", "Truck Fuel Burn") \
+        .optional("dig_rate_override", "wmt/h", "Dig Rate Override")
     s.entity("BlockQuantity") \
         .ref("block", "Block", "Block") \
         .ref("period", "Period", "Period") \

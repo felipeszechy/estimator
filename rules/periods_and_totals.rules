@@ -22,6 +22,7 @@ BlockQuantity.drill_holes [] "Drill Holes" = block.drill_holes * share
 BlockQuantity.explosive_diesel [L] "Diesel in the Explosive" = block.explosive_diesel * share
 BlockQuantity.presplit_drill_hours [h] "Pre-split Drill Hours" = block.presplit_drill_hours * share
 BlockQuantity.presplit_drill_metres [m] "Pre-split Drill Metres" = block.presplit_drill_metres * share
+BlockQuantity.presplit_holes [] "Pre-split Holes" = block.presplit_holes * share
 BlockQuantity.haul_volume [bcm*km] "Volume times Haul Distance" = volume * block.loaded_haul_distance
 BlockQuantity.explosive_mass [kg] "Explosive Mass" = block.explosive_mass * share
 BlockQuantity.load_and_haul_cost [AUD] "Load and Haul Cost" = volume * block_fleet.load_and_haul_rate
@@ -59,6 +60,9 @@ Period.drill_hours [h] "Drill Hours" = sum(BlockQuantity.drill_hours by period)
 Period.explosive_mass [kg] "Explosive Mass" = sum(BlockQuantity.explosive_mass by period)
 Period.explosive_diesel [L] "Diesel in the Explosive" = sum(BlockQuantity.explosive_diesel by period)
 Period.drill_holes [] "Drill Holes" = sum(BlockQuantity.drill_holes by period)
+Period.presplit_holes [] "Pre-split Holes" = sum(BlockQuantity.presplit_holes by period)
+# Shotfirers on shift each day, which the production charging crew needs fewer of.
+Period.shotfirers_on_shift [] "Shotfirers on Shift per Day" = sum(LabourPeriod.shotfirers_on_shift by period)
 Period.average_trucks [] "Average Trucks Operating" = sum(FleetPeriod.average_trucks by period)
 Period.average_loaders [] "Average Loaders Operating" = sum(FleetPeriod.average_loaders by period)
 Period.dig_shifts [shift] "Dig Shifts" = average_loaders * days * OperatingParameters.shifts_per_day

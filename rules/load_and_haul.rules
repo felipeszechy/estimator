@@ -104,11 +104,19 @@ BlockFleet.loading_rate_full [bcm/min] "Loading Rate, Truck Full" =
 BlockFleet.passes [passes] "Passes per Truck" =
     if(loading_rate_short >= loading_rate_full, passes_short, passes_full)
 
+# A typed dig rate (wet tonnes per operating hour, efficiency and spotting already in it) replaces the
+# passes: the truck is loaded full, and the load time is what that rate takes to fill it, less the spot.
+BlockFleet.dig_rate_used [wmt/h] "Dig Rate Used" =
+    if(block.dig_rate_override > 0 [wmt/h], block.dig_rate_override, fleet.dig_rate)
+BlockFleet.dig_rate_bank [bcm/h] "Dig Rate, Bank" = dig_rate_used / block.in_situ_density_wet
+
 BlockFleet.truck_load [bcm] "Truck Load" =
-    min(passes / 1 [passes] * bucket_load_bank, truck_limit)
+    if(dig_rate_used > 0 [wmt/h], truck_limit, min(passes / 1 [passes] * bucket_load_bank, truck_limit))
 
 BlockFleet.load_time [min] "Load Time" =
-    passes * fleet.loader.cycle_time / 1 [passes]
+    if(dig_rate_used > 0 [wmt/h],
+       truck_load / (dig_rate_bank / loader_efficiency) - fleet.truck.spot_time,
+       passes * fleet.loader.cycle_time / 1 [passes])
 
 # Hauling ----------------------------------------------------------------
 # Travel time: as typed (for example from a haulage simulation); when blank, from the distances and the
