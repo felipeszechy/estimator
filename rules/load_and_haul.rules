@@ -59,6 +59,14 @@ EquipmentModel.dayworks_rate [AUD/h] "Dayworks Rate" =
 EquipmentModel.standby_rate [AUD/h] "Standby Rate" =
     ownership_rate * OperatingParameters.dayworks_factor * MarkupSet.sell_factor
 
+# Haul increment rates, as in the estimating spreadsheets: the price of a truck carrying one more 100 m on the flat,
+# or 10 m higher up a 10% ramp (100.5 m of road instead of 100 m), there and back, at the dayworks rate, per bcm.
+EquipmentModel.horizontal_overhaul_rate [AUD/bcm] "Haul Increment per 100 m Horizontal" =
+    if_error(2 * 0.1 [km] / ((flat_loaded_speed + flat_unloaded_speed) / 2) * dayworks_rate / max_bank_volume, 0 [AUD/bcm])
+EquipmentModel.vertical_overhaul_rate [AUD/bcm] "Haul Increment per 10 m Vertical" =
+    if_error(2 * (0.1005 [km] / ((ramp_loaded_speed + ramp_unloaded_speed) / 2)
+                  - 0.1 [km] / ((flat_loaded_speed + flat_unloaded_speed) / 2)) * dayworks_rate / max_bank_volume, 0 [AUD/bcm])
+
 # Loading ----------------------------------------------------------------
 Block.volume [bcm] "Volume" = sum(BlockQuantity.volume by block)
 
@@ -85,9 +93,31 @@ Block.load_time [min] "Load Time" =
     passes * fleet.loader.cycle_time / 1 [passes]
 
 # Hauling ----------------------------------------------------------------
+# Travel time: as typed (for example from a haulage simulation); when blank, from the distances and the
+# truck's speeds, the ramp part of the haul at ramp speed and the rest at flat speed.
+Block.return_distance [km] "Return Distance" =
+    if(unloaded_haul_distance > 0 [km], unloaded_haul_distance, loaded_haul_distance)
+Block.loaded_travel_time_estimate [min] "Loaded Travel Time from Speeds" =
+    if_error(((loaded_haul_distance - ramp_distance) / fleet.truck.flat_loaded_speed + ramp_distance / fleet.truck.ramp_loaded_speed) * 60 [min/h], 0 [min])
+Block.unloaded_travel_time_estimate [min] "Empty Travel Time from Speeds" =
+    if_error(((return_distance - ramp_distance) / fleet.truck.flat_unloaded_speed + ramp_distance / fleet.truck.ramp_unloaded_speed) * 60 [min/h], 0 [min])
+# A typed time wins; with neither a typed time nor speeds the cycle shows an error, never a silent zero.
+Block.loaded_travel_time_used [min] "Loaded Travel Time Used" =
+    if_error(loaded_travel_time, ((loaded_haul_distance - ramp_distance) / fleet.truck.flat_loaded_speed + ramp_distance / fleet.truck.ramp_loaded_speed) * 60 [min/h])
+Block.unloaded_travel_time_used [min] "Empty Travel Time Used" =
+    if_error(unloaded_travel_time, ((return_distance - ramp_distance) / fleet.truck.flat_unloaded_speed + ramp_distance / fleet.truck.ramp_unloaded_speed) * 60 [min/h])
+
 Block.truck_cycle_time [min] "Truck Cycle Time" =
-    fleet.truck.spot_time + load_time + loaded_travel_time + fleet.truck.dump_time + unloaded_travel_time
+    fleet.truck.spot_time + load_time + loaded_travel_time_used + fleet.truck.dump_time + unloaded_travel_time_used
     + other_cycle_time
+
+# Equivalent flat haul: the flat distance the truck would cover at its flat speeds in the same travel time, one way.
+# Compared with the real distance it shows how hard the haul is (ramps, corners, congestion).
+Block.equivalent_flat_haul [km] "Equivalent Flat Haul" =
+    if_error((loaded_travel_time_used * fleet.truck.flat_loaded_speed
+              + unloaded_travel_time_used * fleet.truck.flat_unloaded_speed) / 2 / 60 [min/h], 0 [km])
+Block.equivalent_flat_haul_ratio [%] "Equivalent Flat Haul over Distance" =
+    if_error(equivalent_flat_haul / loaded_haul_distance - 1, 0)
 
 # Efficiency comes from the equipment model unless the block gives its own (for example a wet season).
 Block.loader_efficiency [%] "Loader Efficiency" = if_error(loader_efficiency_override, fleet.loader.efficiency)

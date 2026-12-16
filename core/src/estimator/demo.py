@@ -25,7 +25,7 @@ def demo_document() -> dict:
         equipment_row("RT100", "Rigid Truck 100 t", "Truck", "Production", "TRO", 0.23, 2_250_000, 380_000,
                       minors=27, majors=35, oil=10, wear=(18, 25, 32), fuel_burn=61, efficiency=86, hours=440,
                       mob=(28_000, 24_000), payload=100, heaped_capacity=64, max_bank_volume=45,
-                      spot_time=0.7, dump_time=0.9),
+                      spot_time=0.7, dump_time=0.9, flat_loaded_speed=32, flat_unloaded_speed=45, ramp_loaded_speed=11, ramp_unloaded_speed=24),
     ]
     d["FleetAncillary"].append({"key": "F3-DZ", "fleet": "F3", "equipment": "DZ65", "units_per_loader": 0.5})
     d["Fleet"].append({"key": "F3", "name": "Fleet 3 (East Pit)", "loader": "EX190", "truck": "RT100",

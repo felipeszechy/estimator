@@ -192,7 +192,11 @@ def schema() -> Schema:
         .input("heaped_capacity", "lcm", "Heaped Capacity") \
         .input("max_bank_volume", "bcm", "Maximum Bank Volume") \
         .input("spot_time", "min", "Spot Time") \
-        .input("dump_time", "min", "Dump Time")
+        .input("dump_time", "min", "Dump Time") \
+        .optional("flat_loaded_speed", "km/h", "Flat Speed, Loaded") \
+        .optional("flat_unloaded_speed", "km/h", "Flat Speed, Empty") \
+        .optional("ramp_loaded_speed", "km/h", "Ramp Speed, Loaded") \
+        .optional("ramp_unloaded_speed", "km/h", "Ramp Speed, Empty")
     s.entity("Fleet") \
         .text("name", "Fleet Name") \
         .ref("loader", "EquipmentModel", "Loader Model") \
@@ -288,6 +292,7 @@ def schema() -> Schema:
         .optional("other_cycle_time", "min", "Other Cycle Time (queue, ramp, crossing)") \
         .optional("loaded_haul_distance", "km", "Loaded Haul Distance") \
         .optional("unloaded_haul_distance", "km", "Unloaded Haul Distance") \
+        .optional("ramp_distance", "km", "Ramp Distance") \
         .input("loader_efficiency_override", "%", "Loader Efficiency Override") \
         .input("truck_efficiency_override", "%", "Truck Efficiency Override")
     s.entity("BlockQuantity") \

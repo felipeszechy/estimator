@@ -139,6 +139,14 @@ One page for drilling and blasting: the blast patterns and pre-split designs wit
 
 Each schedule shows one measure by period, with a chart by group. Choose the measure (units on site, operating hours, mobilisations, fixed cost, headcount, mandays, diesel litres and others) above the chart. Click any cell to see how it is calculated in the Database view. **Copy** puts the table on the clipboard to paste into Excel; **Export to Excel** saves every schedule and the Dayworks Rates in one workbook.
 
+## Truck cycle, speeds and haul increments
+
+Each truck model can carry four speeds: flat loaded, flat empty, ramp loaded and ramp empty (km/h). They are used in three places:
+
+- **Travel time.** A block's loaded and empty travel times are used as typed, for example from a haulage simulation. When a travel time is blank, it is worked out from the haul distance and the speeds: the **Ramp Distance** of the block at ramp speed, the rest at flat speed, and the return on the unloaded haul distance (the loaded one when blank). **Loaded Travel Time Used** and **Empty Travel Time Used** show which one the cycle takes. With neither a time nor speeds the cycle shows an error, never a silent zero.
+- **Equivalent flat haul.** The one-way flat distance the truck would cover at its flat speeds in the same travel time, and how much longer it is than the real distance (EFH %). A high EFH % points to ramps, corners or slow sections.
+- **Haul increment rates.** On each truck model, **Haul Increment per 100 m Horizontal** and **per 10 m Vertical** price one more 100 m of flat haul, or 10 m more lift on a 10 % ramp, there and back, at the truck's dayworks rate, per bcm: the rates for overhaul or haul adjustment items in a client's schedule.
+
 ## Haulage simulation
 
 On the Fleets page, or in the Block table, **Import haulage simulation** reads the Excel or CSV export of a haul simulation. Columns such as Source.Mine, Source.Stage, Source.Bench, SourceParcel, Mining_volume, HaulageResult.Times.LoadedTravel, HaulageResult.Times.UnloadedTravel and HaulageResult.Distances.LoadedTravel are recognised, even when the header is split over two rows. Rows are matched to blocks by key, or by pit, stage, bench and material class; several rows on one block are averaged by volume. Before anything changes, the preview lists every change, the simulation rows that match no block and how many blocks keep their values. Distances in metres are converted to kilometres.

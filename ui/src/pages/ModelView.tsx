@@ -36,13 +36,13 @@ interface Plan {
 // Areas of the estimate: each one is the same grid with the schedule measure, physicals, calculations and
 // time-based rows that matter for it, so the whole model never has to be read at once.
 interface Area { id: string; label: string; short?: string; measure: string; groupBy: string; inputs: string[]; calcs: string[]; time: string[] }
-const HAUL_IN = ['loaded_haul_distance', 'unloaded_haul_distance', 'loaded_travel_time', 'unloaded_travel_time', 'other_cycle_time']
+const HAUL_IN = ['loaded_haul_distance', 'unloaded_haul_distance', 'ramp_distance', 'loaded_travel_time', 'unloaded_travel_time', 'other_cycle_time']
 const AREAS: Area[] = [
   { id: 'overview', label: 'Overview', measure: 'volume', groupBy: 'bench', inputs: [...HAUL_IN, 'blast_share'],
     calcs: ['volume', 'wet_mass', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate', 'direct_cost'],
     time: ['volume', 'equipment_units', 'headcount', 'variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value'] },
   { id: 'haul', label: 'Load and Haul', short: 'Load & Haul', measure: 'volume', groupBy: 'fleet', inputs: [...HAUL_IN, 'loader_efficiency_override', 'truck_efficiency_override'],
-    calcs: ['wet_mass', 'bucket_load', 'passes', 'truck_load', 'load_time', 'truck_cycle_time', 'loader_productivity', 'truck_productivity',
+    calcs: ['wet_mass', 'bucket_load', 'passes', 'truck_load', 'load_time', 'loaded_travel_time_used', 'unloaded_travel_time_used', 'equivalent_flat_haul', 'equivalent_flat_haul_ratio', 'truck_cycle_time', 'loader_productivity', 'truck_productivity',
       'trucks_required', 'trucks_assigned', 'loader_hours', 'truck_hours', 'loader_cost', 'truck_cost', 'ancillary_cost', 'load_and_haul_cost', 'load_and_haul_rate'],
     time: ['volume', 'average_haul_distance', 'loader_hours', 'truck_hours', 'average_loaders', 'average_trucks', 'load_and_haul_cost'] },
   { id: 'blast', label: 'Drill and Blast', short: 'Drill & Blast', measure: 'blasted_volume', groupBy: 'blast_pattern', inputs: ['blast_share', 'presplit_area'],
@@ -78,7 +78,7 @@ type Theme = (typeof THEMES)[number]['id']
 const themeOf = (f: { field: string; unit: string }, cur: string): Theme => {
   const n = f.field
   const db = /drill|blast|explosive|presplit|pattern/.test(n)
-  const lh = !db && /load|haul|truck|bucket|passes|cycle|travel|ancillary|fleet|efficiency/.test(n)
+  const lh = !db && /load|haul|truck|bucket|passes|cycle|travel|ancillary|fleet|efficiency|distance/.test(n)
   if (/^direct_/.test(n)) return 'dir$'
   if (isMoney(f.unit, cur)) return db ? 'db$' : lh ? 'lh$' : 'dir$'
   return db ? 'db' : lh ? 'lh' : 'gen'
