@@ -24,6 +24,7 @@ class CheckResult:
     links: list | None = None
     blocks: list | None = None   # the blocks concerned, to open in the Model View
     area: str = ""               # the Model View area that shows the figures checked
+    pending: bool = False        # still being worked out in the background
 
 
 def _num(m: Model, entity: str, field: str) -> tuple[float, str]:
@@ -34,20 +35,28 @@ def _num(m: Model, entity: str, field: str) -> tuple[float, str]:
     return float(v), ""
 
 
-def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None, verify: bool = True) -> list[CheckResult]:
+def run_checks(m: Model, sor_items: list[dict], now: datetime | None = None, verify: bool | str = True) -> list[CheckResult]:
     """Every check. verify=False skips the full recalculation of K01 (a second or more on a very large model) and
     reports its last result instead: the status bar after each change uses that, the Checks page and issuing a
     version always verify."""
     now = now or datetime.now(UTC)
     out: list[CheckResult] = []
 
-    if verify or getattr(m, "_last_stale", None) is None:
+    title = "Every value is current (incremental equals full recalculation)"
+    if verify is True or (verify is False and getattr(m, "_last_stale", None) is None):
         stale = m.verify_against_full_recalculation()
         m._last_stale = stale
+        out.append(CheckResult("K01", title, BLOCKING, not stale, f"{len(stale)} values differ" if stale else "",
+                               stale[:20]))
     else:
-        stale = m._last_stale
-    out.append(CheckResult("K01", "Every value is current (incremental equals full recalculation)", BLOCKING,
-                           not stale, f"{len(stale)} values differ" if stale else "", stale[:20]))
+        # "background": the full recalculation runs on its own thread (see verify_in_background); until it
+        # reports, K01 shows the last result it had, marked as being checked again.
+        stale = getattr(m, "_last_stale", None)
+        pending = getattr(m, "_verifying", False)
+        detail = ("being checked" if stale is None else
+                  (f"{len(stale)} values differ" if stale else "")) + ("; checking again" if pending and stale is not None else "")
+        out.append(CheckResult("K01", title, BLOCKING, not stale, detail.strip("; "), (stale or [])[:20],
+                               pending=pending))
 
     errors = []
     for (e, f) in m.compiler.order:
@@ -297,6 +306,25 @@ def _physical_checks(m: Model) -> list[CheckResult]:
                            "average" if keys else "",
                            [f"Block.loader_productivity[{k}]" for k in keys[:20]], keys, "haul"))
     return out
+
+
+def verify_in_background(m: Model) -> bool:
+    """Start the full recalculation behind K01 on another thread, unless one is running. The result is
+    kept on the model (_last_stale); a change made meanwhile is checked by the next run. Returns whether
+    a run is going."""
+    import threading
+    if getattr(m, "_verifying", False):
+        return True
+    run = m.verify_later()
+    m._verifying = True
+
+    def work():
+        try:
+            m._last_stale = run()
+        finally:
+            m._verifying = False
+    threading.Thread(target=work, daemon=True).start()
+    return True
 
 
 def can_issue(results: list[CheckResult]) -> bool:

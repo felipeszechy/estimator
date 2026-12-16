@@ -256,6 +256,11 @@ class Model:
 
         Used by tests and by the Check before Issue: an empty list proves no value is stale.
         """
+        return self.verify_later()()
+
+    def verify_later(self):
+        """Take what the full recalculation needs now (inputs, and the values to compare) and return a function
+        that does the work later, on another thread if wanted: the model can go on changing meanwhile."""
         self._ensure_current()
         fresh = Model(self.schema, self.compiler)
         for entity, t in self.tables.items():
@@ -271,15 +276,19 @@ class Model:
                     ft.texts[name] = list(t.texts[name])
             fresh.tables[entity] = ft
         fresh.overrides = {k: dict(v) for k, v in self.overrides.items()}
-        fresh.calculate()
-        diffs = []
-        for (entity, name) in self.compiler.order:
-            a, ea = self.tables[entity].numbers[name], self.tables[entity].errors[name]
-            b, eb = fresh.tables[entity].numbers[name], fresh.tables[entity].errors[name]
-            same = np.isclose(a, b, rtol=1e-12, atol=1e-9, equal_nan=True) & ((ea != 0) == (eb != 0))
-            for i in np.nonzero(~same)[0]:
-                diffs.append(f"{entity}.{name}[{self.tables[entity].keys[i]}]: {a[i]} vs {b[i]}")
-        return diffs
+        expected = {(e, n): (self.tables[e].numbers[n].copy(), self.tables[e].errors[n].copy())
+                    for (e, n) in self.compiler.order}
+
+        def run() -> list[str]:
+            fresh.calculate()
+            diffs = []
+            for (entity, name), (a, ea) in expected.items():
+                b, eb = fresh.tables[entity].numbers[name], fresh.tables[entity].errors[name]
+                same = np.isclose(a, b, rtol=1e-12, atol=1e-9, equal_nan=True) & ((ea != 0) == (eb != 0))
+                for i in np.nonzero(~same)[0]:
+                    diffs.append(f"{entity}.{name}[{fresh.tables[entity].keys[i]}]: {a[i]} vs {b[i]}")
+            return diffs
+        return run
 
     # Trace ----------------------------------------------------------------
     def trace(self, entity: str, name: str, key: str | None = None, depth: int = 3) -> dict:

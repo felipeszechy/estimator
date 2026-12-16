@@ -163,6 +163,7 @@ export interface CheckResult {
   links: string[] | null
   blocks?: string[] | null
   area?: string
+  pending?: boolean
 }
 export interface TraceNode {
   entity: string

@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__, clientschedule
-from .checks import can_issue, run_checks
+from .checks import can_issue, run_checks, verify_in_background
 from .compare import compare
 from .domain.project import CROSS, rule_count
 from .engine.runtime import CellError, OverrideError
@@ -738,10 +738,26 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
         return _summary(p)
 
     @app.get("/api/checks")
-    def checks(verify: bool = True, s: State = Depends(auth)):
+    def checks(verify: str = "true", s: State = Depends(auth)):
+        """verify: true runs the full recalculation of K01 now, false reuses its last result, background
+        starts it on another thread and answers at once; poll answers with what it has, starting nothing (the Checks
+        page asks so until the run is done)."""
         p = s.require()
-        res = run_checks(p.model, p.sor(), verify=verify)
-        return {"can_issue": can_issue(res), "checks": [r.__dict__ for r in res]}
+        how: bool | str = "background" if verify in ("background", "poll") else verify.lower() not in ("false", "0")
+        m = p.model
+        if verify == "poll" and getattr(m, "_verifying", False):
+            return {"pending": True}
+        start = verify == "background" and not getattr(m, "_verifying", False)
+        if start:
+            m._verifying = True  # reported as being checked; the run itself starts after this answer is ready
+        try:
+            res = run_checks(m, p.sor(), verify=how)
+        finally:
+            if start:
+                m._verifying = False
+                verify_in_background(m)
+        return {"can_issue": can_issue(res), "checks": [r.__dict__ for r in res],
+                "pending": any(r.pending for r in res)}
 
     @app.get("/api/rates")
     def rates(s: State = Depends(auth)):
