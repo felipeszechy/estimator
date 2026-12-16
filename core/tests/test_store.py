@@ -326,8 +326,8 @@ def test_rows_added_and_deleted_patch_the_model_in_place(project):
 
 def test_file_safety_copies_lock_and_revert(tmp_path, monkeypatch):
     from estimator import safety
-    from estimator.store import Project
     from estimator.sample import sample_project
+    from estimator.store import Project
     monkeypatch.setenv("ESTIMATOR_BACKUPS", str(tmp_path / "copies"))
     folder = tmp_path / "Dropbox" / "Jobs"
     folder.mkdir(parents=True)
@@ -350,6 +350,7 @@ def test_file_safety_copies_lock_and_revert(tmp_path, monkeypatch):
     p.set_value("Block", blk, "loaded_haul_distance", 2.6, "t")
     p.set_value("Block", blk, "loaded_haul_distance", 2.7, "t")
     import pytest
+
     from estimator.store import ProjectError
     with pytest.raises(ProjectError):
         p.revert(p.audit(limit=2)[1]["id"])

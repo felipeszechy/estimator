@@ -298,7 +298,7 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
 th[data-tip], th { cursor: help; }
 
 /* Model View: one grid. Bands: schedule (periods), item physicals (typed), physical base calculations. */
-.mv-wrap { overflow: auto; max-height: calc(100vh - 250px); min-height: 300px; }
+.mv-wrap { overflow: auto; max-height: calc(100vh - 250px); min-height: 300px; contain: content; }
 .t.mv thead th { position: sticky; top: 0; z-index: 4; background: #f9fafb; }
 .t.mv thead tr:nth-child(2) th { top: 31px; }
 .t.mv thead tr.bands th { height: 31px; box-sizing: border-box; text-align: left; font-size: 12px; letter-spacing: 0.02em; }

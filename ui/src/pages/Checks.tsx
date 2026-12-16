@@ -1,4 +1,5 @@
-import { ShieldCheck, ShieldAlert } from 'lucide-react'
+import { Layers, ShieldCheck, ShieldAlert } from 'lucide-react'
+import { presetModelView } from './ModelView'
 import type { CheckResult } from '../api'
 import { Card, SeverityIcon } from '../components/ui'
 import { useApp, useData } from '../state'
@@ -41,6 +42,10 @@ export function Checks() {
                     <div style={{ marginTop: 3 }}>{c.links.slice(0, 20).map((l) => <span key={l} className="chip" onClick={() => open(l, c.code)} title="Show in the Database view">{l.length > 70 ? l.slice(0, 70) + '…' : l}</span>)}</div>
                   )}
                 </div>
+                {!c.passed && !!c.blocks?.length && (
+                  <button className="btn small" title={`Open the Model View with only these ${c.blocks.length} blocks, on the figures this check looks at`}
+                    onClick={() => { presetModelView(c.area || 'overview', { __items: c.blocks ?? [] }); go('mineplan') }}><Layers size={13} />{c.blocks.length} in Model View</button>
+                )}
                 {c.passed ? <span className="badge ok">Pass</span> : <span className={'badge ' + (c.severity === 'Blocking' ? 'bad' : 'warn')}>{c.severity === 'Blocking' ? 'Fail' : 'Review'}</span>}
               </div>
             ))}

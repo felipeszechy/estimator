@@ -52,9 +52,12 @@ export function useKeptScroll(ref: RefObject<HTMLElement | null>, key: string, r
       const at = kept.get(key) as { top: number; left: number } | undefined
       if (at) { el.scrollTop = at.top; el.scrollLeft = at.left }
     }
-    const save = () => kept.set(key, { top: el.scrollTop, left: el.scrollLeft })
+    // Read once the scroll has settled: reading the position on every scroll event makes the browser lay out
+    // the freshly drawn rows there and then, which on a very large grid costs more than the frame.
+    let timer = 0
+    const save = () => { window.clearTimeout(timer); timer = window.setTimeout(() => kept.set(key, { top: el.scrollTop, left: el.scrollLeft }), 150) }
     el.addEventListener('scroll', save, { passive: true })
-    return () => el.removeEventListener('scroll', save)
+    return () => { el.removeEventListener('scroll', save); window.clearTimeout(timer) }
   }, [ref, key, ready])
   return kept.has(key)
 }

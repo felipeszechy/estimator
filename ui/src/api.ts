@@ -161,6 +161,8 @@ export interface CheckResult {
   passed: boolean
   detail: string
   links: string[] | null
+  blocks?: string[] | null
+  area?: string
 }
 export interface TraceNode {
   entity: string

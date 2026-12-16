@@ -741,6 +741,7 @@ EquipmentUnit,owner,"Who owns the unit: the company, a hire company or the clien
 EquipmentUnit,notes,Anything worth knowing about the unit.
 Block,mine,"Site (mine) above the pit, for projects with more than one site. A level of the schedule item: leave blank where not used."
 Block,mat_code,Material code as the client's schedule uses it.
+Block,source_volume,"In-situ volume of this block in the client's block model. Check K03 compares it with the volume scheduled for the block; leave blank to skip the comparison."
 Block,dry_density,"In-situ dry density of this block, from the client's model. Blank takes the material's."
 Block,moisture,Moisture content of this block. Blank takes the material's.
 Block,dilution,"Waste mined with the ore, as a share of the ore block's volume. Only on ore blocks."

@@ -53,3 +53,25 @@ def test_calculation_error_blocks_issue():
     res = run_checks(m, SOR)
     k02 = next(r for r in res if r.code == "K02")
     assert not k02.passed and any("does not exist" in x for x in k02.links)
+
+
+def test_physical_checks_name_the_blocks_to_look_at(tmp_path):
+    from estimator.checks import run_checks
+    from estimator.sample import sample_project
+    from estimator.store import Project
+    p = Project.create(tmp_path / "c.estimator", sample_project(), author="tester")
+    m = p.model
+    k = next(b for b in m.tables["Block"].keys if p.model.value("Block", "volume", b) > 0)
+    by = {c.code: c for c in run_checks(m, p.sor(), verify=False)}
+    assert by["K03"].passed and "nothing to compare" in by["K03"].detail
+    assert by["K21"].passed
+    vol = float(m.value("Block", "volume", k))
+    p.set_value("Block", k, "source_volume", vol * 1.2, "block model")
+    p.set_value("Block", k, "dry_density", 0.6, "typo")
+    by = {c.code: c for c in run_checks(p.model, p.sor(), verify=False)}
+    assert not by["K03"].passed and by["K03"].blocks == [k] and "not scheduled" in by["K03"].detail
+    assert not by["K21"].passed and by["K21"].blocks == [k] and by["K21"].area == "overview"
+    p.set_value("Block", k, "source_volume", vol, "block model")
+    by = {c.code: c for c in run_checks(p.model, p.sor(), verify=False)}
+    assert by["K03"].passed
+    p.close()

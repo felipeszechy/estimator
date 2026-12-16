@@ -31,7 +31,7 @@ interface Col extends Field { id: string; fleet?: string }
 interface Area { id: string; label: string; short?: string; measure: string; groupBy: string[]; inputs: string[]; calcs: string[]; time: string[] }
 const HAUL_IN = ['loaded_haul_distance', 'unloaded_haul_distance', 'ramp_distance', 'loaded_travel_time', 'unloaded_travel_time', 'other_cycle_time']
 const AREAS: Area[] = [
-  { id: 'overview', label: 'Overview', measure: 'volume', groupBy: ['bench'], inputs: [...HAUL_IN, 'blast_share', 'dry_density', 'moisture', 'dilution', 'recovery'],
+  { id: 'overview', label: 'Overview', measure: 'volume', groupBy: ['bench'], inputs: [...HAUL_IN, 'blast_share', 'dry_density', 'moisture', 'dilution', 'recovery', 'source_volume'],
     calcs: ['volume', 'in_situ_density_wet', 'wet_mass', 'dry_mass', 'rom_ore_volume', 'load_and_haul_rate', 'drill_and_blast_rate', 'direct_rate', 'direct_cost'],
     time: ['volume', 'equipment_units', 'headcount', 'variable_cost', 'fixed_cost', 'establishment_cost', 'total_cost', 'sell_value'] },
   { id: 'haul', label: 'Load and Haul', short: 'Load & Haul', measure: 'volume', groupBy: ['fleet'], inputs: [...HAUL_IN, 'loader_efficiency_override', 'truck_efficiency_override', 'truck_fuel_burn', 'dig_rate_override'],
@@ -139,6 +139,9 @@ function buildTree(rows: Row[], levels: string[], depth = 0, parent = ''): Group
 const allNodes = (nodes: GroupNode[]): GroupNode[] => nodes.flatMap((n) => [n, ...allNodes(n.children)])
 
 // Open the Model View on an area, with filters: what another page links to.
+/** Filter key for a list of items picked elsewhere, such as the blocks a check reports. */
+export const ITEMS = '__items'
+
 export function presetModelView(areaId: string, filters: Record<string, string[]>) {
   const a = AREAS.find((x) => x.id === areaId) ?? AREAS[0]
   keep('mv.area', a.id); keep('mv.measure', a.measure); keep('mv.inputs', a.inputs); keep('mv.calcs', a.calcs); keep('mv.time', a.time)
@@ -232,8 +235,10 @@ export function ModelView() {
     const options: Record<string, string[]> = {}
     for (const a of data.attributes) { const seen = new Set<string>(); for (const r of data.rows) seen.add(r.attrs[a.name] ?? ''); options[a.name] = [...seen].sort() }
     const q = find.trim().toLowerCase()
-    const fs = Object.entries(filters).filter(([, vs]) => vs.length).map(([k, vs]) => [k, new Set(vs)] as const)
-    const rows0 = !q && !fs.length ? data.rows : data.rows.filter((r) => (!q || r.key.toLowerCase().includes(q)) && fs.every(([k, vs]) => vs.has(r.attrs[k] ?? '')))
+    const fs = Object.entries(filters).filter(([k, vs]) => vs.length && k !== ITEMS).map(([k, vs]) => [k, new Set(vs)] as const)
+    // Items picked elsewhere (the blocks a check reports) narrow the view like any filter.
+    const only = filters[ITEMS]?.length ? new Set(filters[ITEMS]) : null
+    const rows0 = !q && !fs.length && !only ? data.rows : data.rows.filter((r) => (!q || r.key.toLowerCase().includes(q)) && (!only || only.has(r.key)) && fs.every(([k, vs]) => vs.has(r.attrs[k] ?? '')))
     const [from, to] = range ?? [0, data.periods.length - 1]
     const cols = data.periods.map((_, i) => i).filter((i) => i >= from && i <= to)
     const rows = hideEmpty ? rows0.filter((r) => cols.some((c) => r.values[c])) : rows0
@@ -824,6 +829,7 @@ export function ModelView() {
           const chosen = filters[a.name]
           return <span key={a.name} className="chip on" title="Remove this filter" onClick={() => setFilters({ ...filters, [a.name]: [] })}>{a.label}: {chosen.length === 1 ? chosen[0] || '(blank)' : `${chosen.length} values`} <X size={11} /></span>
         })}
+        {!!filters[ITEMS]?.length && <span className="chip on" title="Only the blocks picked on the Checks page; click to show every block" onClick={() => setFilters({ ...filters, [ITEMS]: [] })}>Picked blocks: {filters[ITEMS].length} <X size={11} /></span>}
         {nFilters > 0 && <button className="btn small" onClick={() => { setFilters({}); setFind('') }}><X size={12} />Clear</button>}
         <span className="grow" />
         {stats && <span className="selstat" title={`Of the numbers in the ${stats.n} selected cells: ${stats.count} numbers, min ${smart(stats.min)}, max ${smart(stats.max)}. Esc clears the selection.`}>{stats.n} cells · Σ {smart(stats.sum)} · avg {smart(stats.avg)}</span>}

@@ -389,6 +389,7 @@ def schema() -> Schema:
         .text("destination", "Destination") \
         .ref("material", "MaterialType", "Material Type") \
         .text("mat_code", "Material Code") \
+        .optional("source_volume", "bcm", "Block Model Volume (blank: not compared)") \
         .input("dry_density", "dmt/bcm", "In-situ Dry Density (blank: the material's)") \
         .input("moisture", "%", "Moisture Content (blank: the material's)") \
         .optional("dilution", "%", "Dilution") \
