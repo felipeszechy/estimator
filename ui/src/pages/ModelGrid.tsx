@@ -10,7 +10,7 @@ import { api } from '../api'
 import type { AuditEntry, EntityInfo, FieldInfo, FormulaTerm, TableData, TraceNode } from '../api'
 import { Modal, usePrompt } from '../components/ui'
 import { smart, unitLabel, when } from '../format'
-import { useApp, useData } from '../state'
+import { useApp, useData, useKept, useKeptScroll } from '../state'
 
 const GROUPS: [string, string[]][] = [
   ['Project Settings', ['OperatingParameters', 'ShiftLoss', 'MarkupSet', 'Totals']],
@@ -34,13 +34,13 @@ type Show = 'all' | 'input' | 'calc'
 export function ModelGrid() {
   const { target, mutate, session, toast, back: pageBack, canBack } = useApp()
   const schema = useData<EntityInfo[]>('/api/schema')
-  const [entity, setEntity] = useState(target?.entity ?? 'Block')
-  const [sel, setSel] = useState<{ row: number; col: number }>({ row: 0, col: 0 })
+  const [entity, setEntity] = useKept('grid.entity', target?.entity ?? 'Block')
+  const [sel, setSel] = useKept<{ row: number; col: number }>('grid.sel', { row: 0, col: 0 })
   // The other corner of a selected range, as in Excel: null when only the active cell is selected.
   const [anchor, setAnchor] = useState<{ row: number; col: number } | null>(null)
   const dragging = useRef(false)
-  const [show, setShow] = useState<Show>('all')
-  const [filter, setFilter] = useState('')
+  const [show, setShow] = useKept<Show>('grid.show', 'all')
+  const [filter, setFilter] = useKept('grid.filter', '')
   const [editing, setEditing] = useState<string | null>(null)
   const [hi, setHi] = useState(0)
   const editCell = useRef<HTMLTableCellElement | null>(null)
@@ -52,6 +52,8 @@ export function ModelGrid() {
   // Set once Enter or Escape has settled the edit, so the blur that follows neither saves again nor saves a cancelled value.
   const settled = useRef(false)
   const [scroll, setScroll] = useState({ top: 0, height: 600 })
+  // Coming back to the page (Back, or the menu) shows the grid scrolled as it was left.
+  useKeptScroll(wrap, 'grid.scroll', !!table.data && table.data.entity === entity)
   const readOnly = session?.project?.read_only ?? false
 
   const info = schema.data?.find((e) => e.name === entity)
@@ -92,11 +94,20 @@ export function ModelGrid() {
     pending.current = null
   }, [table.data, entity, rows, fields, show])
 
+  const backTo = useRef<{ top: number; left: number } | null>(null)
   // After a jump, bring the selected cell into view, both down and across
   const reveal = useRef(false)
   useEffect(() => {
     if (!reveal.current) return
     reveal.current = false
+    // Back puts the grid exactly as it was, scrolled the same way, not just with the cell somewhere in view.
+    const b = backTo.current
+    if (b && wrap.current) {
+      backTo.current = null
+      wrap.current.scrollTop = b.top
+      wrap.current.scrollLeft = b.left
+      return
+    }
     // Rows are virtual: scroll down to the row first so it is drawn, then bring the cell across into view.
     const el = wrap.current
     if (el) el.scrollTop = Math.max(0, sel.row * ROW_H - el.clientHeight / 2)
@@ -439,11 +450,12 @@ export function ModelGrid() {
   }, [entity, table.data])
 
   // Each jump from a rule to the cell it reads is remembered, so Back (or Alt+←) returns to where the audit was.
-  const [crumbs, setCrumbs] = useState<{ entity: string; key: string; field: string; label: string }[]>([])
+  const [crumbs, setCrumbs] = useKept<{ entity: string; key: string; field: string; label: string; top: number; left: number }[]>('grid.crumbs', [])
   const goBack = () => {
     const last = crumbs[crumbs.length - 1]
     if (!last) { pageBack(); return }
     setCrumbs((c) => c.slice(0, -1))
+    backTo.current = last
     traceGo({ entity: last.entity, key: last.key, field: last.field }, false)
   }
   useEffect(() => {
@@ -452,7 +464,7 @@ export function ModelGrid() {
     return () => window.removeEventListener('keydown', onKey)
   })
   const traceGo = (n: TraceNode, remember = true) => {
-    if (remember && selKey !== null && selField) setCrumbs((c) => [...c.slice(-30), { entity, key: selKey, field: selField.name, label: `${selField.label} · ${selKey}` }])
+    if (remember && selKey !== null && selField) setCrumbs((c) => [...c.slice(-30), { entity, key: selKey, field: selField.name, label: `${selField.label} · ${selKey}`, top: wrap.current?.scrollTop ?? 0, left: wrap.current?.scrollLeft ?? 0 }])
     setAnchor(null)
     pending.current = { entity: n.entity, key: n.key ?? n.keys?.[0], field: n.field }
     if (n.entity === entity) {
@@ -644,7 +656,7 @@ export function ModelGrid() {
                 <div className="trail">
                   <button className="btn small" onClick={goBack} title="Back to the value you came from (Alt+←)"><ArrowLeft size={13} />Back</button>
                   <span className="crumbs">
-                    {crumbs.slice(-3).map((c, i) => <span key={i}><span className="crumb" onClick={() => { const at = crumbs.length - Math.min(3, crumbs.length) + i; setCrumbs(crumbs.slice(0, at)); traceGo({ entity: c.entity, key: c.key, field: c.field }, false) }}>{c.label}</span><span className="faint"> › </span></span>)}
+                    {crumbs.slice(-3).map((c, i) => <span key={i}><span className="crumb" onClick={() => { const at = crumbs.length - Math.min(3, crumbs.length) + i; setCrumbs(crumbs.slice(0, at)); backTo.current = c; traceGo({ entity: c.entity, key: c.key, field: c.field }, false) }}>{c.label}</span><span className="faint"> › </span></span>)}
                     <b>{selField.label}</b>
                   </span>
                 </div>

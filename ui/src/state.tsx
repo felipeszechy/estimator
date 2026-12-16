@@ -1,7 +1,7 @@
 // Application state. Every change made anywhere bumps the revision, and every page that
 // shows calculated values reloads when the revision changes, so nothing on screen is stale.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react'
 import { api, ApiError } from './api'
 import { money } from './format'
 import type { Session, Summary } from './api'
@@ -26,6 +26,40 @@ interface Ctx {
 }
 
 const AppCtx = createContext<Ctx | null>(null)
+
+// What each page was showing (cell, filters, scroll) when it was left, so coming back, by Back or by the
+// menu, shows it exactly as it was. Kept for the open project only.
+const kept = new Map<string, unknown>()
+let keptFor: string | null = null
+
+/** useState that survives leaving the page: the value comes back when the page is shown again. */
+export function useKept<T>(key: string, init: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
+  const [v, setV] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : init instanceof Function ? init() : init))
+  kept.set(key, v)
+  return [v, setV]
+}
+
+/** Keeps the scroll position of a scrolling box and puts it back, once `ready`, when the page is shown again. */
+export function useKeptScroll(ref: RefObject<HTMLElement | null>, key: string, ready: boolean): boolean {
+  const restored = useRef(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !ready) return
+    if (!restored.current) {
+      restored.current = true
+      const at = kept.get(key) as { top: number; left: number } | undefined
+      if (at) { el.scrollTop = at.top; el.scrollLeft = at.left }
+    }
+    const save = () => kept.set(key, { top: el.scrollTop, left: el.scrollLeft })
+    el.addEventListener('scroll', save, { passive: true })
+    return () => el.removeEventListener('scroll', save)
+  }, [ref, key, ready])
+  return kept.has(key)
+}
+
+function keepFor(path: string | null) {
+  if (path !== keptFor) { kept.clear(); keptFor = path }
+}
 
 export function useApp(): Ctx {
   const c = useContext(AppCtx)
@@ -55,6 +89,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const s = await api.get<Session>('/api/session')
+      keepFor(s.project?.path ?? null)
       setSession(s)
       setSummary(s.project ? await api.get<Summary>('/api/summary') : null)
       setRevision((r) => r + 1)
@@ -71,6 +106,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const after = 'totals' in r && 'checks' in r ? (r as unknown as Summary) : await api.get<Summary>('/api/summary').catch(() => null)
       setSummary(after)
       const s = await api.get<Session>('/api/session')
+      keepFor(s.project?.path ?? null)
       setSession(s)
       setRevision((v) => v + 1)
       // Say what the change did to the price, so its effect is seen without looking for it.
@@ -92,8 +128,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const h = hist.current.pop()
     setDepth(hist.current.length)
     if (!h) return false
+    // The page comes back as it was left (see useKept), so it is not sent to the cell it was first opened at.
     setPage(h.page)
-    setTarget(h.target)
+    setTarget(null)
     localStorage.setItem('estimator.page', h.page)
     return true
   }, [])

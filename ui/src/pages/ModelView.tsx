@@ -15,7 +15,7 @@ import type { AuditTarget } from '../components/AuditPanel'
 import { CellAudit, SidePanel, useAuditor } from '../components/AuditPanel'
 import { ScheduleImport } from '../components/ScheduleImport'
 import { num, smart, unitLabel } from '../format'
-import { useApp, useData } from '../state'
+import { useApp, useData, useKept, useKeptScroll } from '../state'
 
 interface Field { field: string; label: string; unit: string; input: boolean }
 interface Row { key: string; attrs: Record<string, string>; fields: Record<string, number | null>; values: (number | null)[]; errors: number[]; quantity_keys: string[][] }
@@ -77,27 +77,27 @@ export function ModelView() {
   const cur = session?.project?.currency ?? 'AUD'
   const ro = !!session?.project?.read_only
   const fieldInfo = useFields()
-  const [area, setArea] = useState(AREAS[0].id)
-  const [measure, setMeasure] = useState(AREAS[0].measure)
-  const [inputs, setInputs] = useState<string[]>(AREAS[0].inputs)
-  const [calcs, setCalcs] = useState<string[]>(AREAS[0].calcs)
-  const [time, setTime] = useState<string[]>(AREAS[0].time)
+  const [area, setArea] = useKept('mv.area', AREAS[0].id)
+  const [measure, setMeasure] = useKept('mv.measure', AREAS[0].measure)
+  const [inputs, setInputs] = useKept<string[]>('mv.inputs', AREAS[0].inputs)
+  const [calcs, setCalcs] = useKept<string[]>('mv.calcs', AREAS[0].calcs)
+  const [time, setTime] = useKept<string[]>('mv.time', AREAS[0].time)
   const plan = useData<Plan>(`/api/mine-plan?measure=${measure}&fields=${[...inputs, ...calcs].join(',')}&time=${time.join(',')}`)
   const data = plan.data
-  const [filters, setFilters] = useState<Record<string, string[]>>({})
-  const [find, setFind] = useState('')
-  const [groupBy, setGroupBy] = useState(AREAS[0].groupBy)
+  const [filters, setFilters] = useKept<Record<string, string[]>>('mv.filters', {})
+  const [find, setFind] = useKept('mv.find', '')
+  const [groupBy, setGroupBy] = useKept('mv.groupBy', AREAS[0].groupBy)
   const pickArea = (a: Area) => { setArea(a.id); setMeasure(a.measure); setInputs(a.inputs); setCalcs(a.calcs); setTime(a.time); setGroupBy(a.groupBy); setCollapsed(new Set()) }
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
-  const [range, setRange] = useState<[number, number] | null>(null)
+  const [collapsed, setCollapsed] = useKept<Set<string>>('mv.collapsed', new Set())
+  const [range, setRange] = useKept<[number, number] | null>('mv.range', null)
   // The cell in focus: its item row and its period column light up across the whole grid, the time-based rows included.
-  const [focus, setFocus] = useState<{ row: string | null; col: number | null }>({ row: null, col: null })
+  const [focus, setFocus] = useKept<{ row: string | null; col: number | null }>('mv.focus', { row: null, col: null })
   const [edit, setEdit] = useState<Edit | null>(null)
-  const [at, setAt] = useState<{ row: string; col: string } | null>(null)
-  const [showAll, setShowAll] = useState(false)
-  const [hideEmpty, setHideEmpty] = useState(false)
+  const [at, setAt] = useKept<{ row: string; col: string } | null>('mv.at', null)
+  const [showAll, setShowAll] = useKept('mv.showAll', false)
+  const [hideEmpty, setHideEmpty] = useKept('mv.hideEmpty', false)
   // The cell the auditor explains.
-  const [sel, setSel] = useState<AuditTarget | null>(null)
+  const [sel, setSel] = useKept<AuditTarget | null>('mv.sel', null)
   const [auditor, toggleAuditor] = useAuditor()
   const settled = useRef(false)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -130,6 +130,8 @@ export function ModelView() {
     const outs = data.block_fields.filter((f) => !f.input)
     return { options, rows, cols, groups: sorted, ins, outs }
   }, [data, filters, find, groupBy, range, hideEmpty])
+  // Coming back to the page (Back, or the menu) shows the grid scrolled as it was left.
+  useKeptScroll(gridRef, 'mv.scroll', !!view)
 
   if (plan.error) return <div className="page"><div className="error-box">{plan.error}</div></div>
   if (!data || !view) return <div className="page empty">Loading…</div>
