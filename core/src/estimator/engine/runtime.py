@@ -100,41 +100,55 @@ class Model:
         for name in self.schema[entity].fields:
             self._dirty.add((entity, name))
 
-    def append_rows(self, entity: str, rows: list[dict]) -> None:
-        """Add rows at the end of a table; everything that reads the table is recalculated on the next read."""
+    def append_rows(self, entity: str, rows: list[dict], at: int | None = None, check: bool = True) -> None:
+        """Add rows at the end of a table (or before row number at); everything that reads the table is
+        recalculated on the next read. check=False is for a table others point to: the caller marks the
+        references to it so they are found again."""
         if not rows:
             return
-        self._leaf(entity)
+        if check:
+            self._leaf(entity)
         t = self.tables[entity]
         spec = self.schema[entity]
         keys = [str(r["key"]) for r in rows]
         if any(k in t.index for k in keys) or len(set(keys)) != len(keys):
             raise ValueError(f"{entity} rows need unique keys")
-        for k in keys:
-            t.index[k] = len(t.keys)
-            t.keys.append(k)
+        at = t.n if at is None else max(0, min(int(at), t.n))
+        n = len(rows)
+
+        def put(a, b):
+            if isinstance(a, list):
+                return a[:at] + list(b) + a[at:]
+            return np.concatenate([a[:at], np.asarray(b, dtype=a.dtype), a[at:]])
+
+        t.keys = put(t.keys, keys)
+        t.index = {k: i for i, k in enumerate(t.keys)} if at < t.n - n else {**t.index, **{k: at + j for j, k in enumerate(keys)}}
         for name, f in spec.fields.items():
             if f.kind == "input":
                 vals = np.array([_num(r.get(name), f.default) for r in rows], dtype=float)
                 err = np.where(np.isnan(vals), self._eid(f"Missing value for {entity}.{name}", entity, name), 0).astype(np.int32)
-                t.numbers[name] = np.concatenate([t.numbers[name], vals])
-                t.errors[name] = np.concatenate([t.errors[name], err])
+                t.numbers[name] = put(t.numbers[name], vals)
+                t.errors[name] = put(t.errors[name], err)
             elif f.kind == "ref":
-                t.ref_keys[name] = t.ref_keys[name] + [str(r.get(name, "") or "") for r in rows]
+                t.ref_keys[name] = put(t.ref_keys[name], [str(r.get(name, "") or "") for r in rows])
+                t.refs.pop(name, None)
             elif f.kind == "text":
-                t.texts[name] = t.texts[name] + [str(r.get(name, "") or "") for r in rows]
-            else:
-                pad = np.full(len(rows), np.nan)
-                if name in t.numbers:
-                    t.numbers[name] = np.concatenate([t.numbers[name], pad])
-                    t.errors[name] = np.concatenate([t.errors[name], np.zeros(len(rows), dtype=np.int32)])
+                t.texts[name] = put(t.texts[name], [str(r.get(name, "") or "") for r in rows])
+            elif name in t.numbers:
+                t.numbers[name] = put(t.numbers[name], np.full(n, np.nan))
+                t.errors[name] = put(t.errors[name], np.zeros(n, dtype=np.int32))
+        for name in list(t.calculated):
+            if len(t.calculated[name]) != t.n:
+                t.calculated[name] = put(t.calculated[name], np.zeros(n, dtype=t.calculated[name].dtype))
         self._mark_table(entity)
 
-    def drop_rows(self, entity: str, keys: list[str]) -> None:
-        """Take rows out of a table nothing points to."""
+    def drop_rows(self, entity: str, keys: list[str], check: bool = True) -> None:
+        """Take rows out of a table nothing points to (check=False: the caller has made sure no row still
+        points to these and marks the references to the table so they are found again)."""
         if not keys:
             return
-        self._leaf(entity)
+        if check:
+            self._leaf(entity)
         t = self.tables[entity]
         keep = np.ones(t.n, dtype=bool)
         keep[[t.index[k] for k in keys if k in t.index]] = False

@@ -419,7 +419,8 @@ class Project:
             self._record(reason or f"{n} cells", [("values", olds)])
         return n
 
-    def add_row(self, entity: str, row: dict, reason: str = "") -> None:
+    def add_row(self, entity: str, row: dict, reason: str = "", position: int | None = None) -> None:
+        """Add a row at the end of its table, or at position (the undo of a delete puts it back where it was)."""
         self._writable()
         if entity in CROSS or self.model.schema[entity].singleton:
             raise ProjectError(f"Rows of {entity} are not added directly")
@@ -429,10 +430,18 @@ class Project:
         if self.db.execute("SELECT 1 FROM row WHERE entity=? AND key=?", (entity, key)).fetchone():
             raise ProjectError(f"{entity} already has a row '{key}'")
         pos = self.db.execute("SELECT coalesce(max(position), -1) + 1 FROM row WHERE entity=?", (entity,)).fetchone()[0]
+        at = None
+        if position is not None and position < pos:
+            at = self.db.execute("SELECT count(*) FROM row WHERE entity=? AND position < ?",
+                                 (entity, position)).fetchone()[0]
+            pos = position
         with _tx(self.db):
+            if at is not None:
+                self.db.execute("UPDATE row SET position = position + 1 WHERE entity=? AND position >= ?", (entity, pos))
             self.db.execute("INSERT INTO row VALUES (?, ?, ?, ?)", (entity, key, pos, canonical({**row, "key": key})))
             _audit(self.db, self.author, "add_row", entity, "", key, None, row, reason)
-        self._reload()
+        if not self._rows_in_place(entity, [{**row, "key": key}], [], at=at):
+            self._reload()
         self._record(f"Add {entity} {key}", [("delete_row", entity, key)])
 
     def delete_row(self, entity: str, key: str, reason: str) -> None:
@@ -450,7 +459,8 @@ class Project:
             self.db.execute("DELETE FROM row WHERE entity=? AND key=?", (entity, key))
             self.db.execute("DELETE FROM override WHERE entity=? AND key=?", (entity, key))
             _audit(self.db, self.author, "delete_row", entity, "", key, row, None, reason)
-        self._reload()
+        if not self._rows_in_place(entity, [], [key]):
+            self._reload()
         self._record(f"Delete {entity} {key}", [("add_row", entity, row, pos[0] if pos else None, ovs)])
 
     def delete_rows(self, entity: str, keys: list[str], reason: str) -> int:
@@ -482,7 +492,8 @@ class Project:
                 self.db.execute("DELETE FROM row WHERE entity=? AND key=?", (entity, k))
                 self.db.execute("DELETE FROM override WHERE entity=? AND key=?", (entity, k))
                 _audit(self.db, self.author, "delete_row", entity, "", k, rows[k], None, reason)
-        self._reload()
+        if not self._rows_in_place(entity, [], keys):
+            self._reload()
         self._record(f"Delete {len(keys)} rows of {entity}",
                      [("add_row", entity, rows[k], pos.get(k), [o for o in all_ovs if o["key"] == k]) for k in keys])
         return len(keys)
@@ -829,13 +840,7 @@ class Project:
             self.delete_row(step[1], step[2], reason)
         elif kind == "add_row":
             _, entity, row, pos, ovs = step
-            self.add_row(entity, row, reason)
-            if pos is not None:
-                with _tx(self.db):
-                    self.db.execute("UPDATE row SET position = position + 1 WHERE entity=? AND position >= ?",
-                                    (entity, pos))
-                    self.db.execute("UPDATE row SET position = ? WHERE entity=? AND key=?", (pos, entity, row["key"]))
-                self._reload()
+            self.add_row(entity, row, reason, position=pos)
             for o in ovs:
                 self.set_override(entity, row["key"], o["field"], o["value"], o["reason"])
         elif kind == "sor":
@@ -887,6 +892,52 @@ class Project:
                                                          self.model.tables[ent].ref_keys[name], strict=True)
                               if rk == key]
         return users
+
+    def _rows_in_place(self, entity: str, add: list[dict], remove: list[str], at: int | None = None) -> bool:
+        """Put added rows into the model (before row number at, else at the end) and take removed ones out,
+        with the generated rows that go with them (a block's lines of Block by Fleet), without rebuilding the
+        model. False when the change regroups the model (a period, a fleet...) and a rebuild is needed."""
+        from .domain.project import DERIVED_REFS
+        m = self.model
+        spec = m.schema[entity]
+        if entity in STRUCTURAL_ENTITIES or entity in CROSS or spec.singleton:
+            return False
+        crosses = [(name, lref, rent) for name, (lref, lent, _rref, rent) in CROSS.items() if lent == entity]
+        if any(rent == entity for (_l, _le, _rr, rent) in CROSS.values()):
+            return False
+
+        def lookup(target: str, k: str, fld: str):
+            t = m.tables[target]
+            i = t.index.get(k)
+            if i is None:
+                return None
+            if fld in t.ref_keys:
+                return t.ref_keys[fld][i]
+            return t.texts[fld][i] if fld in t.texts else None
+
+        if remove:
+            gone = set(remove)
+            m.drop_rows(entity, remove, check=False)
+            for name, lref, _rent in crosses:
+                t = m.tables[name]
+                m.drop_rows(name, [k for k, a in zip(t.keys, t.ref_keys[lref], strict=True) if a in gone], check=False)
+        if add:
+            rows = [derive_refs(entity, dict(r), lookup) for r in add]
+            m.append_rows(entity, rows, at=at, check=False)
+            for name, lref, rent in crosses:
+                _l, _le, rref, _re = CROSS[name]
+                others = m.tables[rent].keys
+                new = [{"key": f"{r['key']}|{b}", lref: r["key"], rref: b} for r in rows for b in others]
+                if name in DERIVED_REFS:
+                    new = [derive_refs(name, x, lookup) for x in new]
+                m.append_rows(name, new, at=None if at is None else at * len(others), check=False)
+        touched = {entity} | {name for name, _l, _r in crosses}
+        for ent2, s2 in m.schema.entities.items():
+            for f, fs in s2.fields.items():
+                if fs.kind == "ref" and fs.target in touched:
+                    m.tables[ent2].refs.pop(f, None)
+                    m._mark((ent2, f))
+        return True
 
     def _rows_referring_to(self, entity: str, key: str) -> list[str]:
         return [f"{ent} {k}" for ent, k in self._referrers(entity, key)]

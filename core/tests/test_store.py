@@ -240,7 +240,7 @@ def _same_as_reloaded(p):
     fresh.calculate()
     for ent in ("BlockQuantity", "Block", "BlockFleet", "Period", "FleetPeriod", "Totals"):
         a, b = patched.tables[ent], fresh.tables[ent]
-        assert sorted(a.keys) == sorted(b.keys), ent
+        assert a.keys == b.keys, ent
         order = [a.index[k] for k in b.keys]
         for f, spec in patched.schema[ent].fields.items():
             if spec.kind in ("input", "calc"):
@@ -296,4 +296,29 @@ def test_text_and_reference_changes_patch_the_model_in_place(project):
     project.undo()
     _same_as_reloaded(project)
     project.undo()
+    _same_as_reloaded(project)
+
+
+def test_rows_added_and_deleted_patch_the_model_in_place(project):
+    data = project.data()
+    src = dict(data["Block"][0])
+    # A new block, and its lines of Block by Fleet, at the end.
+    project.add_row("Block", {**src, "key": "NEW-1"}, "test")
+    _same_as_reloaded(project)
+    project.add_row("Block", {**src, "key": "NEW-2"}, "test")
+    project.add_row("BlockQuantity", {"key": "NEW-1|q", "block": "NEW-1", "period": data["Period"][0]["key"],
+                                      "volume": 1000}, "test")
+    _same_as_reloaded(project)
+    project.delete_row("BlockQuantity", "NEW-1|q", "test")
+    project.delete_row("Block", "NEW-1", "test")
+    _same_as_reloaded(project)
+    # Undo puts the block back where it was, not at the end.
+    project.undo()
+    _same_as_reloaded(project)
+    assert project.model.tables["Block"].keys[-2:] == ["NEW-1", "NEW-2"]
+    project.delete_rows("Block", ["NEW-1", "NEW-2"], "test")
+    _same_as_reloaded(project)
+    project.undo()
+    _same_as_reloaded(project)
+    project.redo()
     _same_as_reloaded(project)
