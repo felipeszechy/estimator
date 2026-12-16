@@ -255,7 +255,7 @@ export function ModelView() {
     const fs = Object.entries(filters).filter(([k, vs]) => vs.length && k !== ITEMS).map(([k, vs]) => [k, new Set(vs)] as const)
     // Items picked elsewhere (the blocks a check reports) narrow the view like any filter.
     const only = filters[ITEMS]?.length ? new Set(filters[ITEMS]) : null
-    const rows0 = !q && !fs.length && !only ? data.rows : data.rows.filter((r) => (!q || r.key.toLowerCase().includes(q)) && (!only || only.has(r.key)) && fs.every(([k, vs]) => vs.has(r.attrs[k] ?? '')))
+    const rows0 = !q && !fs.length && !only ? data.rows : data.rows.filter((r) => (!q || r.key.toLowerCase().includes(q)) && (!only || only.has(r.block)) && fs.every(([k, vs]) => vs.has(r.attrs[k] ?? '')))
     const [from, to] = range ?? [0, data.periods.length - 1]
     const cols = data.periods.map((_, i) => i).filter((i) => i >= from && i <= to)
     const rows = hideEmpty ? rows0.filter((r) => cols.some((c) => r.values[c])) : rows0
@@ -419,12 +419,18 @@ export function ModelView() {
   }
   // What a cell is, for the auditor. A schedule cell is a Block Quantity row, whose key is asked for when needed.
   const auditOf = async (r: Row, col: string): Promise<AuditTarget> => {
-    if (!isPeriod(col)) { const f = colOf(col); return f?.fleet ? { entity: 'BlockFleet', key: `${r.key}|${f.fleet}`, field: f.field } : { entity: 'Block', key: r.key, field: f?.field ?? col.slice(2) } }
+    if (!isPeriod(col)) {
+      const f = colOf(col)
+      if (f?.fleet) return { entity: 'BlockFleet', key: `${r.block}|${f.fleet}`, field: f.field }
+      // A block's row for another fleet: its calculations are the block as that fleet loads it.
+      if (r.via && f && data.fleet_capable.includes(f.field)) return { entity: 'BlockFleet', key: r.key, field: f.field }
+      return { entity: 'Block', key: r.block, field: f?.field ?? col.slice(2) }
+    }
     const c = pIdx(col)
     const n = data.count(r, c)
     const key = n ? await rowKey('BlockQuantity', data.firstRow(r, c)) : null
     return key ? { entity: 'BlockQuantity', key, field: m.field, note: n > 1 ? `${n} schedule rows in ${data.periods[c].label}: the first is shown` : undefined }
-      : { entity: 'Block', key: r.key, field: null, title: 'Not scheduled', note: `${r.key} has nothing scheduled in ${data.periods[c].label}` }
+      : { entity: 'Block', key: r.block, field: null, title: 'Not scheduled', note: `${r.key} has nothing scheduled in ${data.periods[c].label}` }
   }
   const pick = (row: string, col: string, extend = false) => {
     if (extend) { if (!anc) setAnc(at ?? { row, col }) } else setAnc(null)
@@ -491,7 +497,7 @@ export function ModelView() {
     gridRef.current?.focus({ preventScroll: true })
   }
   const write = async (cells: { row: Row; col: string; text: string }[], what: string) => {
-    const sched: { block: string; period: string; volume: number }[] = []
+    const sched: { block: string; period: string; volume: number; fleet: string }[] = []
     const fields: { entity: string; key: string; field: string; value: string | null }[] = []
     let skipped = 0
     for (const { row, col, text } of cells) {
@@ -500,8 +506,8 @@ export function ModelView() {
       if (isPeriod(col)) {
         const v = t === '' ? 0 : Number(t.replace(/,/g, ''))
         if (Number.isNaN(v)) { toast(`'${t}' is not a number`, true); return }
-        if ((row.values[pIdx(col)] ?? 0) !== v) sched.push({ block: row.key, period: data.periods[pIdx(col)].key, volume: v })
-      } else if (raw(row, col) !== t) fields.push({ entity: 'Block', key: row.key, field: col.slice(2), value: t === '' ? null : t })
+        if ((row.values[pIdx(col)] ?? 0) !== v) sched.push({ block: row.block, period: data.periods[pIdx(col)].key, volume: v, fleet: row.via ?? '' })
+      } else if (raw(row, col) !== t) fields.push({ entity: 'Block', key: row.block, field: col.slice(2), value: t === '' ? null : t })
     }
     const note = skipped ? `; ${skipped} calculated ${skipped === 1 ? 'cell' : 'cells'} left as ${skipped === 1 ? 'it is' : 'they are'}` : ''
     if (sched.length) await mutate(() => api.post('/api/schedule', { changes: sched, reason: `Model View: ${what}` }), `${what}: ${sched.length === 1 ? 'schedule cell' : `${sched.length} schedule cells`} set${note}`)
@@ -797,7 +803,7 @@ export function ModelView() {
     const tag = ['block_name', 'material_class', 'weathering', 'fleet'].filter((a) => !view.levels.includes(a) && r.attrs[a]).map((a) => (a === 'fleet' && r.fleets.length > 1 ? r.fleets.join('+') : r.attrs[a]))
     return (
       <tr key={r.key} className={'item' + xr}>
-        <td className="stick click" style={depth ? { paddingLeft: 8 + depth * 14 } : undefined} onContextMenu={(e) => showMenu(e, schedMenu(r, null))} title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view · Right-click: chart it" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.key, field: null, title: 'Schedule item', note: usedLevels.filter((a) => r.attrs[a]).map((a) => `${attrLabel(a)} ${r.attrs[a]}`).join(' · ') }) }} onDoubleClick={() => go('grid', { entity: 'Block', key: r.key })}>
+        <td className="stick click" style={depth ? { paddingLeft: 8 + depth * 14 } : undefined} onContextMenu={(e) => showMenu(e, schedMenu(r, null))} title="Click: select the item's row (Shift+click: a run of rows) · Double-click: open it in the Database view · Right-click: chart it" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onClick={(e) => { selectRows(e.shiftKey && anc ? anc.row : r.key, r.key); setFocus({ row: r.key, col: null }); setSel({ entity: 'Block', key: r.block, field: null, title: r.via ? `Schedule item loaded by ${r.via}` : 'Schedule item', note: usedLevels.filter((a) => r.attrs[a]).map((a) => `${attrLabel(a)} ${r.attrs[a]}`).join(' · ') }) }} onDoubleClick={() => go('grid', r.via ? { entity: 'BlockFleet', key: r.key } : { entity: 'Block', key: r.block })}>
           <span className="mono">{r.key}</span> <span className="small faint">{tag.join(' · ')}</span>
         </td>
         {padL()}

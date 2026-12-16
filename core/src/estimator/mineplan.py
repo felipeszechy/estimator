@@ -245,44 +245,59 @@ def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tupl
         measure = "volume"
     bufs: dict[str, np.ndarray] = {}
 
+    # A block loaded in some periods by another fleet than its own gets a row of its own for that fleet
+    # (key "block|fleet"), under that fleet: its schedule cells, and its calculations as that fleet loads it.
+    bi, pi = np.asarray(bq.refs["block"]), np.asarray(bq.refs["period"])
+    ok = (bi >= 0) & (pi >= 0)
+    row_of = bi.astype(np.int32).copy()
+    split: list[tuple[int, str]] = []
+    if "fleet" in m.schema["BlockQuantity"].fields:
+        own = np.asarray(_text(m, "Block", "fleet"), dtype=object)
+        ft = np.asarray(_text(m, "BlockQuantity", "fleet"), dtype=object)
+        other = ok & (ft != "") & (ft != own[np.clip(bi, 0, None)])
+        at: dict[tuple[int, str], int] = {}
+        for r in np.nonzero(other)[0]:
+            pair = (int(bi[r]), str(ft[r]))
+            if pair not in at:
+                at[pair] = blocks.n + len(split)
+                split.append(pair)
+            row_of[r] = at[pair]
+    sb = np.array([b for b, _ in split], dtype=np.int64)
+    n_rows = blocks.n + len(split)
+
     # Attributes, each as a dictionary of its values and a code per item.
     mat = np.asarray(blocks.refs["material"])
     attributes = []
     for name, (label, where) in ATTRIBUTES.items():
         entity, fld = where.split(".")
         vals = _text(m, entity, fld)
-        uniq = sorted(set(vals) | {""})
+        extra = {f for _, f in split} if name == "fleet" else set()
+        uniq = sorted(set(vals) | {""} | extra)
         idx = {v: i for i, v in enumerate(uniq)}
         codes = np.fromiter((idx[v] for v in vals), dtype=np.int32, count=len(vals))
         if entity != "Block":
             blank = idx[""]
             codes = np.where(mat >= 0, codes[np.clip(mat, 0, None)] if len(codes) else blank, blank).astype(np.int32)
+        if split:
+            more = np.array([idx[f] for _, f in split], dtype=np.int32) if name == "fleet" else codes[sb]
+            codes = np.concatenate([codes, more]).astype(np.int32)
         bufs[f"attr:{name}"] = codes
         attributes.append({"name": name, "label": label, "level": name in LEVELS,
                            "used": bool(np.any(codes != idx[""])), "values": uniq})
 
     # The schedule, one entry per schedule row: item, period column, value, error.
     values, errors = m.column("BlockQuantity", measure)
-    bi, pi = np.asarray(bq.refs["block"]), np.asarray(bq.refs["period"])
-    ok = (bi >= 0) & (pi >= 0)
     rows_idx = np.nonzero(ok)[0].astype(np.int32)
-    bufs["s:row"] = bi[ok].astype(np.int32)
+    bufs["s:row"] = row_of[ok].astype(np.int32)
     bufs["s:col"] = col_of[pi[ok]].astype(np.int32)
     v = np.asarray(values, dtype=np.float64)[ok]
     bufs["s:val"] = np.where(np.isfinite(v), v, 0.0)
     bufs["s:err"] = (np.asarray(errors)[ok] != 0).astype(np.uint8)
     bufs["s:bq"] = rows_idx
 
-    # Fleets each item is scheduled with, where a schedule row names another fleet than the item's own.
-    other: dict[int, list[str]] = {}
-    if "fleet" in m.schema["BlockQuantity"].fields:
-        own = _text(m, "Block", "fleet")
-        ft = _text(m, "BlockQuantity", "fleet")
-        for r in np.nonzero(ok)[0]:
-            f = ft[r]
-            if f and f != own[bi[r]]:
-                other.setdefault(int(bi[r]), [own[bi[r]]] if own[bi[r]] else []).append(f)
-    multi = {str(k): sorted(set(x)) for k, x in other.items()}
+    # Every row now carries one fleet; kept for clients that read it.
+    multi: dict[str, list[str]] = {}
+    bf_at = [m.tables["BlockFleet"].index.get(f"{blocks.keys[b]}|{f}", -1) for b, f in split]
 
     # Item physicals and calculations, and each fleet's calculation side by side.
     wanted = [f for f in block_fields if f in m.schema["Block"].fields] or \
@@ -299,16 +314,23 @@ def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tupl
             continue
         v, e = m.column("Block", f)
         v = np.asarray(v, dtype=np.float64)
-        bufs[f"f:{f}"] = np.where((np.asarray(e) != 0) | ~np.isfinite(v), np.nan, v)
-        shown.append(f)
-        if fleets and f in bf_fields and bf_fields[f].kind == "calc":
+        col = np.where((np.asarray(e) != 0) | ~np.isfinite(v), np.nan, v)
+        by_fleet = f in bf_fields and bf_fields[f].kind == "calc"
+        if by_fleet and (split or fleets):
             fv, fe = m.column("BlockFleet", f)
             fv = np.where((np.asarray(fe) != 0) | ~np.isfinite(fv), np.nan, np.asarray(fv, dtype=np.float64))
+        if split:
+            # A block's row for another fleet shows the block as that fleet loads it.
+            more = np.array([fv[i] if i >= 0 else np.nan for i in bf_at]) if by_fleet else col[sb]
+            col = np.concatenate([col, more])
+        bufs[f"f:{f}"] = col
+        shown.append(f)
+        if fleets and by_fleet:
             for k in range(fl.n):
-                col = np.full(blocks.n, np.nan)
+                c = np.full(blocks.n, np.nan)
                 sel = good & (ff == k)
-                col[fb[sel]] = fv[sel]
-                bufs[f"ff:{f}:{k}"] = col
+                c[fb[sel]] = fv[sel]
+                bufs[f"ff:{f}:{k}"] = np.concatenate([c, c[sb]]) if split else c
             per_fleet.append(f)
 
     time_based = []
@@ -345,7 +367,8 @@ def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tupl
                            "rows": items})
 
     header = {
-        "n": blocks.n, "keys": list(blocks.keys),
+        "n": n_rows, "keys": list(blocks.keys) + [f"{blocks.keys[b]}|{f}" for b, f in split],
+        "split": [[b, f] for b, f in split],
         "measure": _field(m, "BlockQuantity", measure),
         "measures": [_field(m, "BlockQuantity", f) for f in measures if f not in ("share",)],
         "block_fields": [_field(m, "Block", f) for f in shown],
@@ -367,12 +390,12 @@ def build_mine_plan_binary(m: Model, measure: str = "volume", block_fields: tupl
     for k in static_bufs:
         h.update(k.encode())
         h.update(np.ascontiguousarray(bufs[k]).tobytes())
-    h.update(json.dumps([header["keys"], [a["values"] for a in attributes], header["periods"], multi],
+    h.update(json.dumps([header["keys"], [a["values"] for a in attributes], header["periods"], header["split"]],
                         separators=(",", ":"), default=str).encode())
     header["static"] = h.hexdigest()[:16]
     if have and have == header["static"]:
         header["same"] = True
-        for k in ("keys", "periods", "multi_fleet"):
+        for k in ("keys", "periods", "multi_fleet", "split"):
             header.pop(k)
         header["attributes"] = [{**a, "values": None} for a in attributes]
         for k in static_bufs:

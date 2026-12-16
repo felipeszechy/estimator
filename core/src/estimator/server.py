@@ -103,6 +103,7 @@ class ScheduleCell(BaseModel):
     block: str
     period: str
     volume: float = 0
+    fleet: str = ""
 
 
 class ClientScheduleIn(BaseModel):
@@ -659,7 +660,7 @@ def create_app(token: str | None = None, author: str = "Estimator User", ui_dir:
     def set_schedule(body: ScheduleIn, s: State = Depends(auth)):
         p = s.require()
         t0 = time.perf_counter()
-        done = p.set_schedule([(c.block, c.period, c.volume) for c in body.changes], body.reason)
+        done = p.set_schedule([(c.block, c.period, c.volume, c.fleet) for c in body.changes], body.reason)
         return {**_after_change(p, t0), "schedule": done}
 
     @app.post("/api/schedule/import")

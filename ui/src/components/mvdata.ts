@@ -17,6 +17,10 @@ export interface Row {
   errors: number[]
   /** Fleets the item is scheduled with when a schedule row names another than its own. */
   fleets: string[]
+  /** The block the row is: its own key, or the block of a row for another fleet ("block|fleet"). */
+  block: string
+  /** For a block's row for another fleet than its own: that fleet. */
+  via?: string
 }
 export interface MvData {
   n: number
@@ -54,7 +58,7 @@ const TYPES: Record<string, (b: ArrayBuffer, o: number, n: number) => ArrayLike<
 }
 
 // What only changes with the rows: kept from the last read, so after an edit only the numbers come again.
-interface Static { tag: string; keys: string[]; attributes: Attribute[]; periods: Period[]; multi: Record<string, string[]>; sr: Int32Array; sc: Int32Array; sq: Int32Array; codes: Int32Array[] }
+interface Static { tag: string; keys: string[]; attributes: Attribute[]; periods: Period[]; multi: Record<string, string[]>; split: [number, string][]; sr: Int32Array; sc: Int32Array; sq: Int32Array; codes: Int32Array[] }
 let lastStatic: Static | null = null
 export const staticTag = () => lastStatic?.tag ?? ''
 class StaleStatic extends Error {}
@@ -74,11 +78,11 @@ export function decode(buf: ArrayBuffer): MvData {
   let st: Static
   if (head.same && lastStatic && lastStatic.tag === head.static) {
     st = lastStatic
-    head.keys = st.keys; head.periods = st.periods; head.multi_fleet = st.multi; head.attributes = st.attributes
+    head.keys = st.keys; head.periods = st.periods; head.multi_fleet = st.multi; head.attributes = st.attributes; head.split = st.split
   } else if (head.same) {
     throw new StaleStatic()
   } else {
-    st = { tag: head.static, keys: head.keys, attributes: head.attributes, periods: head.periods, multi: head.multi_fleet ?? {},
+    st = { tag: head.static, keys: head.keys, attributes: head.attributes, periods: head.periods, multi: head.multi_fleet ?? {}, split: head.split ?? [],
       sr: get<Int32Array>('s:row')!, sc: get<Int32Array>('s:col')!, sq: get<Int32Array>('s:bq')!,
       codes: (head.attributes as Attribute[]).map((a) => get<Int32Array>(`attr:${a.name}`)!) }
     lastStatic = st
@@ -102,12 +106,16 @@ export function decode(buf: ArrayBuffer): MvData {
   const codes = st.codes
   const keys: string[] = head.keys
   const multi: Record<string, string[]> = head.multi_fleet ?? {}
+  const split: [number, string][] = head.split ?? []
+  const nBlocks = n - split.length
   const rows: Row[] = new Array(n)
   const byKey = new Map<string, Row>()
   for (let i = 0; i < n; i++) {
     const at: Record<string, string> = {}
     for (let a = 0; a < attrs.length; a++) at[attrs[a].name] = attrs[a].values[codes[a][i]]
-    const r: Row = { i, key: keys[i], attrs: at, values: dense.subarray(i * P, i * P + P), errors: errs.get(i) ?? [], fleets: multi[i] ?? (at.fleet ? [at.fleet] : []) }
+    const sp = i >= nBlocks ? split[i - nBlocks] : null
+    const r: Row = { i, key: keys[i], attrs: at, values: dense.subarray(i * P, i * P + P), errors: errs.get(i) ?? [], fleets: multi[i] ?? (at.fleet ? [at.fleet] : []),
+      block: sp ? keys[sp[0]] : keys[i], via: sp ? sp[1] : undefined }
     rows[i] = r
     byKey.set(r.key, r)
   }

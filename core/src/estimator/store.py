@@ -529,35 +529,48 @@ class Project:
                      [("add_row", entity, rows[k], pos.get(k), [o for o in all_ovs if o["key"] == k]) for k in keys])
         return len(keys)
 
-    def set_schedule(self, changes: list[tuple[str, str, float]], reason: str) -> dict:
+    def set_schedule(self, changes: list[tuple], reason: str) -> dict:
         """Set the scheduled volume of blocks by period, as typed or pasted in the Model View or read from a
         client schedule: a new block and period adds a row, zero takes it out, anything else changes it.
         Every cell is audited; one recalculation and one Ctrl+Z for all of them. Only the rows that change
-        are written and the model is patched in place, so a large schedule changes as quickly as a small one."""
+        are written and the model is patched in place, so a large schedule changes as quickly as a small one.
+        A change can name a fleet (block, period, volume, fleet): it then reaches only the rows loaded by that
+        fleet, as the Model View's row for a block with another fleet; no fleet means the block's own."""
         self._writable()
         m = self.model
         bq = m.tables["BlockQuantity"]
+        own = _texts_of(m, "Block", "fleet")
+        row_fleet = _texts_of(m, "BlockQuantity", "fleet")
+        bi_of = bq.refs["block"]
+
+        def fleet_of(i: int) -> str:
+            f = row_fleet[i]
+            b = bi_of[i]
+            return "" if not f or (b >= 0 and f == own[b]) else f
+        changes = [(c[0], c[1], c[2], c[3] if len(c) > 3 and c[3] else "") for c in changes]
+        home = {b: own[m.tables["Block"].index[b]] for b, *_ in changes if b in m.tables["Block"].index}
+        changes = [(b, p, v, "" if f == home.get(b) else f) for b, p, v, f in changes]
         blocks, periods = m.tables["Block"].index, m.tables["Period"].index
-        problems = [f"no block '{b}'" for b, _, _ in changes if b not in blocks][:3] + \
-                   [f"no period '{p}'" for _, p, _ in changes if p not in periods][:3]
+        problems = [f"no block '{b}'" for b, _, _, _ in changes if b not in blocks][:3] + \
+                   [f"no period '{p}'" for _, p, _, _ in changes if p not in periods][:3]
         if problems:
             raise ProjectError("Nothing was changed: " + "; ".join(problems))
         # The rows already there for the blocks and periods changed, found with numpy over the whole schedule.
         m.calculate()
         np_ = len(periods) + 1
         codes = np.asarray(bq.refs["block"], dtype=np.int64) * np_ + np.asarray(bq.refs["period"], dtype=np.int64)
-        want = np.array([blocks[b] * np_ + periods[p] for b, p, _ in changes], dtype=np.int64)
-        where: dict[tuple[str, str], list[str]] = {}
+        want = np.array([blocks[b] * np_ + periods[p] for b, p, _, _ in changes], dtype=np.int64)
+        where: dict[tuple[str, str, str], list[str]] = {}
         for i in np.nonzero(np.isin(codes, want))[0]:
-            where.setdefault((bq.ref_keys["block"][i], bq.ref_keys["period"][i]), []).append(bq.keys[i])
+            where.setdefault((bq.ref_keys["block"][i], bq.ref_keys["period"][i], fleet_of(i)), []).append(bq.keys[i])
         vol = bq.numbers["volume"]
         taken = set(bq.index)
         add: list[dict] = []
         remove: list[str] = []
         values: list[tuple[str, float, float | None]] = []
-        for b, p, v in changes:
+        for b, p, v, f in changes:
             v = float(v or 0)
-            at = [k for k in where.get((b, p), []) if k not in remove]
+            at = [k for k in where.get((b, p, f), []) if k not in remove]
             # Several rows for one block and period become one: the first holds the volume, the rest go.
             remove += at[1:]
             if at:
@@ -567,7 +580,7 @@ class Project:
                 elif old != v:
                     values.append((at[0], v, old))
             elif v != 0:
-                hit = [r for r in add if r["block"] == b and r["period"] == p]
+                hit = [r for r in add if r["block"] == b and r["period"] == p and r.get("fleet", "") == f]
                 if hit:
                     hit[0]["volume"] = v
                     continue
@@ -576,7 +589,7 @@ class Project:
                     n += 1
                     key = f"{b}|{p}|{n}"
                 taken.add(key)
-                add.append({"key": key, "block": b, "period": p, "volume": v})
+                add.append({"key": key, "block": b, "period": p, "volume": v} | ({"fleet": f} if f else {}))
         if not (add or remove or values):
             return {"added": 0, "changed": 0, "removed": 0}
         self._patch("BlockQuantity", add, remove, [(k, "volume", v, old) for k, v, old in values], reason,
@@ -1098,6 +1111,15 @@ def home_line(m: Model, entity: str, key: str, field: str) -> tuple[str, str] | 
     fleet = t.ref_keys["fleet"][i] if i is not None else ""
     line = f"{key}|{fleet}"
     return ("BlockFleet", line) if fleet and line in m.tables["BlockFleet"].index else None
+
+
+def _texts_of(m: Model, entity: str, name: str) -> list[str]:
+    t = m.tables[entity]
+    if name in t.texts:
+        return t.texts[name]
+    if name in t.ref_keys:
+        return t.ref_keys[name]
+    return [""] * t.n
 
 
 def model_from_document(doc: dict) -> Model:

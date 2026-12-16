@@ -519,3 +519,34 @@ def test_output_package_holds_every_part(client):
     total = next(r for r in rows if r[0] == "Total Cost")
     summary = client.get("/api/summary").json()["totals"]["total_cost"]
     assert abs(total[-1] - summary) < 1e-6 * summary
+
+
+def test_a_block_loaded_by_another_fleet_gets_its_own_row(client):
+    bq = client.get("/api/table/BlockQuantity?limit=100000").json()
+    fleets = client.get("/api/table/Fleet?limit=100").json()["keys"]
+    k0 = bq["keys"][0]
+    blk = bq["columns"]["block"]["values"][0]
+    per = bq["columns"]["period"]["values"][0]
+    home = client.get("/api/table/Block?limit=100000").json()
+    own = home["columns"]["fleet"]["values"][home["keys"].index(blk)]
+    other = next(f for f in fleets if f != own)
+    r = client.post("/api/cells", json={"changes": [{"entity": "BlockQuantity", "key": k0, "field": "fleet", "value": other}], "reason": "t"})
+    assert r.status_code == 200, r.text
+    head, cols = _mv(client.get("/api/mv-data?measure=volume&fields=volume,load_and_haul_rate").content)
+    key = f"{blk}|{other}"
+    assert key in head["keys"] and [head["keys"].index(blk), other] in [[b, f] for b, f in head["split"]]
+    i = head["keys"].index(key)
+    # Under the other fleet, with its schedule cell, and calculated as that fleet loads the block.
+    fa = next(a for a in head["attributes"] if a["name"] == "fleet")
+    assert fa["values"][cols["attr:fleet"][i]] == other
+    assert i in list(cols["s:row"])
+    bf = client.get("/api/table/BlockFleet?limit=100000").json()
+    want = bf["columns"]["load_and_haul_rate"]["values"][bf["keys"].index(key)]
+    assert abs(cols["f:load_and_haul_rate"][i] - want) < 1e-9
+    # Typing on that row changes that fleet's schedule row only; the block's own row is apart.
+    client.post("/api/schedule", json={"changes": [{"block": blk, "period": per, "volume": 1234, "fleet": other}]}).raise_for_status()
+    client.post("/api/schedule", json={"changes": [{"block": blk, "period": per, "volume": 99}]}).raise_for_status()
+    t = client.get("/api/table/BlockQuantity?limit=100000").json()
+    mine = [(t["columns"]["fleet"]["values"][j] or "", t["columns"]["volume"]["values"][j]) for j, k in enumerate(t["keys"])
+            if t["columns"]["block"]["values"][j] == blk and t["columns"]["period"]["values"][j] == per]
+    assert sorted(mine, key=str) == sorted([(other, 1234), ("", 99)], key=str)
